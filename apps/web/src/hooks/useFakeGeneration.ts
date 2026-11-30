@@ -6,11 +6,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api, type ServerTask } from '@/lib/api/client';
-import { resolveTaskResult } from '@/features/genworkbench/result-utils';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { useProjectStore } from '@/stores/useProjectStore';
 import { useStyleStore } from '@/stores/useStyleStore';
 import { DEFAULT_STYLE_OPTIONS } from '@/mocks/styles';
+import { collectRecoveredResults, taskImageUrl } from './task-results';
 
 const POLL_INTERVAL_MS = 2000;
 const TASK_POLL_INTERVAL_MS = 3000;
@@ -20,11 +20,35 @@ export function useFakeGeneration() {
   const [tasks, setTasks] = useState<ServerTask[]>([]);
   const [loading, setLoading] = useState(false);
   const pendingAssets = useRef(new Set<string>());
+  const recoveredTasks = useRef(new Set<string>());
+
+  // 任务成功但本地没有图（刷新过、或失败后由服务端补交付）→ 回填为候选版本，让用户评审。
+  const recoverResults = useCallback((items: ServerTask[]) => {
+    for (const { taskId, assetId, url } of collectRecoveredResults(items)) {
+      if (recoveredTasks.current.has(taskId)) continue;
+      const asset = useAssetStore.getState().assets.find((item) => item.id === assetId);
+      if (!asset) continue;
+      // 已有图（含已评审的 canonical 或本次会话已写入的候选）就不再覆盖。
+      if (asset.imageUrl || asset.versions.some((v) => v.imageUrl)) {
+        recoveredTasks.current.add(taskId);
+        continue;
+      }
+      useAssetStore.getState().addAssetVersion(assetId, {
+        prompt: asset.prompt,
+        negativePrompt: asset.negativePrompt,
+        imageUrl: url,
+        userStatement: '从任务结果恢复（页面未持有该任务）',
+      });
+      recoveredTasks.current.add(taskId);
+      toast.success(`已恢复「${asset.name}」的生成结果，请评审`);
+    }
+  }, []);
 
   const loadTasks = useCallback(async () => {
     try {
       const result = await api.listTasks(undefined, 'image');
       setTasks(result.items);
+      recoverResults(result.items);
       // outbox relay 可能比提交请求晚到，任务出现后再解除本地提交锁。
       result.items.forEach((task) => {
         if (task.asset_id && !['queued', 'running'].includes(task.status)) {
@@ -34,7 +58,7 @@ export function useFakeGeneration() {
     } catch {
       // 页面仍可编辑本地资产；任务中心会显示服务端错误，避免每次轮询弹 toast。
     }
-  }, []);
+  }, [recoverResults]);
 
   useEffect(() => {
     let disposed = false;
@@ -138,10 +162,7 @@ export function useFakeGeneration() {
             await new Promise((r) => setTimeout(r, 2000));
             finalTask = await api.getTask(taskId);
           }
-          const result = resolveTaskResult(finalTask);
-          url = (result['output.image_urls.0'] || result['output.data.0.url'] || result['data.0.url'] || result['url']) as
-            | string
-            | undefined;
+          url = taskImageUrl(finalTask);
           if (url) break;
         }
         if (!url) {
