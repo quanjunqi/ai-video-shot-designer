@@ -34,6 +34,7 @@ import { buildDirecting } from '@/mocks/directing';
 import { applyDefaultCamera, applyCannedCamera, CANNED_CAMERA_LANGUAGE } from '@/config/rules/camera-defaults';
 import type { Episode, ShotCard, ArtifactStatus } from '@/types';
 import { cn } from '@/lib/utils';
+import { collectActorNames } from './actor-names';
 
 const HARD_CONSTRAINTS = [
   '镜头独立渲染：所有关键信息写在本镜头内，禁止依赖「上一镜/下一幕」记忆',
@@ -595,14 +596,17 @@ export default function BlockingStage({ episode }: { episode: Episode }) {
       bodyStates: Set<string>; costumeStates: Set<string>; positions: Set<string>;
     }>();
     cards.forEach((shot) => {
-      shot.world.characters.forEach((ch) => {
-        if (isGroupCharacter(ch.name)) return; // 过滤群体角色，不生成独立资产
-        if (!charMap.has(ch.name)) {
-          charMap.set(ch.name, { count: 0, scenes: new Set(), emotions: new Set(), bodyStates: new Set(), costumeStates: new Set(), positions: new Set() });
+      // 出场角色 = 世界状态里的在场者 ∪ 有台词的人（台词说话人常带「（叹气）」这类语气标注，
+      // 只读 world.characters 会漏掉只在台词里出现的角色，例如「铜钱」）。
+      collectActorNames(shot, isGroupCharacter).forEach((name) => {
+        if (!charMap.has(name)) {
+          charMap.set(name, { count: 0, scenes: new Set(), emotions: new Set(), bodyStates: new Set(), costumeStates: new Set(), positions: new Set() });
         }
-        const entry = charMap.get(ch.name)!;
+        const entry = charMap.get(name)!;
         entry.count += 1;
         entry.scenes.add(shot.sceneLabel);
+        const ch = shot.world.characters.find((c) => c.name === name);
+        if (!ch) return;
         if (ch.emotion && ch.emotion !== '正常') entry.emotions.add(ch.emotion);
         if (ch.bodyState && ch.bodyState !== '正常') entry.bodyStates.add(ch.bodyState);
         if (ch.costumeState && ch.costumeState !== '正常') entry.costumeStates.add(ch.costumeState);

@@ -22,6 +22,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { useAssetStore } from '@/stores/useAssetStore';
+import { collectActorNames } from './actor-names';
 import { useCharacterExtractionRuleStore } from '@/stores/useCharacterExtractionRuleStore';
 import { useProjectCharacterStore } from '@/stores/useProjectCharacterStore';
 import { useProjectStore } from '@/stores/useProjectStore';
@@ -402,14 +403,15 @@ function buildShotStats(directing: unknown, isGroupCharacter: (name: string) => 
   const shots = (directing ?? []) as ShotCard[];
   const charMap = new Map<string, { count: number; scenes: Set<string>; emotions: Set<string>; shotIds: string[]; bodyStates: Set<string>; costumeStates: Set<string> }>();
   shots.forEach((shot) => {
-    shot.world.characters.forEach((ch) => {
-      if (isGroupCharacter(ch.name)) return;
-      const key = ch.name;
-      if (!charMap.has(key)) charMap.set(key, { count: 0, scenes: new Set(), emotions: new Set(), shotIds: [], bodyStates: new Set(), costumeStates: new Set() });
-      const entry = charMap.get(key)!;
+    // 与分镜派生出场统计同口径：在场者 ∪ 有台词的人（去掉「（叹气）」这类语气标注）。
+    collectActorNames(shot, isGroupCharacter).forEach((name) => {
+      if (!charMap.has(name)) charMap.set(name, { count: 0, scenes: new Set(), emotions: new Set(), shotIds: [], bodyStates: new Set(), costumeStates: new Set() });
+      const entry = charMap.get(name)!;
       entry.count += 1;
       entry.scenes.add(shot.sceneLabel);
       entry.shotIds.push(shot.id);
+      const ch = shot.world.characters.find((c) => c.name === name);
+      if (!ch) return;
       if (ch.emotion && ch.emotion !== '正常') entry.emotions.add(ch.emotion);
       if (ch.bodyState && ch.bodyState !== '正常') entry.bodyStates.add(ch.bodyState);
       if (ch.costumeState && ch.costumeState !== '正常') entry.costumeStates.add(ch.costumeState);
@@ -1445,6 +1447,33 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
     const updatedCount = assetsToUpsert.length - newCount;
 
     upsertAssets(assetsToUpsert);
+
+    // 抽取即登记项目角色库：角色表是持久档案，单集资产只是引用。
+    // 不登记的话，刷新/换设备后角色只在本地资产里，立绘也没法绑定正式档案。
+    const libraryState = useProjectCharacterStore.getState();
+    const knownLibraryNames = new Set(projectCharacters.map((pc) => pc.name));
+    assetsToUpsert.forEach((a) => {
+      if (a.projectCharacterId || knownLibraryNames.has(a.name)) return;
+      knownLibraryNames.add(a.name);
+      void libraryState.addCharacter(episode.projectId, {
+        name: a.name,
+        gender: '',
+        age: '',
+        identity: '',
+        hairstyle: '',
+        eyeColor: '',
+        facialFeatures: '',
+        specialMarks: '',
+        bodyType: '',
+        skinTexture: '',
+        top: '',
+        bottom: '',
+        shoes: '',
+        clothingStyle: '',
+        performance: '',
+      });
+    });
+
     setShowExtractConfirm(false);
     if (newCount > 0 && updatedCount > 0) {
       toast.success(`提取 ${assetsToUpsert.length} 个角色（新增 ${newCount}，更新 ${updatedCount}）`);
