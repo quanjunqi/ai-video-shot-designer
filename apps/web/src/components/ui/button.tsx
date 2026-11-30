@@ -28,14 +28,13 @@ const buttonVariants = cva(
         // Add a transparent border so that when someone toggles a border on later, it doesn't shift layout/size.
         ghost: "border border-transparent",
       },
-      // Heights are set as "min" heights, because sometimes AI will place large amount of content
-      // inside buttons. With a min-height they will look appropriate with small amounts of content,
-      // but will expand to fit large amounts of content.
+      // 尺寸按 UI 组件规范 v1 §07 冻结：默认 32 / sm 28 / lg 36 / icon 32。
+      // 仍用 min-h（内容多时可长高），但默认档位比旧版整体降一级 —— 这是"密度优先"的落地口径。
       size: {
-        default: "min-h-9 px-4 py-2",
-        sm: "min-h-8 rounded-md px-3 text-xs",
-        lg: "min-h-10 rounded-md px-8",
-        icon: "h-9 w-9",
+        default: "min-h-8 rounded-md px-3 py-1.5",
+        sm: "min-h-7 rounded-md px-2.5 text-xs",
+        lg: "min-h-9 rounded-md px-4",
+        icon: "h-8 w-8",
       },
     },
     defaultVariants: {

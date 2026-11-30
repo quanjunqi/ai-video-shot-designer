@@ -119,7 +119,7 @@ const defaultPrefs = () => ({ defaultTextModel: '', defaultImageModel: 'gpt-imag
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => ({
-      theme: 'dark',
+      theme: 'system',
       language: '简体中文',
       expertMode: false,
       channels: defaultChannels(),
@@ -387,14 +387,16 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'mdp:settings',
-      version: 4,
+      version: 5,
       // v3→v4：保留旧值仅补新字段（density/notifications），不再全量重置丢用户数据
+      // v4→v5：默认主题从「深色」改为「跟随系统」。旧值 dark 都是历史默认值（当时没有默认跟随系统），
+      //        迁移时统一归到 system；真实选过浅色/系统的保留原选择。
       migrate: (persisted) => {
         const p = (persisted ?? {}) as Partial<SettingsState>;
         const prefs: Partial<SettingsState['preferences']> =
           p.preferences && typeof p.preferences === 'object' && !Array.isArray(p.preferences) ? p.preferences : {};
         return {
-          theme: p.theme === 'light' || p.theme === 'dark' || p.theme === 'system' ? p.theme : 'dark',
+          theme: p.theme === 'light' || p.theme === 'system' ? p.theme : 'system',
           language: typeof p.language === 'string' && p.language ? p.language : '简体中文',
           expertMode: typeof p.expertMode === 'boolean' ? p.expertMode : false,
           channels: Array.isArray(p.channels) ? (p.channels as ChannelConfig[]) : defaultChannels(),
@@ -436,3 +438,4 @@ export const useSettingsStore = create<SettingsState>()(
     },
   ),
 );
+

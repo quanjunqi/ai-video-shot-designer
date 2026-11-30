@@ -1,7 +1,7 @@
 // EXPORTS: default EpisodeWorkbenchPage
 // 单集导演工坊（5）：固定布局，顶部上下文 / 左侧阶段导航 / 中央决策 / 右侧来源版本依赖
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowLeft, Lock, ChevronRight, FileText, Database, PartyPopper, Clapperboard } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,24 +14,26 @@ import PropStage from '@/features/comic/PropStage';
 import SceneStage from '@/features/comic/SceneStage';
 import BlockingStage from '@/features/comic/BlockingStage';
 import UnitsStage from '@/features/comic/UnitsStage';
+import StageRail from '@/features/comic/StageRail';
+import EpisodeSwitcher from '@/features/comic/EpisodeSwitcher';
 import ProductionStage from '@/features/comic/ProductionStage';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useProjectStore } from '@/stores/useProjectStore';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { useShallow } from 'zustand/react/shallow';
 import type { Episode, EpisodeStage } from '@/types';
-import { cn } from '@/lib/utils';
 import { belongsToProject, firstIncompleteGate } from '@/lib/workflow';
 import { useTaskStore } from '@/stores/useTaskStore';
 
-const STAGE_DEFS: Array<{ key: EpisodeStage; label: string }> = [
-  { key: 'analyze', label: '首次解读' },
-  { key: 'directing', label: '分镜设计' },
-  { key: 'characters', label: '角色资产' },
-  { key: 'props', label: '道具资产' },
-  { key: 'scenes', label: '场景资产' },
-  { key: 'units', label: '单元规划' },
-  { key: 'production', label: '视频生产' },
+// short = 步骤条上的两字短名（整页一行放得下）；label = 面包屑与阻塞文案用的全称
+const STAGE_DEFS: Array<{ key: EpisodeStage; label: string; short: string }> = [
+  { key: 'analyze', label: '首次解读', short: '解读' },
+  { key: 'directing', label: '分镜设计', short: '分镜' },
+  { key: 'characters', label: '角色资产', short: '角色' },
+  { key: 'props', label: '道具资产', short: '道具' },
+  { key: 'scenes', label: '场景资产', short: '场景' },
+  { key: 'units', label: '单元规划', short: '单元' },
+  { key: 'production', label: '视频生产', short: '生产' },
 ];
 
 const EP_STATUS_LABEL: Record<string, string> = {
@@ -47,9 +49,15 @@ export default function EpisodeWorkbenchPage() {
   const { projectId = '', episodeId = '', stage = 'analyze' } = useParams();
   const [showScript, setShowScript] = useState(false);
   const episode = useEpisodeStore((s) => s.episodes.find((e) => e.id === episodeId));
+  const allEpisodes = useEpisodeStore((s) => s.episodes);
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
   const assets = useAssetStore(useShallow((s) => s.getAssetsByEpisode(episodeId)));
   const jobs = useTaskStore((s) => s.jobs);
+  // 左侧剧集切换列表：同项目、按集序排；不可用 useMemo 之外的派生，避免每次渲染新数组触发重渲染
+  const projectEpisodes = useMemo(
+    () => allEpisodes.filter((e) => belongsToProject(e, projectId)).sort((a, b) => a.index - b.index),
+    [allEpisodes, projectId],
+  );
   if (!episode || !project || !belongsToProject(episode, projectId)) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -122,7 +130,7 @@ export default function EpisodeWorkbenchPage() {
           第 {episode.index} 集 · {episode.title.replace(/^第 \d+ 集：/, '')}
         </span>
         <span className="text-xs text-muted-foreground">/ {STAGE_DEFS.find((s) => s.key === validStage)?.label}</span>
-        <Badge variant="outline" className="font-mono text-4xs">
+        <Badge variant="outline" className="font-mono text-2xs">
           {EP_STATUS_LABEL[episode.status]}
         </Badge>
         <span className="ml-auto flex items-center gap-2">
@@ -142,7 +150,7 @@ export default function EpisodeWorkbenchPage() {
               </div>
             </DialogContent>
           </Dialog>
-          <span className="flex items-center gap-1 font-mono text-4xs text-muted-foreground">
+          <span className="flex items-center gap-1 font-mono text-2xs text-muted-foreground">
             <Database className="h-3 w-3" />
             已保存
           </span>
@@ -150,34 +158,35 @@ export default function EpisodeWorkbenchPage() {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* 左侧：阶段导航 */}
-        <nav className="flex w-full shrink-0 gap-1 overflow-x-auto border-b border-border p-2 lg:w-48 lg:flex-col lg:space-y-1 lg:overflow-y-auto lg:overflow-x-hidden lg:border-b-0 lg:border-r lg:p-3">
-          {gates.map((g, i) => {
-            const isActive = g.key === validStage;
-            const isBlocked = Boolean(firstIncompleteGate(gates, i));
-            return (
-              <Link
-                key={g.key}
-                to={`/comic/projects/${projectId}/episodes/${episodeId}/${g.key}`}
-                className={cn(
-                  'flex min-w-max items-center gap-2.5 rounded-lg px-3 py-2 text-xs transition-colors lg:w-full',
-                  isActive ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-                )}
-              >
-                <span
-                  className={cn(
-                    'flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-4xs',
-                    g.done ? 'bg-success text-success-foreground' : isActive ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
-                  )}
-                >
-                  {g.done ? '✓' : i + 1}
-                </span>
-                <span className="flex-1">{g.label}</span>
-                {isBlocked && <Lock className="h-3 w-3 text-muted-foreground" />}
-              </Link>
-            );
-          })}
-        </nav>
+        {/* 左侧：剧集切换（同项目内换集，不用退回项目页） */}
+        <aside className="w-full shrink-0 overflow-x-auto border-b border-border p-2 lg:w-52 lg:overflow-y-auto lg:overflow-x-hidden lg:border-b-0 lg:border-r lg:p-3">
+          <EpisodeSwitcher
+            episodes={projectEpisodes}
+            currentId={episodeId}
+            linkFor={(id) => `/comic/projects/${projectId}/episodes/${id}/${validStage}`}
+          />
+        </aside>
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {/* 顶部：阶段步骤条（整页宽度、只占一行） */}
+          <div className="shrink-0 px-3 pt-2 md:px-4">
+            <StageRail
+              stages={gates.map((g, i) => ({
+                key: g.key,
+                label: g.short,
+                done: g.done,
+                // 只有「当前之后且前置未完成」才算阻塞；当前之前的未完成阶段是回看，不算阻塞
+                blocked: i > currentIdx && Boolean(firstIncompleteGate(gates, i)),
+              }))}
+              current={validStage}
+              linkFor={(key) => `/comic/projects/${projectId}/episodes/${episodeId}/${key}`}
+            />
+            {blocked && (
+              <p className="mt-1.5 text-2xs text-destructive">
+                被前置阶段阻塞：「{prevGate?.label}」尚未完成，先把它做完再推进。
+              </p>
+            )}
+          </div>
 
         {/* 中央：当前阶段内容 */}
         <main className="min-h-[480px] min-w-0 flex-1 overflow-y-auto p-3 md:p-4">
@@ -209,6 +218,7 @@ export default function EpisodeWorkbenchPage() {
             </>
           )}
         </main>
+        </div>
       </div>
     </div>
   );
@@ -236,3 +246,4 @@ function DoneSummary({ episode, projectId }: { episode: Episode; projectId: stri
     </div>
   );
 }
+

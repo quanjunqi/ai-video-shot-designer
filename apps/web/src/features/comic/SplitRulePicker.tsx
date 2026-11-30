@@ -57,14 +57,14 @@ export default function SplitRulePicker({ projectId, compact = false }: { projec
             ))}
           </SelectContent>
         </Select>
-        <p className="text-3xs leading-relaxed text-muted-foreground">
+        <p className="text-2xs leading-relaxed text-muted-foreground">
           规则在规则中心先定义；选择模板后按模板的剧本格式（章节/场次标记）拆集，未锁定剧集重新拆分
         </p>
       </div>
       <div className="flex items-center justify-end gap-2">
         <button
           type="button"
-          className="text-3xs text-primary underline-offset-2 hover:underline"
+          className="text-2xs text-primary underline-offset-2 hover:underline"
           onClick={() => navigate('/comic/rules')}
         >
           管理规则（规则中心）

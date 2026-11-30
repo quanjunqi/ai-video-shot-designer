@@ -145,6 +145,92 @@
 
 ### Changed
 
+#### 架构边界：去网关（ADR-011，第一刀）
+
+- **仓库定位收敛为「AI 应用服务（AI 工作台）」**：模型聚合网关迁出本仓库，模型接入统一走
+  独立模型中心（`/internal/ai/v1`）。决策与边界见 [ADR-011](docs/adr/app-service-remove-model-gateway.md)，
+  逐项清单与阶段计划见 [去网关迁移方案](docs/architecture/remove-gateway-migration.md)。
+  本轮只做「只增」的骨架与画布下线，**渠道/凭据/路由/成本/审计/健康尚未删除**，生产行为不变。
+- **P0（按 Owner「工作台不需要知道模型」调整）**：只做「模型中心客户端 + 工作区 Key 存储」，
+  **不新增模型库接口** —— 模型清单/能力/参数/价格一律不进 App、不进前端；外部模型的差异由网关归一化。
+  中途实现过的 `GET /api/v1/models`（BFF→execution→模型中心）已**完整撤回**：两处 handler、代理测试、
+  `modelcenter.ListModels/Model/ModelPage`、openapi 路径与 schema 全部删除，`api-generated.ts` 回到原状。
+  模型中心契约要求请求体带 `model_code`，故 P1 只保留一张「能力 → 模型标识」的部署配置（env，用于发请求、不可见）。
+- **工作区访问 Key 加密存储**（workspace 迁移 `010_model_gateway_access.sql`）：每工作区一条，
+  复用 `WORKSPACE_CRED_KEY` 信封；对外只露末 4 位，`reveal` 仅内部路由；Key 不进 env、不进日志。
+- **无限画布下线**：画布依赖 ComfyUI 节点编排，模型中心暂未覆盖，移除 `/canvas` 路由、`pages/Canvas.tsx`、
+  `features/canvas/`、`useCanvasStore` 与侧栏/首页入口；深链 `/canvas` 重定向到首页（不 404）。
+  视频创作保留（过渡期由 legacy 直连执行器承担）。
+- **新增模型中心客户端** `services/execution/internal/modelcenter`：图片提交、任务查询/取消、
+  产物元信息与流式下载；错误按契约 `code/retryable/execution_uncertain` 显式映射，
+  **不做自动重试与静默重发**（`unknown` 明确不视为终态）。当前尚未接入生成调用方（P0 骨架）。
+  （模型目录读取曾实现，按 Owner 第 5 条随模型库接口一起撤回。）
+- **P1-a 执行面开关骨架**：`EXECUTION_UPSTREAM=legacy|modelcenter`（空值/空白收敛为 `legacy`，
+  老部署加不加这个变量行为都一样），`MODEL_GATEWAY_{IMAGE,TEXT}_MODEL_CODE` 作为「能力 → 模型标识」的
+  部署配置；开关在 `New` **连库之前**判定。`modelcenter` 的执行分支（P1-c）未落地前**显式拒绝启动**，
+  不静默回落 legacy —— 「看着切了、实际没切」比启动失败更难发现。
+- **P1-b 任务关联字段**（execution 迁移 `019_gateway_task.sql`）：`jobs.gateway_task_id`（默认空串）、
+  `jobs.gateway_file_ids`（jsonb 数组 + 形态约束），只增列不回填。前者是「上游做没做」的可核实锚点
+  （失败任务也要留），后者记模型中心私有文件 id（与本地 asset 文件 id 不是一套，参考图/结果续传要用）。
+- **UI 组件规范 v1 首轮落地（按 Owner 确认的默认项）**：修 `--primary-border` 从旧的蓝色
+  `hsl(221 83% 53%)` 改为从 `--primary` 派生（描边与主色不同色的 bug）；badge 增加
+  `success/warning/danger/info/muted` 六语义与 `dot` 圆点、高 20/11px；button 尺寸收敛到
+  32/28/36（密度降一级）；新增业务组件 `ProjectCard`、`ProjectRow`、`StageRail`
+  （整页宽 ≤40px、四态、已完成可回看）、`EpisodeSwitcher`（工坊内换集）、`JobsTable`
+  （任务中心表格：任务号/目标/状态/耗时/操作，行高 32，每行一个主动作，失败才给重试）。
+  三屏接线：项目列表、单集工坊（左剧集 + 顶阶段条，替代原左侧竖排阶段导航）、任务中心。
+  说明见 `docs/design/ui-components-v1.md`。
+- **默认主题改为跟随系统**：`ThemeProvider defaultTheme="system"`、`useSettingsStore` 默认 `theme: 'system'`；
+  persist 版本升到 5，迁移把旧默认值 `dark` 统一归到 `system`（此前 dark 是默认值不是用户选择，
+  真实选过 `light`/`system` 的保留原值）。设置页「外观」三选项不变。
+- **UI 组件规范 v2（补齐四个业务组件）**：CandidateCard、AssetVersionItem、RefChip、ResultCompare
+  落进 eatures/comic/asset/ 并接到道具阶段、资产追溯弹窗、生产阶段单元卡；EmptyState 改为「一句事实 + 一句下一步 + 一个主动作」
+  的紧凑三件套（去掉大圆图标、新增 compact 变体）。评审页 docs/design/ui-components-v2.html，实现说明 docs/design/ui-components-v2.md。
+- **A：阶段上可配「用网关上的哪一个模型」（Owner 2026-11-24 拍板）**：模型选项**只来自**模型中心
+  清单，不再读本仓目录 —— execution 新增 `GET /internal/v1/gateway-models`（取工作区 Key 后转发
+  `GET /internal/ai/v1/models`，只透传 `model_code`/`display_name`/`capability`/`execution_mode`），
+  BFF 增 `/api/v1/gateway-models` 代理与契约（`GatewayModel` / `GatewayModelList`），前端新增
+  `useGatewayModels` / `useStageModel` 统一取数与生效链（阶段覆盖 → 项目默认 → 网关该能力首项）。
+  改造点：`StageModelPicker`、`ProjectParams` 三个默认模型、`NewProjectDialog`、`AssetPromptCard`
+  （删除写死的 SDXL/Flux 假列表，历史旧值标「（旧值）」保留）、角色/道具/场景库与角色立绘的模型来源。
+  失败如实三态：未绑 Key（409 `GATEWAY_KEY_MISSING`，属未接入）/ 网关未配置或不可用（503）/ 其他错误，
+  **不退回内置假模型**。已知缺口（2026-11-30 已收口：见下一条「文本执行单轨化」）：文本执行当时仍走旧
+  `/internal/v1/tasks/run`（按目录 id 解析），阶段选出的 `model_code` 在该端点解析不到。
+- **文本执行单轨化（2026-11-30）**：`POST /internal/v1/tasks/run` 增加强制分支——runtime 带 `messages`
+  即认定为对话请求，直接转模型中心 `POST /internal/ai/v1/chat`，**不再回落**目录/渠道凭据/协议模板/熔断。
+  新增 `modelcenter.Chat`（非流式，`stream:false`；本地先校验 role ∈ system/user/assistant 与空内容；
+  空 `output.message.content` 判失败，不把空串当结果）、`httpapi.handlers_run_chat.go`（判定 + 转发 +
+  旧形状改写）。响应仍是 `{ok, run:{extracted}}`，把网关结果映射成
+  `extracted["choices.0.message.content"]` 供前端四处文本调用原样读取；用量未知不补 0。
+  失败语义：未绑 Key → 409 `GATEWAY_KEY_MISSING`，网关未配置 → 503 `GATEWAY_NOT_CONFIGURED`，
+  网关错误码/文案原样透传（如 404 `MODEL_NOT_FOUND`），**不重试**（文本重发即重复计费）。
+  对话走单独的 `5min` HTTP 客户端（路由外层仍是 300s ctx），避免清单用的 30s 掐断长文本。
+  已知边界：图片的同步测试路径（`prompt` payload）仍走 legacy 目录解析，图片单轨化未做。
+- **模型选择器的真实渲染缺陷（1440 视口实拍才暴露）**：`StageModelPicker` 由 `w-auto` 改定宽
+  `172px` + 省略（闭合态只显示 `display_name`，`model_code` 只在展开列表里看），去掉自加的重复
+  `ChevronDown`；`CharacterStage` 头部改 `flex-wrap`、左侧统计与标签 `whitespace-nowrap`、工具组
+  `ml-auto` 换行右对齐（此前统计折三行、「项目默认」竖排）；`NewProjectDialog` 三条说明各收一行
+  （完整文案进 `title`）、`reset()` 恢复默认视觉风格（此前第二次打开退化成空占位）；
+  `ProjectParams` / `NewProjectDialog` 的模型下拉补 `title` 悬浮全文。
+- **P2 前端只保留漫剧导演工坊**：删除模型中心 5 页（广场/渠道/成本/审计/健康）与通用创作 3 页
+  （图片/视频/音频），连带 `features/models`、`features/model-center`、`features/genworkbench` 的创作台
+  （仅保留 `result-utils.ts` —— 漫剧阶段与任务详情都在用它解析结果）、策展面板与创作草稿 store/hook、
+  23 个相关测试；首页收敛为「最近项目 / 新建漫剧」，侧栏 5 个入口。旧深链 `/create/*`、`/models/*`
+  一律 replace 到 `/comic/projects`（不 404），设置中心 8 条模型中心旧落点同步改指漫剧项目列表。
+  净效果：仓库前端只剩一个业务面 —— 漫剧导演工坊；生成能力统一调网关（模型中心）内部接口。
+- **P1-c 图片任务的模型中心执行分支**：`EXECUTION_UPSTREAM=modelcenter` 时 `kind=image` 不再经目录/渠道凭据/
+  协议模板/引擎，改为「取工作区 Key → 参考图上传成模型中心私有文件（拿 `file_id`）→ 提交 202 →
+  立刻落 `gateway_task_id` → 轮询 → 下载 → 转存 asset」。四条防重复计费规则写进代码：
+  提交前先读锚点（有值只续查）、提交后立即持久化、提交异常一律「结果未知」不重发不重试、
+  `unknown`/读失败不判终态且超时也不重发。下载或转存失败只影响交付，文案要求「恢复交付而非重发」。
+  其它 kind（interpret/split/video/audio）仍走 legacy，并逐条打日志说明未迁移（不静默换路径）。
+  配套新增 `modelcenter.UploadFile`（multipart `model_code`+`file`）与 `artifact.PersistContent`
+  （产物在内存、没有 URL 可下载）。产物沿用前端已认识的 `output.image_urls.N` 键，写成
+  `<APP_PUBLIC_BASE_URL>/api/v1/assets/{id}/content` 绝对 URL；结果里**不写 modelId**（应用不感知模型）。
+- **本地门禁 Windows 修复**：`ui-inventory.mjs` 语义注记按 `/\r?\n/` 切分（CRLF 下 42 个组件丢注记）；
+  `quality-gate.mjs` 路径判断统一 POSIX 分隔符（`components/ui/**` 豁免在反斜杠路径下失效，
+  calendar.tsx 两处 `text-[0.8rem]` 被误判）。两处均为本地误报，CI 判定不变。
+
 - **联合并行开发规范**（`docs/PARALLEL_DEVELOPMENT.md` + `AGENTS.md` §12.7）：面向多条开发线
   同时改同一仓库的操作规范。核心为四条硬规则 —— ①一条线一个 worktree（禁止共用 checkout）
   ②编号资源（迁移号段/ADR/任务卡）先认领后使用，撞号即刻让号 ③禁止用 `&&`/`-q`/`2>/dev/null`/
@@ -407,3 +493,4 @@
 - 本地 Compose 栈：PostgreSQL / Redis / Kafka / Temporal / MinIO / Keycloak。
 
 [Unreleased]: https://github.com/quanjunqi/ai-video-shot-designer/commits/master
+

@@ -12,6 +12,8 @@ import { DialogDescription } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import ResourceList from '@/components/common/ResourceList';
 import DemoBadge from '@/components/common/DemoBadge';
+import AssetVersionItem from '@/features/comic/asset/AssetVersionItem';
+import ResultCompare from '@/features/comic/asset/ResultCompare';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { useProjectStore } from '@/stores/useProjectStore';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
@@ -120,6 +122,9 @@ export default function AssetsPage() {
 
   const detail = assets.find((a) => a.id === detailId) ?? null;
   const detailAudits = auditLog.filter((l) => l.artifactId === detailId);
+  // 版本对照只比同一资产的两版：当前版 vs 上一版
+  const detailCur = detail ? detail.versions.find((v) => v.version === detail.currentVersion) : undefined;
+  const detailPrev = detail ? detail.versions.find((v) => v.version === detail.currentVersion - 1) : undefined;
 
   const projectTitle = (id: string) => projects.find((p) => p.id === id)?.title ?? id;
   const episodeLabel = (id: string) => {
@@ -149,8 +154,8 @@ export default function AssetsPage() {
         onViewChange={setView}
         onCreate={openUpload}
         createLabel="上传资产"
-        emptyTitle="暂无资产"
-        emptyDescription="资产来自漫剧工坊与画布候选提交"
+        emptyTitle="还没有资产"
+        emptyDescription="资产来自漫剧工坊确认通过的产物；也可以直接上传原始文件。"
         filters={
           <div className="flex flex-wrap items-center gap-2">
             <Select value={kind} onValueChange={(v) => setKind(v as string)}>
@@ -207,7 +212,7 @@ export default function AssetsPage() {
                   decoding="async"
                   className="h-full w-full object-cover"
                 />
-                <span className="!absolute left-2 top-2 z-20 rounded bg-background/80 px-1.5 py-0.5 text-3xs font-medium backdrop-blur">
+                <span className="!absolute left-2 top-2 z-20 rounded bg-background/80 px-1.5 py-0.5 text-2xs font-medium backdrop-blur">
                   {KIND_LABEL[item.kind]}
                 </span>
                 {item.scope === 'global' && (
@@ -220,12 +225,12 @@ export default function AssetsPage() {
               <div className="space-y-1 p-3">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-sm font-medium">{item.name}</span>
-                  <span className="font-mono text-4xs text-muted-foreground">v{item.currentVersion}</span>
+                  <span className="font-mono text-2xs text-muted-foreground">v{item.currentVersion}</span>
                 </div>
                 <div className="truncate text-2xs text-muted-foreground">
                   {projectTitle(item.projectId)} · {episodeLabel(item.episodeId)}
                 </div>
-                <span className={cn('rounded px-1.5 py-px text-3xs', sm.className)}>{sm.label}</span>
+                <span className={cn('rounded px-1.5 py-px text-2xs', sm.className)}>{sm.label}</span>
               </div>
             </button>
           );
@@ -248,10 +253,10 @@ export default function AssetsPage() {
               />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium">{item.name}</div>
-                <div className="truncate font-mono text-3xs text-muted-foreground">{item.prompt}</div>
+                <div className="truncate font-mono text-2xs text-muted-foreground">{item.prompt}</div>
               </div>
-              <span className="font-mono text-4xs text-muted-foreground">v{item.currentVersion}</span>
-              <span className={cn('rounded px-1.5 py-px text-3xs', sm.className)}>{sm.label}</span>
+              <span className="font-mono text-2xs text-muted-foreground">v{item.currentVersion}</span>
+              <span className={cn('rounded px-1.5 py-px text-2xs', sm.className)}>{sm.label}</span>
               <Badge variant="outline">{KIND_LABEL[item.kind]}</Badge>
               {item.scope === 'global' && <Globe className="h-3.5 w-3.5 text-primary" />}
             </button>
@@ -299,10 +304,10 @@ export default function AssetsPage() {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2 break-all">
                 <span className="text-sm font-semibold">{detail.name}</span>
-                <Badge variant="outline" className="font-mono text-4xs">v{detail.currentVersion}</Badge>
-                <span className="font-mono text-4xs text-muted-foreground">{detail.id}</span>
+                <Badge variant="outline" className="font-mono text-2xs">v{detail.currentVersion}</Badge>
+                <span className="font-mono text-2xs text-muted-foreground">{detail.id}</span>
               </div>
-              <div className="space-y-1 break-all rounded-lg bg-muted/60 p-3 font-mono text-3xs text-muted-foreground">
+              <div className="space-y-1 break-all rounded-lg bg-muted/60 p-3 font-mono text-2xs text-muted-foreground">
                 <div>类型：{KIND_LABEL[detail.kind]} · 范围：{detail.scope === 'global' ? '全局' : '本集'}</div>
                 <div>来源项目：{projectTitle(detail.projectId)} · 剧集：{episodeLabel(detail.episodeId)}</div>
                 <div>当前哈希：{detail.versions.find((v) => v.version === detail.currentVersion)?.sha256 ?? '暂无'}</div>
@@ -312,16 +317,24 @@ export default function AssetsPage() {
                 <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium">
                   <History className="h-3.5 w-3.5 text-primary" />
                   版本历史
+                  <span className="text-2xs font-normal text-muted-foreground">一行一版：v + 短哈希是这一版的身份</span>
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   {[...detail.versions].reverse().map((v) => (
-                    <div key={v.version} className="flex items-center gap-2 text-2xs text-muted-foreground">
-                      <span className="font-mono text-primary">v{v.version}</span>
-                      <span className="min-w-0 flex-1 truncate">{v.prompt}</span>
-                      <span className="font-mono text-4xs">{v.sha256.slice(0, 8)}</span>
-                    </div>
+                    <AssetVersionItem
+                      key={v.version}
+                      version={v.version}
+                      hash={v.sha256}
+                      status={v.status}
+                      createdAt={v.createdAt}
+                      prompt={v.prompt}
+                      current={v.version === detail.currentVersion}
+                    />
                   ))}
                 </div>
+                {detail.versions.length === 0 && (
+                  <p className="text-2xs text-muted-foreground">该资产没有版本记录（服务端上传的原始文件，哈希见上方）</p>
+                )}
               </div>
               <div>
                 <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium">
@@ -335,8 +348,8 @@ export default function AssetsPage() {
                     {detailAudits.map((l) => (
                       <div key={l.id} className="rounded-lg border border-border p-2 text-2xs">
                         <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="font-mono text-4xs">{l.action}</Badge>
-                          <span className="font-mono text-4xs text-muted-foreground">
+                          <Badge variant="outline" className="font-mono text-2xs">{l.action}</Badge>
+                          <span className="font-mono text-2xs text-muted-foreground">
                             v{l.version} · {l.sha256.slice(0, 12)}…
                           </span>
                         </div>
@@ -348,9 +361,16 @@ export default function AssetsPage() {
                   </div>
                 )}
               </div>
-              {detail.imageUrl && (
-                <img src={detail.imageUrl} alt="" loading="lazy" decoding="async" className="w-full rounded-lg border border-border" />
-              )}
+              {detailPrev && detailCur ? (
+                <ResultCompare
+                  ratio="1:1"
+                  left={{ label: `上一版 v${detailPrev.version}`, url: detailPrev.imageUrl, meta: detailPrev.sha256.slice(0, 8) }}
+                  right={{ label: `当前版 v${detailCur.version}`, url: detailCur.imageUrl ?? detail.imageUrl, meta: detailCur.sha256.slice(0, 8) }}
+                  caption="左上一版、右当前版：两栏等宽等比，看的是构图与一致性的变化。"
+                />
+              ) : detailCur?.imageUrl || detail.imageUrl ? (
+                <img src={detailCur?.imageUrl ?? detail.imageUrl} alt="" loading="lazy" decoding="async" className="w-full rounded-lg border border-border" />
+              ) : null}
             </div>
           )}
           <div className="flex justify-end">

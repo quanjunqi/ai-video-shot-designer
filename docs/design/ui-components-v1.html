@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>漫剧导演工坊 · UI 组件规范 v1（评审稿）</title>
+<style>
+  /* ─── 令牌：直接取自 apps/web/src/tailwind-theme.css（浅色主题）─────────────
+     纸白 hsl(40 33% 97%) / 墨黑 hsl(24 12% 12%) / 胶片橙 hsl(28 88% 50%)
+     一个像素都不新造：本页只是把已有 token 按"网关那套"的克制逻辑重新编排。 */
+  :root{
+    --bg:#FAF8F4; --fg:#221E1B; --card:#FFFFFF;
+    --border:#E2DFDA; --border-strong:#CFCAC2;
+    --muted:#F2F0ED; --muted-fg:#7C726A;
+    --primary:#F0870F; --primary-hover:#D9760A; --primary-dim:rgba(240,135,15,.10);
+    --accent:#FCEDD5; --accent-fg:#7A4210;
+    --success:#359756; --success-dim:rgba(53,151,86,.10);
+    --warning:#E17C09; --warning-dim:rgba(225,124,9,.10);
+    --danger:#E64337;  --danger-dim:rgba(230,67,55,.10);
+    --info:#2463EB;    --info-dim:rgba(36,99,235,.10);
+    --ring:rgba(240,135,15,.32);
+    --r-sm:4px; --r-md:6px; --r-lg:8px; --r-xl:12px;
+    --sh-1:0 1px 2px rgba(34,30,27,.05);
+    --sh-2:0 2px 12px rgba(34,30,27,.07), 0 1px 2px -1px rgba(34,30,27,.06);
+    --d-fast:150ms; --d-base:200ms; --d-slow:250ms;
+    --ease:cubic-bezier(.2,0,0,1);
+    --mono:'IBM Plex Mono','Source Code Pro',ui-monospace,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--fg); padding:28px 24px 72px;
+    font:13px/1.6 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1240px;margin:0 auto}
+  a{color:inherit;text-decoration:none}
+
+  /* ─── 评审横幅 ─────────────────────────────────────────── */
+  .banner{
+    background:var(--card);border:1px solid var(--border);border-radius:var(--r-xl);
+    padding:20px 24px;box-shadow:var(--sh-1);display:flex;gap:18px;align-items:flex-start;
+    flex-wrap:wrap;justify-content:space-between;
+  }
+  .banner h1{font-size:20px;font-weight:600;letter-spacing:-.2px;display:flex;align-items:center;gap:10px}
+  .banner .lead{color:var(--muted-fg);font-size:13px;margin-top:6px;max-width:640px}
+  .pill{
+    display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;
+    font-size:11px;font-weight:500;border:1px solid transparent;white-space:nowrap;
+  }
+  .pill.warn{background:var(--warning-dim);color:var(--warning);border-color:rgba(225,124,9,.28)}
+  .pill.ok{background:var(--success-dim);color:var(--success);border-color:rgba(53,151,86,.26)}
+  .pill.info{background:var(--info-dim);color:var(--info);border-color:rgba(36,99,235,.24)}
+  .pill.mute{background:var(--muted);color:var(--muted-fg);border-color:var(--border)}
+  .banner .meta{font:11px/1.7 var(--mono);color:var(--muted-fg);text-align:right}
+
+  /* ─── 目录 ─────────────────────────────────────────────── */
+  nav.toc{
+    position:sticky;top:0;z-index:30;margin:18px 0 26px;background:rgba(250,248,244,.92);
+    backdrop-filter:blur(8px);border:1px solid var(--border);border-radius:var(--r-lg);
+    padding:8px 10px;display:flex;gap:4px;flex-wrap:wrap;
+  }
+  nav.toc a{
+    font-size:12px;color:var(--muted-fg);padding:5px 10px;border-radius:var(--r-sm);
+    transition:background var(--d-fast) var(--ease),color var(--d-fast) var(--ease);
+  }
+  nav.toc a:hover{background:var(--muted);color:var(--fg)}
+  nav.toc a b{font-family:var(--mono);font-weight:500;color:var(--border-strong);margin-right:5px}
+
+  /* ─── 小节骨架 ─────────────────────────────────────────── */
+  section{margin-bottom:40px;scroll-margin-top:70px}
+  h2{
+    font-size:16px;font-weight:600;letter-spacing:-.1px;display:flex;align-items:baseline;gap:10px;
+    padding-bottom:10px;border-bottom:1px solid var(--border);margin-bottom:7px;
+  }
+  h2 b{font:11px/1 var(--mono);color:var(--border-strong);font-weight:500}
+  h2 small{font-weight:400;color:var(--muted-fg);font-size:12px}
+  .note{color:var(--muted-fg);font-size:12px;margin-bottom:16px;max-width:900px}
+  .note em{font-style:normal;color:var(--fg);border-bottom:1px dashed var(--border-strong)}
+  h3{font-size:13px;font-weight:600;margin:18px 0 10px}
+  h3 span{font-weight:400;color:var(--muted-fg);font-size:12px;margin-left:6px}
+
+  .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+  @media(max-width:880px){.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+
+  .panel{background:var(--card);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px}
+  .panel.tight{padding:12px}
+  .panel h4{font-size:12px;font-weight:600;color:var(--muted-fg);margin-bottom:10px;
+    text-transform:none;letter-spacing:0}
+
+  /* ─── 01 色彩 ──────────────────────────────────────────── */
+  .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px}
+  .sw{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;background:var(--card)}
+  .sw .chip{height:52px;border-bottom:1px solid var(--border)}
+  .sw .lb{padding:7px 9px;font-size:11px;line-height:1.45}
+  .sw .lb b{display:block;font-weight:600;font-size:12px}
+  .sw .lb code{font:10px/1.4 var(--mono);color:var(--muted-fg)}
+
+  .rules{margin-top:14px;display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted-fg)}
+  .rules i{font-style:normal;color:var(--primary);font-weight:600;margin-right:6px}
+
+  .stripe{display:flex;height:10px;border-radius:999px;overflow:hidden;margin-top:6px}
+  .stripe s{flex:1;text-decoration:none}
+
+  /* ─── 02 字体 ──────────────────────────────────────────── */
+  table.spec{width:100%;border-collapse:collapse;font-size:12px}
+  table.spec th{
+    text-align:left;font-weight:500;color:var(--muted-fg);padding:7px 10px;
+    border-bottom:1px solid var(--border);font-size:11px;letter-spacing:.02em;
+  }
+  table.spec td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+  table.spec tr:last-child td{border-bottom:0}
+  table.spec code{font:11px/1 var(--mono);color:var(--muted-fg);background:var(--muted);
+    padding:2px 5px;border-radius:var(--r-sm)}
+
+  /* ─── 03/04/05: 几何与层级 ─────────────────────────────── */
+  .scale{display:flex;gap:12px;flex-wrap:wrap}
+  .scale div{background:var(--muted);border:1px solid var(--border);border-radius:var(--r-sm);
+    display:flex;align-items:center;justify-content:center;font:11px var(--mono);color:var(--muted-fg)}
+  .radius-demo{display:flex;gap:12px;flex-wrap:wrap}
+  .radius-demo .rd{width:74px;height:48px;background:var(--card);border:1px solid var(--border-strong);
+    display:flex;align-items:end;justify-content:center;padding-bottom:4px;
+    font:10px var(--mono);color:var(--muted-fg)}
+  .shadow-demo{display:flex;gap:22px;flex-wrap:wrap}
+  .shadow-demo .sd{width:132px;height:64px;background:var(--card);border-radius:var(--r-md);
+    display:flex;align-items:center;justify-content:center;font:11px var(--mono);color:var(--muted-fg)}
+
+  /* ─── 06 动效 ──────────────────────────────────────────── */
+  .motion-row{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  .mo-btn{
+    height:30px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--border-strong);
+    background:var(--card);color:var(--fg);font-size:12px;cursor:pointer;
+    transition:background var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease),
+      box-shadow var(--d-fast) var(--ease),transform var(--d-fast) var(--ease);
+  }
+  .mo-btn:hover{background:var(--muted);border-color:var(--primary);box-shadow:var(--sh-1)}
+  .mo-btn:active{transform:translateY(1px);background:var(--accent)}
+  .mo-note{font:11px/1.6 var(--mono);color:var(--muted-fg)}
+
+  /* ─── 07 控件 ──────────────────────────────────────────── */
+  .btn{
+    height:32px;padding:0 13px;border-radius:var(--r-md);border:1px solid transparent;
+    font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+    transition:background var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease),
+      color var(--d-fast) var(--ease),box-shadow var(--d-fast) var(--ease);
+    white-space:nowrap;
+  }
+  .btn-sm{height:28px;padding:0 10px;font-size:12px;border-radius:var(--r-sm)}
+  .btn-lg{height:36px;padding:0 16px;font-size:13px}
+  .btn-primary{background:var(--primary);color:#fff}
+  .btn-primary:hover{background:var(--primary-hover)}
+  .btn-primary:active{background:#B86809}
+  .btn-secondary{background:var(--card);border-color:var(--border-strong);color:var(--fg)}
+  .btn-secondary:hover{background:var(--muted);border-color:var(--primary)}
+  .btn-ghost{background:transparent;color:var(--muted-fg)}
+  .btn-ghost:hover{background:var(--muted);color:var(--fg)}
+  .btn-danger{background:var(--card);border-color:rgba(230,67,55,.4);color:var(--danger)}
+  .btn-danger:hover{background:var(--danger-dim)}
+  .btn[disabled],.btn-disabled{
+    background:var(--muted);color:#A79E95;border-color:var(--border);cursor:not-allowed;
+  }
+  .btn[disabled]:hover{background:var(--muted)}
+  .btn-primary[disabled]:hover{background:var(--muted)}
+  .btn-loading{position:relative;padding-left:28px;cursor:progress}
+  .btn-loading::before{
+    content:'';position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;
+    border:1.5px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;
+    animation:spin .7s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .focus-ring{outline:none;box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ring)}
+
+  .field{display:flex;flex-direction:column;gap:5px;min-width:200px}
+  .field label{font-size:12px;color:var(--muted-fg)}
+  .input{
+    height:32px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--card);
+    padding:0 10px;font-size:13px;color:var(--fg);width:100%;
+    transition:border-color var(--d-fast) var(--ease),box-shadow var(--d-fast) var(--ease);
+  }
+  .input::placeholder{color:#A79E95}
+  .input:hover{border-color:var(--border-strong)}
+  .input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--ring)}
+  .input.err{border-color:var(--danger);box-shadow:0 0 0 3px rgba(230,67,55,.18)}
+  .input[disabled]{background:var(--muted);color:#A79E95;cursor:not-allowed}
+  .errmsg{font-size:11px;color:var(--danger)}
+
+  .ctl-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  .chk{display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer}
+  .chk .box{
+    width:15px;height:15px;border:1px solid var(--border-strong);border-radius:var(--r-sm);
+    background:var(--card);display:grid;place-items:center;font-size:10px;color:transparent;
+  }
+  .chk .box.on{background:var(--primary);border-color:var(--primary);color:#fff}
+  .sw-track{width:34px;height:19px;border-radius:999px;background:var(--border-strong);position:relative;
+    transition:background var(--d-fast) var(--ease);display:inline-block;vertical-align:middle}
+  .sw-track.on{background:var(--primary)}
+  .sw-track s{position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
+    background:#fff;transition:left var(--d-fast) var(--ease);text-decoration:none}
+  .sw-track.on s{left:16px}
+
+  .badge{
+    display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:var(--r-sm);
+    font-size:11px;font-weight:500;border:1px solid transparent;
+  }
+  .badge::before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+  .badge.gray{background:var(--muted);color:var(--muted-fg);border-color:var(--border)}
+  .badge.orange{background:var(--primary-dim);color:var(--primary);border-color:rgba(240,135,15,.26)}
+  .badge.green{background:var(--success-dim);color:var(--success);border-color:rgba(53,151,86,.24)}
+  .badge.red{background:var(--danger-dim);color:var(--danger);border-color:rgba(230,67,55,.24)}
+  .badge.blue{background:var(--info-dim);color:var(--info);border-color:rgba(36,99,235,.22)}
+  .badge.amber{background:var(--warning-dim);color:var(--warning);border-color:rgba(225,124,9,.24)}
+
+  .bar{height:6px;border-radius:999px;background:var(--muted);overflow:hidden;position:relative}
+  .bar s{display:block;height:100%;width:64%;background:var(--primary);border-radius:999px;text-decoration:none}
+  .bar.indet s{width:36%;animation:slide 1.4s var(--ease) infinite}
+  @keyframes slide{0%{margin-left:-36%}100%{margin-left:100%}}
+
+  .skel{height:12px;border-radius:var(--r-sm);background:linear-gradient(90deg,var(--muted),#F7F5F2,var(--muted));
+    background-size:200% 100%;animation:shimmer 1.4s linear infinite}
+  @keyframes shimmer{to{background-position:-200% 0}}
+
+  /* ─── 08 业务组件 ──────────────────────────────────────── */
+  .blk{background:var(--card);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--sh-1)}
+
+  .proj{width:100%;max-width:262px;overflow:hidden;cursor:pointer;
+    transition:box-shadow var(--d-fast) var(--ease),transform var(--d-fast) var(--ease)}
+  .proj:hover{box-shadow:var(--sh-2);transform:translateY(-1px)}
+  .proj .cover{aspect-ratio:3/2;background:linear-gradient(135deg,#F6EFE5,#EDE4D6);
+    display:grid;place-items:center;position:relative;border-bottom:1px solid var(--border)}
+  .proj .cover span{font:10px var(--mono);color:#A0948A;letter-spacing:.06em}
+  .proj .cover em{position:absolute;left:8px;top:8px;font-style:normal}
+  .proj .body{padding:10px 12px 11px}
+  .proj .title{font-size:14px;font-weight:600;letter-spacing:-.1px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+  .proj .sub{font-size:11.5px;color:var(--muted-fg);margin-top:4px;display:flex;gap:6px;align-items:center}
+  .proj .prog{margin-top:9px}
+
+  .ep{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:var(--r-md);
+    border:1px solid var(--border);background:var(--card);position:relative;cursor:pointer;
+    transition:border-color var(--d-fast) var(--ease),background var(--d-fast) var(--ease)}
+  .ep:hover{border-color:var(--border-strong);background:#FDFBF8}
+  .ep.sel{border-color:var(--primary);background:var(--accent)}
+  .ep.sel::before{content:'';position:absolute;left:-1px;top:-1px;bottom:-1px;width:2px;
+    background:var(--primary);border-radius:var(--r-md) 0 0 var(--r-md)}
+  .ep .no{font:11px/1 var(--mono);color:var(--muted-fg);width:34px}
+  .ep .name{font-size:13px;font-weight:500;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ep .segs{display:flex;gap:3px}
+  .ep .segs s{width:12px;height:6px;border-radius:2px;background:var(--border);text-decoration:none}
+  .ep .segs s.done{background:var(--success)}
+  .ep .segs s.cur{background:var(--primary)}
+
+  .rail{display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:8px;background:var(--card);
+    border:1px solid var(--border);border-radius:var(--r-lg)}
+  .rail .step{display:flex;align-items:center;gap:7px;padding:6px 9px;border-radius:var(--r-md);font-size:12px}
+  .rail .step i{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;
+    font:10px/1 var(--mono);font-style:normal;border:1px solid var(--border-strong);color:var(--muted-fg)}
+  .rail .step.done{color:var(--muted-fg)}
+  .rail .step.done i{background:var(--success);border-color:var(--success);color:#fff}
+  .rail .step.cur{background:var(--accent);color:var(--accent-fg);font-weight:600}
+  .rail .step.cur i{background:var(--primary);border-color:var(--primary);color:#fff}
+  .rail .step.block{color:var(--danger)}
+  .rail .step.block i{background:var(--danger-dim);border-color:rgba(230,67,55,.4);color:var(--danger)}
+  .rail .arw{color:var(--border-strong);font-size:11px;padding:0 1px}
+
+  .cand{width:100%;max-width:214px;overflow:hidden;background:var(--card);border:1px solid var(--border);
+    border-radius:var(--r-lg);transition:box-shadow var(--d-fast) var(--ease)}
+  .cand:hover{box-shadow:var(--sh-2)}
+  .cand.accepted{border-color:rgba(53,151,86,.5);box-shadow:0 0 0 1px rgba(53,151,86,.16) inset}
+  .cand .thumb{aspect-ratio:4/3;background:linear-gradient(160deg,#F2EAE0,#E4D9C9);position:relative;
+    display:grid;place-items:center;border-bottom:1px solid var(--border)}
+  .cand .thumb span{font:10px var(--mono);color:#A0948A}
+  .cand .thumb em{position:absolute;left:7px;top:7px;font-style:normal}
+  .cand .thumb svg{position:absolute;right:7px;top:7px;width:22px;height:22px;opacity:.85}
+  .cand .meta{padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+  .cand .meta .line{font-size:11px;color:var(--muted-fg);display:flex;justify-content:space-between;gap:6px}
+  .cand .meta code{font:10px var(--mono);color:var(--muted-fg)}
+  .cand .acts{padding:0 8px 8px;display:flex;gap:6px}
+  .cand .acts .btn{flex:1;justify-content:center;height:27px;font-size:12px}
+
+  .job{display:grid;grid-template-columns:70px minmax(0,1fr) 96px 62px 84px;gap:10px;align-items:center;
+    padding:8px 12px;border-bottom:1px solid var(--border);font-size:12px;background:var(--card)}
+  .job:last-child{border-bottom:0}
+  .job.head{background:var(--muted);color:var(--muted-fg);font-size:11px;font-weight:500;padding:7px 12px}
+  .job .id{font:11px var(--mono);color:var(--info)}
+  .job .tgt{color:var(--fg);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .job .dur{font:11px var(--mono);color:var(--muted-fg);text-align:right}
+  .job .act{text-align:right}
+
+  .asset-v{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:var(--r-md);
+    border:1px solid var(--border);background:var(--card);font-size:12px}
+  .asset-v .th{width:34px;height:26px;border-radius:var(--r-sm);background:linear-gradient(150deg,#F2EAE0,#E6DBCB);
+    border:1px solid var(--border);flex:none}
+  .asset-v .v{font:11px var(--mono);color:var(--muted-fg)}
+  .asset-v .grow{flex:1;min-width:0}
+
+  .refchip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:999px;
+    background:var(--accent);color:var(--accent-fg);font-size:12px;border:1px solid rgba(240,135,15,.28)}
+  .refchip code{font:10px var(--mono);background:rgba(240,135,15,.16);padding:1px 4px;border-radius:3px}
+  .refchip.warn{background:var(--warning-dim);color:var(--warning);border-color:rgba(225,124,9,.35)}
+
+  .cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .cmp figure{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;background:var(--card)}
+  .cmp figure .ph{aspect-ratio:1/1;background:linear-gradient(160deg,#F4EEE6,#E7DDCE);display:grid;place-items:center;
+    font:10px var(--mono);color:#A0948A}
+  .cmp figcaption{padding:6px 9px;font-size:11px;color:var(--muted-fg);border-top:1px solid var(--border);
+    display:flex;justify-content:space-between}
+
+  .empty{padding:26px 16px;text-align:center;background:var(--card);border:1px dashed var(--border-strong);
+    border-radius:var(--r-lg)}
+  .empty b{font-size:13px;font-weight:600}
+  .empty p{font-size:12px;color:var(--muted-fg);margin:5px 0 12px}
+
+  .toastrow{display:flex;flex-direction:column;gap:8px;max-width:420px}
+  .toast{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:var(--r-md);
+    border:1px solid var(--border);background:var(--card);box-shadow:var(--sh-2);font-size:12px;border-left-width:3px}
+  .toast.ok{border-left-color:var(--success)}
+  .toast.err{border-left-color:var(--danger)}
+  .toast.warn{border-left-color:var(--warning)}
+  .toast b{display:block;font-weight:600;font-size:12.5px;margin-bottom:1px}
+  .toast span{color:var(--muted-fg)}
+
+  /* ─── 09 三屏线框 ──────────────────────────────────────── */
+  .wf{border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;background:var(--card);box-shadow:var(--sh-1)}
+  .wf .tb{height:34px;background:var(--muted);border-bottom:1px solid var(--border);display:flex;align-items:center;
+    padding:0 10px;font:10px var(--mono);color:var(--muted-fg);justify-content:space-between}
+  .wf .bd{display:grid;height:264px}
+  .wf .bd.a{grid-template-columns:150px 1fr}
+  .wf .bd.b{grid-template-columns:214px 1fr}
+  .wf .side{border-right:1px solid var(--border);background:#FCFAF7;padding:8px;display:flex;flex-direction:column;gap:5px}
+  .wf .side u{display:block;height:22px;border-radius:var(--r-sm);background:var(--muted);text-decoration:none}
+  .wf .side u.on{background:var(--accent);border:1px solid rgba(240,135,15,.3)}
+  .wf .main{padding:9px;display:flex;flex-direction:column;gap:7px;overflow:hidden}
+  .wf .row{height:26px;border-radius:var(--r-sm);background:var(--muted);border:1px solid var(--border);
+    display:flex;align-items:center;padding:0 8px;font:10px var(--mono);color:var(--muted-fg)}
+  .wf .row.hi{background:var(--accent);border-color:rgba(240,135,15,.3);color:var(--accent-fg)}
+  .wf .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .wf .cards i{display:block;height:60px;border-radius:var(--r-md);background:var(--muted);border:1px solid var(--border);text-decoration:none}
+  .wf .lbl{align-self:center;font:10px var(--mono);color:var(--border-strong)}
+
+  /* ─── 10 决策 ──────────────────────────────────────────── */
+  .dec{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .dec .d{background:var(--card);border:1px solid var(--border);border-radius:var(--r-lg);padding:14px}
+  .dec .d.on{border-color:var(--primary);background:#FFFDF9;box-shadow:var(--sh-1)}
+  .dec .d h4{font-size:13px;font-weight:600;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center}
+  .dec .d h4 kbd{font:10px var(--mono);background:var(--muted);border:1px solid var(--border);border-radius:3px;
+    padding:1px 5px;color:var(--muted-fg);font-weight:400}
+  .dec .d p{font-size:12px;color:var(--muted-fg);margin-bottom:9px}
+  .dec .opt{display:flex;flex-direction:column;gap:5px}
+  .dec .opt span{display:flex;gap:7px;align-items:flex-start;font-size:12px;padding:5px 8px;border-radius:var(--r-sm);
+    border:1px solid var(--border);cursor:pointer;transition:border-color var(--d-fast) var(--ease),background var(--d-fast) var(--ease)}
+  .dec .opt span:hover{border-color:var(--border-strong);background:var(--muted)}
+  .dec .opt span.on{border-color:var(--primary);background:var(--accent)}
+  .dec .opt span i{width:13px;height:13px;border-radius:50%;border:1px solid var(--border-strong);flex:none;margin-top:2px;
+    display:grid;place-items:center;font-style:normal;font-size:9px;color:transparent}
+  .dec .opt span.on i{background:var(--primary);border-color:var(--primary);color:#fff}
+
+  .pickbar{margin-top:14px;background:var(--card);border:1px solid var(--border);border-radius:var(--r-lg);
+    padding:12px 14px;font-size:12px;color:var(--muted-fg);display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap}
+  .pickbar b{color:var(--fg)}
+  .pickbar button{height:28px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--border-strong);
+    background:var(--card);font-size:12px;cursor:pointer;color:var(--fg)}
+
+  footer{margin-top:28px;font:11px/1.8 var(--mono);color:var(--muted-fg);border-top:1px solid var(--border);padding-top:14px}
+  .anchor{position:relative;top:-2px}
+  .kv{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .kv code{font:11px var(--mono);background:var(--muted);border:1px solid var(--border);border-radius:var(--r-sm);
+    padding:3px 7px;color:var(--muted-fg)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ───────────────────────── 横幅 ───────────────────────── -->
+  <header class="banner">
+    <div>
+      <h1>漫剧导演工坊 · UI 组件规范 v1 <span class="pill warn">待确认</span></h1>
+      <p class="lead">
+        沿用网关那套做法：<b>先把组件和状态冻结，再拼页面</b>——组件样张默认全部可见、可比较，
+        页面不允许自造按钮样式。范围只覆盖留下的漫剧工坊（项目列表 / 单集工坊 / 任务中心 / 资产库 / 镜头语言库 / 设置）。
+        本页只是评审稿，<em style="color:var(--fg);border-bottom:1px dashed var(--border-strong)">不改动线上代码</em>。
+      </p>
+      <div class="kv">
+        <code>令牌来源 apps/web/src/tailwind-theme.css</code>
+        <code>浅色 / 深色双主题已有</code>
+        <code>42 组件 / 76 token（与代码同步）</code>
+      </div>
+    </div>
+    <div class="meta">
+      v1 · 2026-11-24<br>
+      评审人：Owner<br>
+      状态：待勾选 §10 四个决策
+    </div>
+  </header>
+
+  <!-- ───────────────────────── 目录 ───────────────────────── -->
+  <nav class="toc">
+    <a href="#p0"><b>00</b>原则</a>
+    <a href="#p1"><b>01</b>色彩</a>
+    <a href="#p2"><b>02</b>字体</a>
+    <a href="#p3"><b>03</b>间距</a>
+    <a href="#p4"><b>04</b>圆角</a>
+    <a href="#p5"><b>05</b>阴影</a>
+    <a href="#p6"><b>06</b>动效</a>
+    <a href="#p7"><b>07</b>控件状态</a>
+    <a href="#p8"><b>08</b>业务组件</a>
+    <a href="#p9"><b>09</b>三屏骨架</a>
+    <a href="#p10"><b>10</b>待确认</a>
+  </nav>
+
+  <!-- ───────────────────────── 00 原则 ───────────────────────── -->
+  <section id="p0">
+    <h2><b>00</b>设计原则 <small>网关那套逻辑，翻译到漫剧工坊</small></h2>
+    <p class="note">这六条是"为什么"，后面每个组件都必须能对上其中一条；对不上的组件就不进规范。</p>
+    <div class="grid3">
+      <div class="panel">
+        <h4>1 · 密度优先</h4>
+        <div style="font-size:12px;line-height:1.7;color:var(--muted-fg)">
+          默认控件高 <b style="color:var(--fg)">32</b>、表格行高 <b style="color:var(--fg)">32</b>、卡片内边距 <b style="color:var(--fg)">12</b>。
+          不靠放大留白换"高级感"——漫剧是长流程活，一屏要能同时看到阶段、集数、状态。
+        </div>
+      </div>
+      <div class="panel">
+        <h4>2 · 一屏一主动作</h4>
+        <div style="font-size:12px;line-height:1.7;color:var(--muted-fg)">
+          每屏只允许 <b style="color:var(--fg)">1 个实心橙按钮</b>。其余一律 secondary / ghost。
+          两个橙色并排 = 没有主次，用户得读文字才知道点哪个。
+        </div>
+      </div>
+      <div class="panel">
+        <h4>3 · 状态三重复合</h4>
+        <div style="font-size:12px;line-height:1.7;color:var(--muted-fg)">
+          状态 = <b style="color:var(--fg)">文字 + 颜色 + 形状</b>，不靠颜色单独表达。
+          排队中/执行中/成功/失败/结果确认中必须一眼分开，且色盲可辨。
+        </div>
+      </div>
+      <div class="panel">
+        <h4>4 · 组件先行</h4>
+        <div style="font-size:12px;line-height:1.7;color:var(--muted-fg)">
+          先冻结组件与状态，再拼页面。页面里出现的按钮/输入/标签必须来自本规范，
+          <b style="color:var(--fg)">禁止单页临时写样式</b>——这是网关项目踩过的坑（同名按钮三个尺寸）。
+        </div>
+      </div>
+      <div class="panel">
+        <h4>5 · 不做装饰表演</h4>
+        <div style="font-size:12px;line-height:1.7;color:var(--muted-fg)">
+          无渐变按钮、无大插画堆叠、无呼吸光效。动效只用于<b style="color:var(--fg)">状态反馈</b>（悬停、按下、进场面板），
+          超过 250ms 需在提交说明里写理由。
+        </div>
+      </div>
+      <div class="panel">
+        <h4>6 · 不暴露模型</h4>
+        <div style="font-size:12px;line-height:1.7;color:var(--muted-fg)">
+          界面不出现模型名、渠道、单价、路由。生成只呈现"<b style="color:var(--fg)">本次消耗 / 排队位置 / 结果</b>"，
+          能力差异由网关决定，用户不选模型。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── 01 色彩 ───────────────────────── -->
+  <section id="p1">
+    <h2><b>01</b>色彩 <small>纸白 + 墨黑 + 胶片橙，橙只做动作</small></h2>
+    <p class="note">
+      基调保留现在的"漫画工作室纸白"，但把颜色<b>按用途分层</b>：中性层承载 90% 面积，语义层只标状态，橙色只标"你可以点这里"。
+      下面每个色块都标了允许出现的场景，超出即违规。
+    </p>
+
+    <h3>中性层 <span>铺满背景与容器，不带情绪</span></h3>
+    <div class="swatches">
+      <div class="sw"><div class="chip" style="background:#FAF8F4"></div><div class="lb"><b>背景</b><code>#FAF8F4 · bg</code>页面底</div></div>
+      <div class="sw"><div class="chip" style="background:#FFFFFF"></div><div class="lb"><b>卡片</b><code>#FFFFFF · card</code>面板、行、弹层</div></div>
+      <div class="sw"><div class="chip" style="background:#F2F0ED"></div><div class="lb"><b>次级底</b><code>#F2F0ED · muted</code>表头、禁用、空槽</div></div>
+      <div class="sw"><div class="chip" style="background:#E2DFDA"></div><div class="lb"><b>分隔</b><code>#E2DFDA · border</code>1px 描边、分隔线</div></div>
+      <div class="sw"><div class="chip" style="background:#CFCAC2"></div><div class="lb"><b>强描边</b><code>#CFCAC2 · border-strong</code>输入框、可点卡片</div></div>
+      <div class="sw"><div class="chip" style="background:#7C726A"></div><div class="lb"><b>次要文字</b><code>#7C726A</code>说明、单位、时间</div></div>
+      <div class="sw"><div class="chip" style="background:#221E1B"></div><div class="lb"><b>主文字</b><code>#221E1B</code>标题、正文、数值</div></div>
+    </div>
+
+    <h3>动作层 <span>橙色只出现在"可点"和"当前"</span></h3>
+    <div class="swatches">
+      <div class="sw"><div class="chip" style="background:#F0870F"></div><div class="lb"><b>主色 / 胶片橙</b><code>#F0870F</code>主按钮、当前阶段、选中条</div></div>
+      <div class="sw"><div class="chip" style="background:#D9760A"></div><div class="lb"><b>按下</b><code>#D9760A</code>悬停态底色</div></div>
+      <div class="sw"><div class="chip" style="background:#FCEDD5"></div><div class="lb"><b>浅色底</b><code>#FCEDD5</code>选中行、引用 chip</div></div>
+      <div class="sw"><div class="chip" style="background:#7A4210"></div><div class="lb"><b>浅底上的字</b><code>#7A4210</code>对比 4.6:1</div></div>
+    </div>
+    <div class="rules">
+      <span><i>占比</i>橙色面积 ≤ 一屏 5%。超过就说明"哪个都能点"，等于哪个都不是重点。</span>
+      <span><i>禁令</i>不用橙做正文、不用橙做大面积背景、不用橙做渐变。</span>
+      <span><i>对比</i>文字与底 ≥ 4.5:1；17px 以下小字（如哈希、任务号）一律走 muted-fg，不用纯黑。</span>
+    </div>
+
+    <h3>语义层 <span>只标状态，不做装饰</span></h3>
+    <div class="grid2">
+      <div class="panel tight">
+        <div class="ctl-row">
+          <span class="badge green">已完成</span>
+          <span class="badge orange">执行中</span>
+          <span class="badge gray">排队中</span>
+          <span class="badge red">失败</span>
+          <span class="badge blue">结果确认中</span>
+          <span class="badge amber">待确认</span>
+        </div>
+        <div class="stripe" style="margin-top:12px">
+          <s style="background:#359756"></s><s style="background:#E17C09"></s><s style="background:#E64337"></s>
+          <s style="background:#2463EB"></s><s style="background:#CFCAC2"></s>
+        </div>
+      </div>
+      <div class="panel tight">
+        <table class="spec">
+          <tr><td style="width:88px"><code>success 绿</code></td><td>已落库、已采纳、已完成</td></tr>
+          <tr><td><code>warning 琥珀</code></td><td>待人工确认、核对差异、额度将尽</td></tr>
+          <tr><td><code>danger 红</code></td><td>失败可重试 / 失败不可重试</td></tr>
+          <tr><td><code>info 蓝</code></td><td>结果未知（需核实），<b>不自动重试</b></td></tr>
+          <tr><td><code>gray 灰</code></td><td>未开始、排队、已归档</td></tr>
+        </table>
+      </div>
+    </div>
+    <p class="note" style="margin-top:12px">
+      蓝色只留给"<b style="color:var(--fg)">结果确认中</b>"这一种状态，因为它是唯一不能自动重试的语义——
+      颜色在这里承担提醒职责，不是美化。
+    </p>
+  </section>
+
+  <!-- ───────────────────────── 02 字体 ───────────────────────── -->
+  <section id="p2">
+    <h2><b>02</b>字体 <small>5 级字阶，小字号不外扩</small></h2>
+    <p class="note">
+      系统字优先（PingFang SC / 微软雅黑），数字与哈希用等宽。字号收敛到 5 档，是因为历史上出现过
+      9/10/11/12/13/14/15 六种混排；超出下表的新字号必须在规范里登记。
+    </p>
+    <div class="panel">
+      <table class="spec">
+        <thead><tr><th style="width:150px">层级</th><th style="width:110px">字重 / 字号</th><th style="width:150px">用途</th><th>样张</th></tr></thead>
+        <tbody>
+          <tr><td>页面标题</td><td><code>600 · 20px</code></td><td>页面唯一 h1</td>
+              <td><span style="font-size:20px;font-weight:600;letter-spacing:-.2px">漫剧导演工坊</span></td></tr>
+          <tr><td>区块标题</td><td><code>600 · 16px</code></td><td>分区/面板标题</td>
+              <td><span style="font-size:16px;font-weight:600">本集阶段</span></td></tr>
+          <tr><td>正文</td><td><code>400 · 13px</code></td><td>默认正文、表格单元格、按钮</td>
+              <td><span style="font-size:13px">第 7 集 · 场景母版待确认</span></td></tr>
+          <tr><td>次要</td><td><code>400 · 12px</code></td><td>说明、字段标签、次级按钮</td>
+              <td><span style="font-size:12px;color:var(--muted-fg)">上次编辑 2 小时前 · 12 集</span></td></tr>
+          <tr><td>微标注</td><td><code>500 · 11px</code></td><td>状态徽标、阶段名、单位</td>
+              <td><span style="font-size:11px;font-weight:500">结果确认中</span></td></tr>
+          <tr><td>机器字</td><td><code>400 · 11px 等宽</code></td><td>任务号、哈希、耗时、版本号</td>
+              <td><span style="font:11px var(--mono);color:var(--muted-fg)">job_7f3a · 00:42 · v3</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="rules">
+      <span><i>行高</i>正文 1.6 / 标题 1.3 / 表格单元格 1.4。表格不允许撑到 1.8，否则 32 行高装不下。</span>
+      <span><i>数字</i>耗时、集数、消耗必须等宽或加 <code>font-variant-numeric: tabular-nums</code>，避免列表左右跳动。</span>
+      <span><i>长度</i>列表内单行文字超过 1 行一律截断 + 悬停显示全称，不做两行换行（会破坏行高）。</span>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── 03 间距 ───────────────────────── -->
+  <section id="p3">
+    <h2><b>03</b>间距 <small>4 的倍数，只用 4 档</small></h2>
+    <p class="note">基准 <code>--spacing: 0.25rem</code>。实际只用 4 / 8 / 12 / 16 / 24 五档，其余值视为临时偏差。</p>
+    <div class="panel">
+      <div class="scale" style="align-items:flex-end">
+        <div style="width:44px;height:16px">4</div>
+        <div style="width:56px;height:24px">8</div>
+        <div style="width:72px;height:32px">12</div>
+        <div style="width:96px;height:40px">16</div>
+        <div style="width:140px;height:56px">24</div>
+      </div>
+      <table class="spec" style="margin-top:16px">
+        <thead><tr><th style="width:74px">值</th><th>用在哪</th></tr></thead>
+        <tbody>
+          <tr><td><code>4</code></td><td>图标与文字、关闭按钮与边、chip 内部</td></tr>
+          <tr><td><code>8</code></td><td>行内元素间距、卡片内小分组、按钮组</td></tr>
+          <tr><td><code>12</code></td><td>卡片内边距、表格单元格纵向、栅格间隙</td></tr>
+          <tr><td><code>16</code></td><td>面板内边距、卡片之间、表单字段之间</td></tr>
+          <tr><td><code>24</code></td><td>页面左右留白、区块之间</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── 04 圆角 / 05 阴影 ───────────────────────── -->
+  <section id="p4">
+    <h2><b>04</b>圆角 <small>8px 基准，控件比容器小一级</small></h2>
+    <p class="note">规律是一条：<b>控件圆角 = 所在容器圆角 − 2</b>。这样按钮放在卡片里不会"顶角穿出"。</p>
+    <div class="panel">
+      <div class="radius-demo">
+        <div class="rd" style="border-radius:4px">4 输入/徽标</div>
+        <div class="rd" style="border-radius:6px">6 按钮/小卡</div>
+        <div class="rd" style="border-radius:8px">8 面板/卡片</div>
+        <div class="rd" style="border-radius:12px">12 大面板/横幅</div>
+        <div class="rd" style="border-radius:999px">full 状态胶囊</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="p5">
+    <h2><b>05</b>阴影 <small>两级，只表达"浮起来"</small></h2>
+    <p class="note">只有两类合法阴影：静态容器 <code>--sh-1</code> 与浮层 <code>--sh-2</code>。禁用彩色阴影与内阴影（除选中态描边）。</p>
+    <div class="panel">
+      <div class="shadow-demo">
+        <div class="sd" style="box-shadow:0 1px 2px rgba(34,30,27,.05)">sh-1 · 容器</div>
+        <div class="sd" style="box-shadow:0 2px 12px rgba(34,30,27,.07),0 1px 2px -1px rgba(34,30,27,.06)">sh-2 · 浮层</div>
+        <div class="sd" style="box-shadow:none;border:1px solid var(--border)">无阴影 · 行内</div>
+      </div>
+      <div class="rules">
+        <span><i>层级</i>背景 0 → 卡片 1px 描边 + sh-1 → 弹层/抽屉 sh-2 + 遮罩 40% 墨黑。</span>
+        <span><i>禁令</i>列表行不用阴影（40 行叠加的阴影会糊成一片）。</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── 06 动效 ───────────────────────── -->
+  <section id="p6">
+    <h2><b>06</b>动效 <small>4 档时长，只做反馈</small></h2>
+    <p class="note">悬停上面的按钮，观察 150ms 的底色与描边变化；按下会下沉 1px。这就是全部允许的按钮动效。</p>
+    <div class="panel">
+      <div class="motion-row">
+        <button class="mo-btn">悬停我 / 按下我</button>
+        <span class="mo-note">instant 80 · fast 150（默认）· base 200 · slow 250</span>
+      </div>
+      <table class="spec" style="margin-top:14px">
+        <thead><tr><th style="width:110px">档</th><th style="width:160px">时长</th><th>允许场景</th></tr></thead>
+        <tbody>
+          <tr><td>instant</td><td><code>80ms</code></td><td>按下/抬起、勾选、开关</td></tr>
+          <tr><td>fast</td><td><code>150ms</code></td><td>悬停、聚焦、状态色切换（最常用）</td></tr>
+          <tr><td>base</td><td><code>200ms</code></td><td>面板展开、抽屉进退、toast 进出</td></tr>
+          <tr><td>slow</td><td><code>250ms</code></td><td>大区域布局变化（上限，超过要写理由）</td></tr>
+        </tbody>
+      </table>
+      <div class="rules">
+        <span><i>缓动</i>默认 <code>cubic-bezier(.2,0,0,1)</code>；进用 decelerate，出用 accelerate。</span>
+        <span><i>禁令</i>不做加载骨架以外的循环动画，不做"呼吸光"，不做列表逐项入场。</span>
+        <span><i>降级</i>尊重 <code>prefers-reduced-motion</code>，全部降为 0ms。</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── 07 控件状态 ───────────────────────── -->
+  <section id="p7">
+    <h2><b>07</b>控件状态 <small>每个控件把"所有状态"摆在同一行</small></h2>
+    <p class="note">
+      评审只看两件事：<b>状态齐不齐</b>、<b>能不能分清</b>。下面每组都按 默认 / 悬停 / 按下 / 禁用（/ 加载 / 错误）横向排开。
+    </p>
+
+    <h3>按钮 <span>四种角色 × 三档尺寸；每屏只 1 个 primary</span></h3>
+    <div class="panel">
+      <div class="ctl-row" style="margin-bottom:12px">
+        <button class="btn btn-primary btn-lg">开始本集生产</button>
+        <button class="btn btn-secondary btn-lg">导出分镜表</button>
+        <button class="btn btn-ghost btn-lg">取消</button>
+        <button class="btn btn-danger btn-lg">退回候选</button>
+      </div>
+      <div class="ctl-row" style="margin-bottom:12px">
+        <button class="btn btn-primary">采纳 v3</button>
+        <button class="btn btn-secondary">查看差异</button>
+        <button class="btn btn-ghost">稍后</button>
+        <button class="btn btn-primary btn-loading">提交中…</button>
+        <button class="btn btn-primary" disabled>开始本集生产</button>
+        <button class="btn btn-secondary" disabled>导出</button>
+      </div>
+      <div class="ctl-row">
+        <button class="btn btn-sm btn-primary">重试</button>
+        <button class="btn btn-sm btn-secondary">查看</button>
+        <button class="btn btn-sm btn-ghost">忽略</button>
+        <button class="btn btn-sm btn-primary focus-ring">键盘聚焦（可见环）</button>
+      </div>
+      <div class="rules" style="margin-top:12px">
+        <span><i>尺寸</i>lg 36（页面主动作）/ md 32（默认）/ sm 28（行内操作）。</span>
+        <span><i>加载</i>加载态保留原宽度（文字转透明 + 12px 圆环），避免布局跳动。</span>
+        <span><i>禁用</i>必须带原因：紧邻一行 12px 说明（如"上一阶段未通过"），不做灰色无解释。</span>
+      </div>
+    </div>
+
+    <h3>输入与表单 <span>默认 / 聚焦 / 错误 / 禁用 / 只读</span></h3>
+    <div class="panel">
+      <div class="ctl-row" style="align-items:flex-start">
+        <div class="field">
+          <label>集名</label>
+          <input class="input" placeholder="例如：雨夜追车">
+        </div>
+        <div class="field">
+          <label>已聚焦</label>
+          <input class="input focus-ring" value="第 7 集 · 雨夜追车" style="box-shadow:0 0 0 3px var(--ring);border-color:var(--primary)">
+        </div>
+        <div class="field">
+          <label>错误</label>
+          <input class="input err" value="第 7 集">
+          <span class="errmsg">集名已被占用，请改用「第 7 集 · 雨夜追车」</span>
+        </div>
+        <div class="field">
+          <label>禁用</label>
+          <input class="input" value="项目归档后不可编辑" disabled>
+        </div>
+      </div>
+      <div class="ctl-row" style="margin-top:14px">
+        <label class="chk"><span class="box on">✓</span>已采纳</label>
+        <label class="chk"><span class="box"></span>未采纳</label>
+        <label class="chk" style="opacity:.55"><span class="box"></span>禁用</label>
+        <span style="width:8px"></span>
+        <span class="sw-track on"><s></s></span>
+        <span class="sw-track"><s></s></span>
+        <span style="font-size:12px;color:var(--muted-fg)">开关：自动采纳生成结果（默认关）</span>
+      </div>
+    </div>
+
+    <h3>标签、进度、骨架 <span>状态必须带文字</span></h3>
+    <div class="grid3">
+      <div class="panel tight">
+        <h4>状态徽标</h4>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          <span class="badge gray">排队中</span>
+          <span class="badge orange">执行中 3/12</span>
+          <span class="badge green">已完成</span>
+          <span class="badge blue">结果确认中</span>
+          <span class="badge red">失败 · 可重试</span>
+          <span class="badge amber">待确认</span>
+        </div>
+      </div>
+      <div class="panel tight">
+        <h4>进度</h4>
+        <div style="font-size:11px;color:var(--muted-fg);margin-bottom:5px">本集完成度 7/11 镜</div>
+        <div class="bar"><s></s></div>
+        <div style="font-size:11px;color:var(--muted-fg);margin:12px 0 5px">不显示百分比（任务进度不可知时）</div>
+        <div class="bar indet"><s></s></div>
+      </div>
+      <div class="panel tight">
+        <h4>骨架 / 加载</h4>
+        <div style="display:flex;flex-direction:column;gap:7px">
+          <div class="skel" style="width:70%"></div>
+          <div class="skel" style="width:92%"></div>
+          <div class="skel" style="width:48%"></div>
+        </div>
+        <div style="font-size:11px;color:var(--muted-fg);margin-top:10px">骨架保持最终布局尺寸，加载完不跳版。</div>
+      </div>
+    </div>
+
+    <h3>反馈 <span>toast 三类 + 确认弹窗 + 空态</span></h3>
+    <div class="grid2">
+      <div class="panel">
+        <h4>toast（右下角，4s 自消，可手动关闭）</h4>
+        <div class="toastrow">
+          <div class="toast ok"><div><b>已采纳 v3</b><span>角色「阿澜」主视觉已绑定 v3 · 哈希 7f3a2c</span></div></div>
+          <div class="toast err"><div><b>生成失败</b><span>上游返回 400；本次未计费，可重试</span></div></div>
+          <div class="toast warn"><div><b>结果确认中</b><span>提交已发出但未收到结果，请勿重复提交，稍后到任务中心核实</span></div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h4>确认弹窗（破坏性动作必须写清后果）</h4>
+        <div style="border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--sh-2)">
+          <div style="padding:14px 16px">
+            <b style="font-size:14px">退回 v3 并删除本集 4 个已生成候选？</b>
+            <p style="font-size:12px;color:var(--muted-fg);margin:6px 0 0;line-height:1.7">
+              候选会从本集移除，资产库中的历史版本仍保留可追溯；已计入的生成量不退。
+            </p>
+          </div>
+          <div style="padding:10px 16px;background:var(--muted);border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end">
+            <button class="btn btn-secondary">取消</button>
+            <button class="btn btn-danger" style="background:var(--danger);color:#fff;border-color:var(--danger)">退回并删除</button>
+          </div>
+        </div>
+        <div style="font-size:11px;color:var(--muted-fg);margin-top:10px">危险按钮填实红，只在弹窗内出现；列表页不放实心红。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── 08 业务组件 ───────────────────────── -->
+  <section id="p8">
+    <h2><b>08</b>业务组件 <small>漫剧工坊真正要用到的 9 个</small></h2>
+    <p class="note">
+      通用控件（按钮/输入/表格/弹层）已有 42 个，这里只定<b>业务专属</b>的 9 个：它们承载"阶段、集、候选、版本、引用"这些漫剧概念，
+      每个都写清"用在哪屏、必须覆盖哪些状态"。
+    </p>
+
+    <div class="grid2">
+      <div class="panel tight">
+        <h4>① 项目卡 <span style="font-weight:400">项目列表</span></h4>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <div class="blk proj">
+          <div class="cover"><em class="pill orange">制作中</em><span>COVER 3:2</span></div>
+          <div class="body">
+            <div class="title">雾港七日<span style="font:11px var(--mono);color:var(--muted-fg)">E07</span></div>
+            <div class="sub">12 集 · 已完成 7 集</div>
+            <div class="prog bar" style="height:5px"><s style="width:58%"></s></div>
+            <div class="sub" style="margin-top:7px">2 小时前 · 林编辑</div>
+          </div>
+        </div>
+        <div class="blk proj" style="filter:saturate(.55);opacity:.9">
+          <div class="cover"><em class="pill mute">已归档</em><span>COVER 3:2</span></div>
+          <div class="body">
+            <div class="title">旧城回声</div>
+            <div class="sub">8 集 · 全部完成</div>
+            <div class="prog bar" style="height:5px"><s style="width:100%;background:var(--success)"></s></div>
+            <div class="sub" style="margin-top:7px">3 天前 · 归档只读</div>
+          </div>
+        </div>
+        </div>
+        <div class="rules" style="margin-top:10px">
+          <span><i>有</i>封面、集数进度、状态、最近编辑。</span>
+          <span><i>无</i>模型、线路、单价、消耗金额。</span>
+          <span><i>态</i>制作中 / 已归档 / 草稿（灰）三态，归档卡降饱和且只读。</span>
+        </div>
+      </div>
+
+      <div class="panel tight">
+        <h4>② 剧集行 <span style="font-weight:400">项目详情的剧集列表</span></h4>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="ep"><span class="no">E06</span><span class="name">第六集 · 码头对峙</span>
+            <span class="segs"><s class="done"></s><s class="done"></s><s class="done"></s><s class="done"></s><s class="done"></s><s class="done"></s></span>
+            <span class="badge green">已完成</span></div>
+          <div class="ep sel"><span class="no">E07</span><span class="name">第七集 · 雨夜追车</span>
+            <span class="segs"><s class="done"></s><s class="done"></s><s class="done"></s><s class="done"></s><s class="cur"></s><s></s></span>
+            <span class="badge orange">生产 3/11</span></div>
+          <div class="ep"><span class="no">E08</span><span class="name">第八集 · 仓库对峙</span>
+            <span class="segs"><s class="done"></s><s class="done"></s><s></s><s></s><s></s><s></s></span>
+            <span class="badge red">道具缺失</span></div>
+        </div>
+        <div class="rules" style="margin-top:10px">
+          <span><i>结构</i>集号 → 集名 → 六段阶段刻度 → 状态。</span>
+          <span><i>选中</i>左 2px 橙条 + 浅橙底，不用整行加粗。</span>
+          <span><i>态</i>正常 / 选中 / 阻塞（红字写明缺什么，不写"出错了"）。</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel tight" style="margin-top:16px">
+      <h4>③ 阶段步骤条 <span style="font-weight:400">单集工坊顶部（整页宽度，只占一行）</span></h4>
+        <div class="rail">
+          <div class="step done"><i>✓</i>解读</div><span class="arw">›</span>
+          <div class="step done"><i>✓</i>角色</div><span class="arw">›</span>
+          <div class="step done"><i>✓</i>道具</div><span class="arw">›</span>
+          <div class="step cur"><i>4</i>场景</div><span class="arw">›</span>
+          <div class="step block"><i>!</i>生产</div><span class="arw">›</span>
+          <div class="step"><i>6</i>完成</div>
+        </div>
+        <div style="font-size:11px;color:var(--muted-fg);margin-top:9px">
+          阻塞态写因：<b style="color:var(--danger)">生产</b> 需先确认场景母版。
+        </div>
+        <div class="rules" style="margin-top:10px">
+          <span><i>高</i>整条 ≤ 40px，不做大号 stepper（会挤掉内容区）。</span>
+          <span><i>态</i>完成 / 当前 / 未开始 / 阻塞（四态必须全给）。</span>
+          <span><i>跳转</i>已完成阶段可点回看，未开始不可点。</span>
+        </div>
+    </div>
+
+    <div class="grid2" style="margin-top:16px">
+      <div class="panel tight">
+        <h4>④ 候选卡 <span style="font-weight:400">角色/道具/场景/镜头</span></h4>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start">
+          <div class="blk cand accepted">
+            <div class="thumb"><span>4:3</span><em class="badge green">已采纳</em>
+              <svg viewBox="0 0 24 24" fill="none" stroke="#359756" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.5"/></svg>
+            </div>
+            <div class="meta">
+              <div class="line"><b style="color:var(--fg);font-weight:500">阿澜 · 主视觉</b><code>v3</code></div>
+              <div class="line"><span>1024×1024</span><code>7f3a2c</code></div>
+            </div>
+          </div>
+          <div class="blk cand">
+            <div class="thumb"><span>4:3</span><em class="badge amber">待确认</em></div>
+            <div class="meta">
+              <div class="line"><b style="color:var(--fg);font-weight:500">阿澜 · 雨夜造型</b><code>v4</code></div>
+              <div class="line"><span>1024×1024</span><code>9c41de</code></div>
+            </div>
+            <div class="acts">
+              <button class="btn btn-secondary btn-sm">退回</button>
+              <button class="btn btn-primary btn-sm">采纳</button>
+            </div>
+          </div>
+        </div>
+        <div class="rules" style="margin-top:10px">
+          <span><i>必有</i>版本号 + 短哈希 + 尺寸 —— 采纳的是"某一版"，不是"这张图"。</span>
+          <span><i>态</i>待确认（有操作）/ 已采纳（角标 + 绿边 + 操作消失）/ 已退回（降饱和 + 理由）。</span>
+          <span><i>交互</i>点图进大图对照，不在卡上做编辑。</span>
+        </div>
+      </div>
+
+      <div class="panel tight">
+        <h4>⑤ 任务行 <span style="font-weight:400">任务中心（表格）</span></h4>
+        <div class="blk" style="overflow:hidden">
+          <div class="job head"><span>任务</span><span>目标</span><span>状态</span><span>耗时</span><span style="text-align:right">操作</span></div>
+          <div class="job"><span class="id">job_7f3a</span><span class="tgt">E07 · 场景母版 4 张</span>
+            <span><span class="badge orange">执行中</span></span><span class="dur">00:18</span>
+            <span class="act"><button class="btn btn-sm btn-ghost">查看</button></span></div>
+          <div class="job"><span class="id">job_c92b</span><span class="tgt">E07 · 角色候选 12 张</span>
+            <span><span class="badge blue">结果确认中</span></span><span class="dur">—</span>
+            <span class="act"><button class="btn btn-sm btn-secondary">核实</button></span></div>
+          <div class="job"><span class="id">job_1d04</span><span class="tgt">E06 · 镜头 3 重生成</span>
+            <span><span class="badge red">失败</span></span><span class="dur">00:06</span>
+            <span class="act"><button class="btn btn-sm btn-primary">重试</button></span></div>
+          <div class="job"><span class="id">job_88af</span><span class="tgt">E06 · 道具清单提取</span>
+            <span><span class="badge green">已完成</span></span><span class="dur">00:03</span>
+            <span class="act"><button class="btn btn-sm btn-ghost">查看</button></span></div>
+        </div>
+        <div class="rules" style="margin-top:10px">
+          <span><i>列</i>任务号 → 目标（集 + 内容 + 数量）→ 状态 → 耗时 → 操作。发起时间放详情，不进列表。</span>
+          <span><i>铁律</i>"结果确认中"只给「核实」，<b>永不出现「重试」</b>（会重复计费）。</span>
+          <span><i>耗时</i>未结束给 "—"，不给 0 或假进度。</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:16px">
+      <div class="panel tight">
+        <h4>⑥ 资产版本项 <span style="font-weight:400">资产库 / 追溯</span></h4>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="asset-v"><span class="th"></span><span class="v">v4</span>
+            <span class="grow">阿澜 · 雨夜造型</span><span class="badge amber">待确认</span><button class="btn btn-sm btn-ghost">追溯</button></div>
+          <div class="asset-v"><span class="th"></span><span class="v">v3</span>
+            <span class="grow">阿澜 · 主视觉</span><span class="badge green">已采纳</span><button class="btn btn-sm btn-ghost">追溯</button></div>
+          <div class="asset-v" style="opacity:.62"><span class="th"></span><span class="v">v2</span>
+            <span class="grow">阿澜 · 主视觉（旧）</span><span class="badge gray">已退回</span><button class="btn btn-sm btn-ghost">追溯</button></div>
+        </div>
+        <div class="rules" style="margin-top:10px">
+          <span><i>顺序</i>新 → 旧，版本号等宽右对齐。</span>
+          <span><i>追溯</i>每次一行：谁、何时、从哪个任务来的、哈希。返回时保留筛选与滚动位置。</span>
+        </div>
+      </div>
+
+      <div class="panel tight">
+        <h4>⑦ 引用 chip <span style="font-weight:400">提示词 @ 引用</span></h4>
+        <div style="font-size:13px;line-height:2.2;color:var(--fg)">
+          阿澜站在码头，穿 <span class="refchip">道具:旧怀表 <code>v2</code></span>，机位用
+          <span class="refchip">镜头:低角度仰拍 <code>v1</code></span>。<br>
+          <span class="refchip warn">角色:阿澜 <code>未选版本</code></span>
+        </div>
+        <div class="rules" style="margin-top:10px">
+          <span><i>必须带版本</i>没有版本的引用是警告态（琥珀），提交前会拦。</span>
+          <span><i>为什么</i>引用的是"某一版资产"，版本变了画面就变，不能靠名字猜。</span>
+        </div>
+      </div>
+
+      <div class="panel tight">
+        <h4>⑧ 结果对照 <span style="font-weight:400">生成详情 / 弹窗</span></h4>
+        <div class="cmp">
+          <figure><div class="ph">输入图 1:1</div><figcaption><span>输入 · 参考</span><code style="font:10px var(--mono)">v3</code></figcaption></figure>
+          <figure><div class="ph">结果图 1:1</div><figcaption><span>结果 · 候选</span><code style="font:10px var(--mono)">v4</code></figcaption></figure>
+        </div>
+        <div class="rules" style="margin-top:10px">
+          <span><i>等比</i>左右等宽等高，绝不裁切其中一侧。</span>
+          <span><i>标签</i>必须写明哪边是输入、哪边是结果，以及各自版本。</span>
+          <span><i>放大</i>点开左右切换，不叠第二层弹窗。</span>
+        </div>
+      </div>
+
+      <div class="panel tight">
+        <h4>⑨ 空态 <span style="font-weight:400">所有列表页共用</span></h4>
+        <div class="empty">
+          <b>还没有剧集</b>
+          <p>先上传剧本原文，系统会提取集数与场景。</p>
+          <button class="btn btn-primary btn-sm">上传剧本</button>
+        </div>
+        <div class="rules" style="margin-top:10px">
+          <span><i>三件套</i>一句事实 + 一句下一步 + 一个主动作。不写"暂无数据"。</span>
+          <span><i>区分</i>空（还没做）/ 无结果（筛选没命中，给"清除筛选"）/ 无权限（给申请路径）。</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── 09 三屏骨架 ───────────────────────── -->
+  <section id="p9">
+    <h2><b>09</b>三屏骨架 <small>组件拼起来后的密度，用灰块标尺</small></h2>
+    <p class="note">
+      不是画页面稿，是标<b>列宽与行高</b>。灰块上的字就是尺寸，"侧栏 108 / 列表 214 / 内容自适应"这类比例必须一致，否则三个屏像三个产品。
+    </p>
+    <div class="grid3">
+      <div>
+        <div class="wf">
+          <div class="tb"><span>项目列表</span><span>侧栏 150 · 内容自适应</span></div>
+          <div class="bd a">
+            <div class="side">
+              <u class="on"></u><u></u><u></u><span class="lbl">150px 固定</span>
+            </div>
+            <div class="main">
+              <div class="row hi">工具行：筛选 + 新建（1 primary）</div>
+              <div class="cards"><i></i><i></i><i></i></div>
+              <div class="cards"><i></i><i></i><i></i></div>
+              <div class="lbl">卡片 3 列 · 间距 16 · 封面 3:2</div>
+            </div>
+          </div>
+        </div>
+        <div class="rules"><span><i>要点</i>卡片网格而不是列表——项目是"看封面挑"，不是"读标题找"。</span></div>
+      </div>
+
+      <div>
+        <div class="wf">
+          <div class="tb"><span>单集工坊</span><span>阶段条 40 · 左剧集 214</span></div>
+          <div class="bd b">
+            <div class="side">
+              <u class="on"></u><u></u><u></u><u></u><span class="lbl">214px 剧集行</span>
+            </div>
+            <div class="main">
+              <div class="row hi">阶段步骤条（40px）</div>
+              <div class="row">阶段主体：候选 / 表单</div>
+              <div class="row">属性面板（版本、哈希、声明）</div>
+              <div class="lbl">底部固定「下一步」主按钮</div>
+            </div>
+          </div>
+        </div>
+        <div class="rules"><span><i>要点</i>阶段条永远在最上、不滚动；主动作固定在右下，随阶段变化。</span></div>
+      </div>
+
+      <div>
+        <div class="wf">
+          <div class="tb"><span>任务中心</span><span>表格行高 32</span></div>
+          <div class="bd" style="grid-template-columns:1fr">
+            <div class="main">
+              <div class="row">筛选：状态 / 集 / 时间（紧凑一行）</div>
+              <div class="row">job_7f3a · E07 场景母版 · 执行中 · 00:18</div>
+              <div class="row">job_c92b · E07 角色候选 · 结果确认中 · 核实</div>
+              <div class="row">job_1d04 · E06 镜头重生成 · 失败 · 重试</div>
+              <div class="lbl">行高 32 · 每行最多 1 个按钮</div>
+            </div>
+          </div>
+        </div>
+        <div class="rules"><span><i>要点</i>表格不折叠、不加卡片外壳；40 行要能一屏扫完状态。</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── 10 待确认 ───────────────────────── -->
+  <section id="p10">
+    <h2><b>10</b>待你确认 <small>四个决策点，勾完我就按结论落地</small></h2>
+    <p class="note">每个下面点一项即可（可多选的我标了）。这四项决定后面所有页面的长相，先定这个再动代码。</p>
+
+    <div class="dec">
+      <div class="d on" data-dec="tone">
+        <h4>A · 基调 <kbd>单选</kbd></h4>
+        <p>现在用的是纸白 + 墨黑 + 胶片橙（漫画工作室感）。网关那套偏中性灰、更冷。</p>
+        <div class="opt">
+          <span class="on"><i>✓</i>保留纸白 + 胶片橙（本页所示），只收紧用量</span>
+          <span><i></i>改成中性灰 + 单一点缀（更接近网关）</span>
+          <span><i></i>主用深色片场风（深色为默认，浅色可选）</span>
+        </div>
+      </div>
+
+      <div class="d on" data-dec="density">
+        <h4>B · 密度 <kbd>单选</kbd></h4>
+        <p>直接决定行高与卡片内边距，也决定一屏能看多少集。</p>
+        <div class="opt">
+          <span class="on"><i>✓</i>紧凑：控件 32 / 行高 32 / 卡片内边距 12</span>
+          <span><i></i>舒适：控件 36 / 行高 40 / 卡片内边距 16</span>
+        </div>
+      </div>
+
+      <div class="d on" data-dec="accent">
+        <h4>C · 橙色用法 <kbd>单选</kbd></h4>
+        <p>"每屏 1 个实心橙"是我建议的，但选中态也可以用。</p>
+        <div class="opt">
+          <span class="on"><i>✓</i>橙只给主动作 + 当前阶段 + 选中条（其余中性）</span>
+          <span><i></i>橙还可以用于 Tab 下划线、链接强调</span>
+        </div>
+      </div>
+
+      <div class="d on" data-dec="scope">
+        <h4>D · 首轮落地范围 <kbd>多选</kbd></h4>
+        <p>组件规范先落哪几个屏，避免一次改全站。</p>
+        <div class="opt">
+          <span class="on"><i>✓</i>项目列表 + 单集工坊（主线，先做）</span>
+          <span class="on"><i>✓</i>任务中心（状态语义最重）</span>
+          <span><i></i>资产库 / 镜头语言库</span>
+          <span><i></i>设置中心</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pickbar">
+      <div>当前勾选：<b id="pickSummary">A 保留纸白橙 / B 紧凑 / C 橙仅动作+选中 / D 列表+工坊+任务中心</b></div>
+      <div style="display:flex;gap:8px">
+        <button id="resetBtn">恢复默认</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    漫剧导演工坊 · UI 组件规范 v1 · 2026-11-24 · 评审稿（未改线上代码）<br>
+    令牌真值以 apps/web/src/tailwind-theme.css 为准；本页颜色与该文件逐一对齐，改 token 时请同步本页。
+  </footer>
+</div>
+
+<script>
+  // 评审勾选：只为让 Owner 点着确认，不提交、不存储。
+  const DEC_LABELS = {
+    tone: {
+      A1: 'A 保留纸白橙', A2: 'A 中性灰', A3: 'A 深色片场'
+    },
+    density: { B1: 'B 紧凑', B2: 'B 舒适' },
+    accent: { C1: 'C 橙仅动作+选中', C2: 'C 橙可作强调' },
+    scope: { D1: '列表', D2: '工坊', D3: '任务中心', D4: '资产/镜头库', D5: '设置' }
+  };
+  const keys = {
+    tone: ['A1', 'A2', 'A3'],
+    density: ['B1', 'B2'],
+    accent: ['C1', 'C2'],
+    scope: ['D1', 'D2', 'D3', 'D4', 'D5']
+  };
+  const state = { tone: 0, density: 0, accent: 0, scope: new Set([0, 1, 2]) };
+
+  function render() {
+    document.querySelectorAll('[data-dec]').forEach((card) => {
+      const dec = card.dataset.dec;
+      const opts = card.querySelectorAll('.opt span');
+      const multi = dec === 'scope';
+      opts.forEach((opt, i) => {
+        const on = multi ? state.scope.has(i) : state[dec] === i;
+        opt.classList.toggle('on', on);
+        opt.querySelector('i').textContent = on ? '✓' : '';
+      });
+      card.classList.add('on');
+    });
+    const parts = [
+      DEC_LABELS.tone[keys.tone[state.tone]],
+      DEC_LABELS.density[keys.density[state.density]],
+      DEC_LABELS.accent[keys.accent[state.accent]],
+      'D ' + [...state.scope].sort().map((i) => DEC_LABELS.scope[keys.scope[i]]).join('+')
+    ];
+    document.getElementById('pickSummary').textContent = parts.join(' / ');
+  }
+
+  document.querySelectorAll('[data-dec] .opt span').forEach((opt) => {
+    opt.addEventListener('click', () => {
+      const card = opt.closest('[data-dec]');
+      const dec = card.dataset.dec;
+      const idx = [...card.querySelectorAll('.opt span')].indexOf(opt);
+      if (dec === 'scope') {
+        state.scope.has(idx) ? state.scope.delete(idx) : state.scope.add(idx);
+      } else {
+        state[dec] = idx;
+      }
+      render();
+    });
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', () => {
+    state.tone = 0; state.density = 0; state.accent = 0;
+    state.scope = new Set([0, 1, 2]);
+    render();
+  });
+
+  render();
+</script>
+</body>
+</html>
+
+
+
+

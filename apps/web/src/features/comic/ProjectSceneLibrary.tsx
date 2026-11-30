@@ -26,7 +26,7 @@ import {
 import { useProjectSceneStore } from '@/stores/useProjectSceneStore';
 import { useProjectPropStore } from '@/stores/useProjectPropStore';
 import { useProjectStore } from '@/stores/useProjectStore';
-import { useSettingsStore } from '@/stores/useSettingsStore';
+import { filterByKind, useGatewayModels } from '@/features/comic/useGatewayModels';
 import { useShallow } from 'zustand/react/shallow';
 import { api } from '@/lib/api/client';
 import type { ProjectScene, ProjectSceneForm } from '@/types';
@@ -65,7 +65,9 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
   const [selectedIncludedProps, setSelectedIncludedProps] = useState<Set<string>>(new Set());
 
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
-  const catalogModels = useSettingsStore(useShallow((s) => s.models));
+  // 文本抽取用网关文本模型（A）：不再读本地目录挑 id
+  const gateway = useGatewayModels();
+  const textModels = filterByKind(gateway.models, 'text');
 
   const [editOpen, setEditOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -84,9 +86,7 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
     return source?.text ?? '';
   }, [project]);
 
-  const textModelId = useMemo(() => {
-    return catalogModels.find((m) => m.type === 'text' && m.status === 'enabled')?.id ?? '';
-  }, [catalogModels]);
+  const textModelId = textModels[0]?.model_code ?? '';
 
   const openAdd = () => {
     setEditingId(null);
@@ -263,8 +263,8 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
                   <div>
                     <h3 className="text-sm font-semibold">{scene.name}</h3>
                     <div className="flex gap-1">
-                      {scene.sceneType && <Badge variant="outline" className="text-4xs">{scene.sceneType}</Badge>}
-                      {scene.timePeriod && <Badge variant="outline" className="text-4xs">{scene.timePeriod}</Badge>}
+                      {scene.sceneType && <Badge variant="outline" className="text-2xs">{scene.sceneType}</Badge>}
+                      {scene.timePeriod && <Badge variant="outline" className="text-2xs">{scene.timePeriod}</Badge>}
                     </div>
                   </div>
                 </div>
@@ -324,7 +324,7 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
                   <div>
                     <label className="mb-1 block text-2xs text-muted-foreground">包含的道具（从项目道具库选择，场景中固定存在的道具）</label>
                     {projectProps.length === 0 ? (
-                      <div className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-4 text-center text-3xs text-muted-foreground">
+                      <div className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-4 text-center text-2xs text-muted-foreground">
                         项目道具库为空，请先在道具库中建立道具设定
                       </div>
                     ) : (
@@ -341,13 +341,13 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
                                 {selected && <Check className="h-2.5 w-2.5 text-white" />}
                               </div>
                               <span className="text-2xs">{p.name}</span>
-                              {p.propType && <Badge variant="outline" className="ml-auto text-4xs">{p.propType}</Badge>}
+                              {p.propType && <Badge variant="outline" className="ml-auto text-2xs">{p.propType}</Badge>}
                             </div>
                           );
                         })}
                       </div>
                     )}
-                    <p className="mt-1 text-3xs text-muted-foreground">已选 {selectedIncludedProps.size} 个道具</p>
+                    <p className="mt-1 text-2xs text-muted-foreground">已选 {selectedIncludedProps.size} 个道具</p>
                   </div>
                 </div>
               </div>
@@ -397,10 +397,10 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
                           const prop = projectProps.find((p) => p.name === name.trim());
                           if (!prop) return null;
                           return (
-                            <div key={idx} className="rounded-lg bg-sky-500/10 px-2 py-1 text-3xs">
+                            <div key={idx} className="rounded-lg bg-sky-500/10 px-2 py-1 text-2xs">
                               <span className="font-medium text-sky-600">{prop.name}</span>
                               {prop.propType && <span className="ml-1 text-muted-foreground">({prop.propType})</span>}
-                              {prop.defaultHolder && <div className="mt-0.5 text-4xs text-muted-foreground">持有者：{prop.defaultHolder}</div>}
+                              {prop.defaultHolder && <div className="mt-0.5 text-2xs text-muted-foreground">持有者：{prop.defaultHolder}</div>}
                             </div>
                           );
                         })}
@@ -413,7 +413,7 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
             )}
           </div>
           <DialogFooter className="border-t border-border/60 pt-4">
-            <p className="mr-auto text-3xs text-muted-foreground">项目级设定为全剧通用</p>
+            <p className="mr-auto text-2xs text-muted-foreground">项目级设定为全剧通用</p>
             <Button type="button" variant="outline" onClick={() => { if (viewing) openEdit(viewing); setViewing(null); }}><Edit3 className="mr-1.5 h-3.5 w-3.5" />编辑</Button>
             <Button type="button" onClick={() => setViewing(null)}>关闭</Button>
           </DialogFooter>
@@ -431,7 +431,7 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
       {/* 提取结果预览 */}
       <Dialog open={extractOpen} onOpenChange={setExtractOpen}>
         <DialogContent className="max-w-3xl max-h-[85vh] overflow-hidden flex flex-col">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-violet-500" />从剧本提取的场景设定<Badge variant="outline" className="text-3xs">{extractedScenes.length} 个</Badge></DialogTitle><p className="text-2xs text-muted-foreground">请勾选需要入库的场景</p></DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-violet-500" />从剧本提取的场景设定<Badge variant="outline" className="text-2xs">{extractedScenes.length} 个</Badge></DialogTitle><p className="text-2xs text-muted-foreground">请勾选需要入库的场景</p></DialogHeader>
           <div className="flex-1 overflow-y-auto py-4">
             {extractedScenes.length === 0 ? <div className="py-12 text-center text-sm text-muted-foreground">暂无提取结果</div> : (
               <div className="space-y-3 px-6">
@@ -443,8 +443,8 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
                       <div className="flex items-start gap-3">
                         <button type="button" onClick={() => !exists && toggleExtractSelect(index)} className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 transition-colors ${exists ? 'cursor-not-allowed border-muted bg-muted' : selected ? 'border-violet-500 bg-violet-500' : 'border-border hover:border-violet-500'}`} disabled={exists}>{selected && !exists && <Check className="h-3 w-3 text-white" />}</button>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2"><h4 className="text-sm font-semibold">{scene.name}</h4>{scene.sceneType && <Badge variant="outline" className="text-4xs">{scene.sceneType}</Badge>}{scene.timePeriod && <Badge variant="outline" className="text-4xs">{scene.timePeriod}</Badge>}{exists && <Badge variant="outline" className="border-muted text-muted-foreground text-4xs">已存在</Badge>}</div>
-                          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-3xs text-muted-foreground"><div>地点：{scene.location || '未设置'}</div><div>氛围：{scene.atmosphere || '未设置'}</div><div className="col-span-2">光线：{scene.lighting || '未设置'}</div></div>
+                          <div className="flex items-center gap-2"><h4 className="text-sm font-semibold">{scene.name}</h4>{scene.sceneType && <Badge variant="outline" className="text-2xs">{scene.sceneType}</Badge>}{scene.timePeriod && <Badge variant="outline" className="text-2xs">{scene.timePeriod}</Badge>}{exists && <Badge variant="outline" className="border-muted text-muted-foreground text-2xs">已存在</Badge>}</div>
+                          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-2xs text-muted-foreground"><div>地点：{scene.location || '未设置'}</div><div>氛围：{scene.atmosphere || '未设置'}</div><div className="col-span-2">光线：{scene.lighting || '未设置'}</div></div>
                         </div>
                       </div>
                     </div>
@@ -454,7 +454,7 @@ export default function ProjectSceneLibrary({ projectId }: { projectId: string }
             )}
           </div>
           <DialogFooter className="border-t border-border/60 pt-4">
-            <p className="mr-auto text-3xs text-muted-foreground">已选 {selectedExtractIds.size} 个</p>
+            <p className="mr-auto text-2xs text-muted-foreground">已选 {selectedExtractIds.size} 个</p>
             <Button type="button" variant="outline" onClick={() => setExtractOpen(false)}>取消</Button>
             <Button type="button" onClick={handleConfirmExtract} className="bg-gradient-to-r from-violet-500 to-violet-600" disabled={selectedExtractIds.size === 0}><Check className="mr-1.5 h-3.5 w-3.5" />确认入库 ({selectedExtractIds.size})</Button>
           </DialogFooter>

@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>漫剧导演工坊 · 页面级评审 v3（真实渲染）</title>
+<style>
+  :root{
+    --bg:#f7f5f2; --panel:#fffdfa; --line:#e6e1da; --ink:#2b2723; --ink2:#6c645c;
+    --orange:#e8683c; --orange-soft:#fdeee7; --ok:#2f8f5b; --warn:#b8791b;
+    --shadow:0 1px 2px rgba(40,32,24,.06), 0 8px 24px rgba(40,32,24,.06);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.65 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1240px;margin:0 auto;padding:40px 28px 64px}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:-.2px}
+  .sub{color:var(--ink2);font-size:13px;margin-bottom:22px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px}
+  .chip{font-size:12px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;
+    background:var(--panel);color:var(--ink2)}
+  .chip b{color:var(--ink);font-weight:600}
+  .note{background:var(--orange-soft);border:1px solid #f3d6c9;border-radius:10px;
+    padding:14px 16px;font-size:13px;color:#7a3a20;margin-bottom:28px}
+  .note b{color:#5d2a16}
+  section{margin-bottom:40px}
+  .sec-h{display:flex;align-items:baseline;gap:10px;margin:0 0 4px}
+  .sec-h h2{font-size:17px;margin:0}
+  .num{font-size:12px;color:var(--orange);font-weight:700;letter-spacing:.08em}
+  .sec-desc{color:var(--ink2);font-size:13px;margin:0 0 14px}
+  figure{margin:0 0 6px;border:1px solid var(--line);border-radius:12px;overflow:hidden;
+    background:var(--panel);box-shadow:var(--shadow)}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{font-size:12px;color:var(--ink2);padding:9px 14px;border-top:1px solid var(--line);
+    background:#fbf9f6}
+  .verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 15px}
+  .card h3{margin:0 0 6px;font-size:13px;display:flex;align-items:center;gap:6px}
+  .tag{font-size:11px;padding:1px 7px;border-radius:6px;font-weight:600}
+  .t-ok{background:#e8f4ec;color:var(--ok)}
+  .t-warn{background:#fbf1dd;color:var(--warn)}
+  .t-fix{background:#fdeee7;color:#c2532a}
+  .card p{margin:0;font-size:12.5px;color:var(--ink2)}
+  .card p+p{margin-top:7px}
+  .card code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;background:#f3efe9;
+    padding:1px 5px;border-radius:4px;color:#4a423a}
+  ul{margin:8px 0 0;padding-left:20px}
+  li{font-size:13px;color:var(--ink2);margin-bottom:5px}
+  li b{color:var(--ink)}
+  table{width:100%;border-collapse:collapse;font-size:13px;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;color:var(--ink2);font-weight:600;background:#fbf9f6}
+  tr:last-child td{border-bottom:none}
+  .foot{color:var(--ink2);font-size:12px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>漫剧导演工坊 · 页面级评审 v3</h1>
+  <p class="sub">这次不是手绘样张，是 <b>真实浏览器渲染出来的整页</b>。跑的是本仓 dev server + 只服务模型清单的评审桩，页面数据仍走 mock 种子。</p>
+
+  <div class="meta">
+    <span class="chip">视口：<b>1440×960 / 967×883</b></span>
+    <span class="chip">主题：<b>跟随系统（浅色）</b></span>
+    <span class="chip">网关清单：<b>评审桩 6 条</b></span>
+    <span class="chip">页面数据：<b>mock 种子</b></span>
+    <span class="chip">后端：<b>未起（BFF/执行服务未运行）</b></span>
+  </div>
+
+  <div class="note">
+    <b>先看边界：</b>本地没有 BFF 与模型中心，dev server 的 <code>/api</code> 全 404，模型下拉会退化成「网关不可用」。为了能评审<b>填充态</b>，起了一个只服务 <code>GET /api/v1/gateway-models</code> 的小桩（其余一律 404）。所以这几张图里：<b>三处模型下拉是真的</b>；任务中心 / 资产库这类页面仍会显示离线提示，那是既有的无后端表达，不是本轮改动引入。
+  </div>
+
+  <!-- 01 -->
+  <section>
+    <div class="sec-h"><span class="num">01</span><h2>项目列表（整页）</h2></div>
+    <p class="sec-desc">只保留漫剧工坊之后的首屏。评的是：删掉模型中心/通用创作入口后，导航与首屏是否还成体系。</p>
+    <figure>
+      <img src="shots-v3/01-projects.png" alt="项目列表整页" />
+      <figcaption>1440×960 · /comic/projects · 左侧导航只剩工坊/镜头语言库/风格库/规则中心/资产库/任务中心/设置</figcaption>
+    </figure>
+    <div class="verdict">
+      <div class="card"><h3>结论 <span class="tag t-ok">通过</span></h3><p>导航不再出现任何「模型 / 渠道 / 模型广场」入口，入口层级与工坊的实际工作顺序一致。</p></div>
+      <div class="card"><h3>侧栏版本号 <span class="tag t-ok">已改</span></h3><p>按推荐去掉「镜序前端原型」字样，只留版本号 <code>V0.2</code>：上面 logo 已经写着产品名，底部再重复一次没有信息量。</p></div>
+    </div>
+  </section>
+
+  <!-- 02 -->
+  <section>
+    <div class="sec-h"><span class="num">02</span><h2>项目详情 + 项目设置三下拉（默认态）</h2></div>
+    <p class="sec-desc">决策 A 的主落点：项目级默认模型现在只有名称，没有供应商/渠道/单价。</p>
+    <figure>
+      <img src="shots-v3/02-project-settings.png" alt="项目设置三下拉" />
+      <figcaption>1440×960 · /comic/projects/proj-star · 右侧「项目设置」= 画面比例 + 默认文本/图片/视频模型</figcaption>
+    </figure>
+    <div class="verdict">
+      <div class="card"><h3>值是真 model_code <span class="tag t-ok">通过</span></h3><p>三个下拉存的是网关返回的 <code>model_code</code>，显示是 <code>display_name</code>；页面里看不到上游厂商名。</p></div>
+      <div class="card"><h3>长显示名截断 <span class="tag t-ok">已改</span></h3><p>按推荐维持单行省略（紧凑密度不破），三处下拉补 <code>title</code> 悬浮看全文；项目设置、新建项目、阶段选择器都加了。</p></div>
+      <div class="card"><h3>旧值兜底 <span class="tag t-ok">通过</span></h3><p>种子里若是旧目录名（SDXL / Flux / MJ-V6），下拉会多一项「（旧值）」而不是变成空白。</p></div>
+    </div>
+  </section>
+
+  <!-- 03 -->
+  <section>
+    <div class="sec-h"><span class="num">03</span><h2>文本模型下拉展开</h2></div>
+    <p class="sec-desc">评的是选项内容：只有名称 + 勾选，没有上下文长度/价格/渠道这类工作台不该知道的东西。</p>
+    <figure>
+      <img src="shots-v3/03-project-settings-text-open.png" alt="文本模型下拉展开" />
+      <figcaption>网关 <code>chat.text</code> 能力 3 条 · 当前值高亮并带勾选</figcaption>
+    </figure>
+    <div class="verdict">
+      <div class="card"><h3>结论 <span class="tag t-ok">通过</span></h3><p>列表长度随网关能力走，选择器本身没有写死任何模型名。桩里第一条是网关已启用项，另两条是样例。</p></div>
+      <div class="card"><h3>空/异常态 <span class="tag t-ok">已有</span></h3><p>未接入 Key（409）显示「未接入」并禁用；网关未配/不可用（503）显示「网关不可用」；其它原因原样显示。</p></div>
+    </div>
+  </section>
+
+  <!-- 04 -->
+  <section>
+    <div class="sec-h"><span class="num">04</span><h2>图片模型下拉展开</h2></div>
+    <p class="sec-desc">同一套选择器换能力，验证它不是「文本专用」。</p>
+    <figure>
+      <img src="shots-v3/04-project-settings-image-open.png" alt="图片模型下拉展开" />
+      <figcaption><code>image.text_to_image</code> + <code>image.image_to_image</code> 两条，浮层向右侧溢出但未遮挡关键操作</figcaption>
+    </figure>
+    <div class="verdict">
+      <div class="card"><h3>结论 <span class="tag t-ok">通过</span></h3><p>图片与视频下拉复用同一组件，二选一后不会串能力（文本项不会出现在图片列表里）。</p></div>
+    </div>
+  </section>
+
+  <!-- 05 -->
+  <section>
+    <div class="sec-h"><span class="num">05</span><h2>新建剧本项目（填充态）</h2></div>
+    <p class="sec-desc">新建时就要定三个默认模型，这里最容易漏掉「清单还没到就先渲染」的时序问题。</p>
+    <figure>
+      <img src="shots-v3/05-new-project-dialog.png" alt="新建项目对话框" />
+      <figcaption>三格都是网关首项，且按能力分别独立（某能力为空时该格 disable）</figcaption>
+    </figure>
+    <div class="verdict">
+      <div class="card"><h3>本轮抓到并修掉 <span class="tag t-fix">已修</span></h3><p>对话框打开瞬间模型清单还在加载，<code>useState</code> 初始化拿到空数组，三格会一直空着（修前实拍就是三个空框）。已加一段「清单到位后给仍为空的格子补首项」的 effect，只补空值、不覆盖用户已选。</p></div>
+      <div class="card"><h3>遗留 <span class="tag t-warn">建议</span></h3><p>下拉浮层会压住下方「用于角色图、场景图和镜头出图」说明文字；可以浮层上翻或把说明移出下拉行。</p></div>
+    </div>
+  </section>
+
+  <!-- 06 -->
+  <section>
+    <div class="sec-h"><span class="num">06</span><h2>新建剧本项目 · 文本下拉展开</h2></div>
+    <p class="sec-desc">与项目设置里同一份清单，确认两个入口取值一致。</p>
+    <figure>
+      <img src="shots-v3/06-new-project-dialog-text-open.png" alt="新建项目文本下拉展开" />
+      <figcaption>与 03 同一组 3 条，当前值勾选</figcaption>
+    </figure>
+  </section>
+
+  <!-- 07 -->
+  <section>
+    <div class="sec-h"><span class="num">07</span><h2>把解读确认后进到分镜</h2></div>
+    <p class="sec-desc">点「确认解读」后阶段条推进到分镜，验证阶段推进与表单状态没有被模型改造带偏。</p>
+    <figure>
+      <img src="shots-v3/07-directing-after-analyze.png" alt="确认解读后进入分镜阶段" />
+      <figcaption>/episodes/xh-1/directing · 分镜表为空态，阶段条 解读 ✓ → 分镜 当前</figcaption>
+    </figure>
+  </section>
+
+  <!-- 08 -->
+  <section>
+    <div class="sec-h"><span class="num">08</span><h2>角色阶段 · 角色图模型选择器（已修版）</h2></div>
+    <p class="sec-desc">按推荐走「不花钱、放开种子 Gate 拍样张」：临时放行前置 Gate、拍完已还原（<code>EpisodeWorkbench.tsx</code> 无残留改动）。这张是<b>修完之后</b>的形态——缩放问题下面第 12 节有前后对照。</p>
+    <figure>
+      <img src="shots-v3/08-stage-characters.png" alt="角色阶段" />
+      <figcaption>1440×960 · 统计单行、工具组整体换到第二行右对齐，无竖排文字</figcaption>
+    </figure>
+    <div class="verdict">
+      <div class="card"><h3>结论 <span class="tag t-ok">通过</span></h3><p>阶段选择器取自网关、带「项目默认」标记，与项目设置同一份清单、同一个值域。闭合态只显示 display_name，<code>model_code</code> 在展开列表里看。</p></div>
+      <div class="card"><h3>修了什么 <span class="tag t-ok">已修</span></h3><p>选择器原来 <code>w-auto</code> 会被长名撑到 230px+，把右侧工具组顶爆，进而挤压左侧统计折成三行、「项目默认」竖排。改成定宽 172px + 省略 + 悬浮全文，头部容器改成可换行、工具组右对齐。</p></div>
+    </div>
+  </section>
+
+  <!-- 09 -->
+  <section>
+    <div class="sec-h"><span class="num">09</span><h2>道具阶段 · 道具图模型选择器（实拍）</h2></div>
+    <p class="sec-desc">同一组件、换能力；顺带验证「本集解读未提取到道具」这类空态不会让选择器消失。</p>
+    <figure>
+      <img src="shots-v3/09-stage-props.png" alt="道具阶段" />
+      <figcaption>道具图模型 = 图片 · gpt-image-2（闭合态不重复 code）+ ✓ 项目默认 + 「真实出图，可随时更换」，整行不换行</figcaption>
+    </figure>
+    <div class="verdict">
+      <div class="card"><h3>结论 <span class="tag t-ok">通过</span></h3><p>空态与选择器共存，没有因为「没资产」就把生成入口藏起来；修完后闭合态不再显示「图片 · gpt-image-2 gpt-image-2」这种重复串。</p></div>
+    </div>
+  </section>
+
+  <!-- 10 -->
+  <section>
+    <div class="sec-h"><span class="num">10</span><h2>场景阶段 · 场景图模型选择器（实拍）</h2></div>
+    <p class="sec-desc">这里也是决策 C（版本对比推广到角色/场景）的落点。</p>
+    <figure>
+      <img src="shots-v3/10-stage-scenes.png" alt="场景阶段" />
+      <figcaption>场景图模型 + 「从项目场景库引用」；有场景资产时这里会出现版本对比按钮</figcaption>
+    </figure>
+    <figure>
+      <img src="shots-v3/11-stage-model-open.png" alt="模型下拉展开" />
+      <figcaption>展开态：显示名 + <code>model_code</code> 并列，当前项带勾选、橙色高亮</figcaption>
+    </figure>
+  </section>
+
+  <!-- 11 -->
+  <section>
+    <div class="sec-h"><span class="num">11</span><h2>还拍不到什么</h2></div>
+    <p class="sec-desc">阶段选择器这次补上了，剩下的缺口如实列在这里。</p>
+    <table>
+      <tr><th style="width:34%">页面</th><th>状态</th><th style="width:36%">原因</th></tr>
+      <tr><td>真实出图后的候选卡 / 结果对照 / 版本对比</td><td>未拍到</td><td>需要一次真实出图（网关 + 后端 + 授权付费），本轮不发起</td></tr>
+      <tr><td>单元 / 生产阶段</td><td>未拍到</td><td>依赖分镜与资产确认，放开 Gate 也拍不到有效内容</td></tr>
+      <tr><td>任务中心 / 资产库</td><td>仅离线态</td><td>无 BFF，显示「资产服务不可用」与桩的 404 提示，属既有表达</td></tr>
+    </table>
+  </section>
+
+  <!-- 12 -->
+  <section>
+    <div class="sec-h"><span class="num">12</span><h2>本轮修掉的四处（含前后对照）</h2></div>
+    <p class="sec-desc">前三项是你拍板的；第四、五处是补拍和复核时顺手抓到的真实缺陷。</p>
+    <div class="verdict">
+      <div class="card"><h3>① 侧栏版本号 <span class="tag t-ok">已改</span></h3><p>只留 <code>V0.2</code>，去掉「镜序前端原型」。<code>SideNav.tsx</code></p></div>
+      <div class="card"><h3>② 长名截断 <span class="tag t-ok">已改</span></h3><p>维持单行省略 + <code>title</code> 悬浮全文：项目设置 3 处、新建项目 3 处。<code>ProjectParams.tsx</code> / <code>NewProjectDialog.tsx</code></p></div>
+      <div class="card"><h3>③ 阶段选择器 <span class="tag t-ok">已补拍</span></h3><p>临时放开 Gate 拍完即还原，无代码残留（见 08–10 节）</p></div>
+      <div class="card"><h3>④ 阶段头部被顶爆 <span class="tag t-ok">已修</span></h3><p>选择器 <code>w-auto</code> 被长名撑到 230px+ → 改定宽 172px + 省略；头部改可换行、工具组右对齐；统计与标签加 <code>whitespace-nowrap</code>。修前统计折三行、「项目默认」竖排。<code>StageModelPicker.tsx</code> / <code>CharacterStage.tsx</code></p></div>
+      <div class="card"><h3>⑤ 风格默认值丢失 <span class="tag t-ok">已修</span></h3><p>注释写「打开即默认选中首个可用风格」，但 <code>reset()</code> 把 <code>styleId</code> 清空——第二次打开就退化成「选择风格」空占位。改为 reset 时恢复默认风格。</p></div>
+      <div class="card"><h3>⑥ 下拉压住说明 <span class="tag t-warn">已缓解</span></h3><p>三条提示各收成一行（完整文案进 <code>title</code>），浮层只短暂盖住一行；浮层遮挡本身是 combobox 常态，未改弹出方向。</p></div>
+    </div>
+  </section>
+
+  <p class="foot">
+    复现：<code>node scripts/review-gateway-stub.mjs 8099</code> → <code>$env:BFF_PROXY_TARGET="http://127.0.0.1:8099"; npm run dev -- --port 4300 --strictPort</code> → 打开 <code>http://localhost:4300/comic/projects</code>（<b>必须 localhost</b>，dev server 不监听 127.0.0.1）。<br />
+    05–11 为 1440 视口 CDP 实拍；01–04、07 为 1440×960。<br />
+    桩只服务模型清单，不进构建、不进部署；截图存于 <code>docs/design/shots-v3/</code>；本轮改动未提交、未部署。
+  </p>
+</div>
+</body>
+</html>

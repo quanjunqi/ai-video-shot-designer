@@ -1,8 +1,7 @@
 // EXPORTS: default PropStage
 // 道具资产（5.3：独立于角色组件；记录来源事件/持有者/位置状态变化；全局标记）
 import { useState } from 'react';
-import { Package, Globe, Check, X, Loader2, BookOpen, Plus } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { Package, Check, BookOpen, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,8 +15,9 @@ import { useAssetStore } from '@/stores/useAssetStore';
 import { useProjectPropStore } from '@/stores/useProjectPropStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useFakeGeneration } from '@/hooks/useFakeGeneration';
-import { useSettingsStore } from '@/stores/useSettingsStore';
 import StageModelPicker from '@/features/comic/StageModelPicker';
+import { useStageModel } from '@/features/comic/useGatewayModels';
+import { CandidateCard, type CandidateStatus } from '@/features/comic/asset/CandidateCard';
 import type { Episode } from '@/types';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -38,14 +38,8 @@ export default function PropStage({ episode }: { episode: Episode }) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [selectedPropIds, setSelectedPropIds] = useState<Set<string>>(new Set());
 
-  // 生效图片生成模型：阶段覆盖 → 项目默认 → 目录图片首项
-  const catalogModels = useSettingsStore((s) => s.models);
-  const imageModelId = (() => {
-    const slot = episode.stageModels?.props as { image?: string } | undefined;
-    if (slot?.image) return slot.image;
-    return catalogModels.find((m) => m.type === 'image' && m.status === 'enabled')?.id ?? '';
-  })();
-  const imageModelName = catalogModels.find((m) => m.id === imageModelId)?.name ?? '';
+  // 生效图片生成模型：阶段覆盖 → 项目默认 → 网关图片能力首项（A：选项只来自网关清单）
+  const { code: imageModelId, name: imageModelName } = useStageModel('props', 'image', episode.id);
 
   // 从项目道具库引用到本集
   const handleImportFromLibrary = () => {
@@ -121,7 +115,7 @@ export default function PropStage({ episode }: { episode: Episode }) {
           <BookOpen className="h-3 w-3" />
           从项目道具库引用
           {projectProps.length > 0 && (
-            <Badge variant="outline" className="ml-1 font-mono text-4xs">{projectProps.length}</Badge>
+            <Badge variant="outline" className="ml-1 font-mono text-2xs">{projectProps.length}</Badge>
           )}
         </Button>
       </div>
@@ -132,75 +126,39 @@ export default function PropStage({ episode }: { episode: Episode }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-        {props.map((p, idx) => {
+      <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
+        {props.map((p) => {
           const task = getTaskByAsset(p.id);
+          const currentVersion = p.versions.find((v) => v.version === p.currentVersion);
+          const status: CandidateStatus =
+            p.status === 'USER_APPROVED' ? 'approved' : p.status === 'USER_REJECTED' ? 'rejected' : 'candidate';
+          const awaiting = p.status === 'AWAITING_USER';
           return (
-            <motion.div
+            <CandidateCard
               key={p.id}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.08 }}
-              className="flex gap-4 rounded-xl border border-border bg-card p-4"
-            >
-              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
-                {p.imageUrl && p.status !== 'DRAFT' ? (
-                  <img src={p.imageUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-                ) : (
-                  <div className="flex h-full items-center justify-center text-muted-foreground">
-                    {task ? (
-                      <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                    ) : (
-                      <Package className="h-5 w-5" />
-                    )}
-                  </div>
-                )}
-                {p.scope === 'global' && (
-                  <Badge className="!absolute right-1.5 top-1.5 z-20 bg-primary text-primary-foreground">
-                    <Globe className="h-2.5 w-2.5" />
-                  </Badge>
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">{p.name}</span>
-                  <Badge variant="outline" className="font-mono text-4xs">v{p.currentVersion}</Badge>
-                  {p.stale && <span className="text-3xs text-destructive">STALE</span>}
-                </div>
-                <div className="mt-1 space-y-0.5 text-2xs text-muted-foreground">
-                  <div>来源事件：{p.description}</div>
-                  <div>持有者：{p.holder ?? '—'} · 出现集：{episode.index}</div>
-                  <div className="truncate font-mono text-3xs">{p.prompt}</div>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Button type="button" size="sm" variant="outline" disabled={Boolean(task)} onClick={() => generate(p.id, { modelId: imageModelId, modelName: imageModelName })}>
-                    {task ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                    {task ? `生成中 ${task.progress}%` : p.status === 'USER_APPROVED' ? '重新生成' : '生成'}
-                  </Button>
-                  {p.status === 'AWAITING_USER' && (
-                    <>
-                      <Button type="button" size="sm" onClick={() => approveAsset(p.id, '确认道具版本')}>
-                        <Check className="h-3.5 w-3.5" />
-                        采纳
-                      </Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => rejectAsset(p.id, '不符合设定')}>
-                        <X className="h-3.5 w-3.5" />
-                        退回
-                      </Button>
-                    </>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={p.scope === 'global' ? 'outline' : 'default'}
-                    className={cn('ml-auto', p.scope === 'global' && 'text-muted-foreground')}
-                    onClick={() => toggleGlobal(p.id)}
-                  >
-                    {p.scope === 'global' ? '取消全局' : '标记全局'}
-                  </Button>
-                </div>
-              </div>
-            </motion.div>
+              title={p.name}
+              status={status}
+              version={currentVersion ? p.currentVersion : undefined}
+              hash={currentVersion?.sha256}
+              imageUrl={p.imageUrl && p.status !== 'DRAFT' ? p.imageUrl : undefined}
+              busy={Boolean(task)}
+              meta={`来源事件：${p.description} · 持有者：${p.holder ?? '—'} · 出现集：${episode.index} · ${p.prompt}`}
+              warning={p.stale ? 'STALE：该版本已失效，需重新确认后再引用' : undefined}
+              onRegenerate={() => generate(p.id, { modelId: imageModelId, modelName: imageModelName })}
+              onAccept={awaiting ? () => approveAsset(p.id, '确认道具版本') : undefined}
+              onReject={awaiting ? () => rejectAsset(p.id, '不符合设定') : undefined}
+              extraAction={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className={cn(p.scope === 'global' && 'text-muted-foreground')}
+                  onClick={() => toggleGlobal(p.id)}
+                >
+                  {p.scope === 'global' ? '取消全局' : '标记全局'}
+                </Button>
+              }
+            />
           );
         })}
       </div>
@@ -215,7 +173,7 @@ export default function PropStage({ episode }: { episode: Episode }) {
             <DialogTitle className="flex items-center gap-2">
               <BookOpen className="h-5 w-5 text-emerald-500" />
               从项目道具库引用
-              <Badge variant="outline" className="text-3xs">{projectProps.length} 个可用</Badge>
+              <Badge variant="outline" className="text-2xs">{projectProps.length} 个可用</Badge>
             </DialogTitle>
             <p className="text-2xs text-muted-foreground">选择需要引用到本集的道具，已存在的道具不会重复添加</p>
           </DialogHeader>
@@ -243,16 +201,16 @@ export default function PropStage({ episode }: { episode: Episode }) {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium">{p.name}</span>
-                          {p.propType && <Badge variant="outline" className="text-4xs">{p.propType}</Badge>}
-                          {p.category && <Badge variant="outline" className="text-4xs">{p.category}</Badge>}
-                          {exists && <Badge variant="outline" className="border-muted text-muted-foreground text-4xs">已存在</Badge>}
+                          {p.propType && <Badge variant="outline" className="text-2xs">{p.propType}</Badge>}
+                          {p.category && <Badge variant="outline" className="text-2xs">{p.category}</Badge>}
+                          {exists && <Badge variant="outline" className="border-muted text-muted-foreground text-2xs">已存在</Badge>}
                         </div>
-                        <div className="mt-1 text-3xs text-muted-foreground">
+                        <div className="mt-1 text-2xs text-muted-foreground">
                           {p.material && <span>材质：{p.material} · </span>}
                           {p.color && <span>颜色：{p.color} · </span>}
                           {p.defaultHolder && <span className="text-emerald-500">持有者：{p.defaultHolder}</span>}
                         </div>
-                        {p.usage && <div className="mt-1 line-clamp-1 text-3xs text-muted-foreground/80">用途：{p.usage}</div>}
+                        {p.usage && <div className="mt-1 line-clamp-1 text-2xs text-muted-foreground/80">用途：{p.usage}</div>}
                       </div>
                     </div>
                   );
@@ -261,7 +219,7 @@ export default function PropStage({ episode }: { episode: Episode }) {
             )}
           </div>
           <DialogFooter className="border-t border-border/60 pt-4">
-            <p className="mr-auto text-3xs text-muted-foreground">已选 {selectedPropIds.size} 个</p>
+            <p className="mr-auto text-2xs text-muted-foreground">已选 {selectedPropIds.size} 个</p>
             <Button type="button" variant="outline" onClick={() => setLibraryOpen(false)}>取消</Button>
             <Button type="button" onClick={handleImportFromLibrary} className="bg-gradient-to-r from-emerald-500 to-teal-600" disabled={selectedPropIds.size === 0}>
               <Plus className="mr-1.5 h-3.5 w-3.5" />

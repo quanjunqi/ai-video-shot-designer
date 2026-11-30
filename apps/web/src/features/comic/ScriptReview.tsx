@@ -84,11 +84,11 @@ export default function ScriptReview({
         剧本核对
         <span className="text-muted-foreground">{episode.title}</span>
         <span className="ml-auto flex items-center gap-1.5">
-          <Badge variant="outline" className="font-mono text-4xs">
+          <Badge variant="outline" className="font-mono text-2xs">
             源版本 v{project?.currentSourceVersion} · {sourceHash}
           </Badge>
           {episode.scriptDraft && (
-            <Badge variant="outline" className="border-amber-500/40 font-mono text-4xs text-amber-600 dark:text-amber-400">
+            <Badge variant="outline" className="border-amber-500/40 font-mono text-2xs text-amber-600 dark:text-amber-400">
               草稿（未锁版）
             </Badge>
           )}
@@ -105,7 +105,7 @@ export default function ScriptReview({
         </span>
       </div>
 
-      <div className="mb-2 flex items-center gap-3 text-3xs text-muted-foreground">
+      <div className="mb-2 flex items-center gap-3 text-2xs text-muted-foreground">
         <span>原文范围 L{episode.sourceSpan.start}–L{episode.sourceSpan.end}</span>
         {episode.scriptDraft && (
           <span className="text-amber-600 dark:text-amber-400">
@@ -130,7 +130,7 @@ export default function ScriptReview({
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {readOnly ? (
-          <span className="text-3xs text-muted-foreground">只读浏览 · 编辑剧本请到首次解读阶段</span>
+          <span className="text-2xs text-muted-foreground">只读浏览 · 编辑剧本请到首次解读阶段</span>
         ) : editing ? (
           <>
             <Button type="button" size="sm" onClick={saveDraft}>
@@ -155,7 +155,7 @@ export default function ScriptReview({
           </>
         )}
         {!readOnly && (
-          <span className="ml-auto text-3xs text-muted-foreground">
+          <span className="ml-auto text-2xs text-muted-foreground">
             源剧本为不可变版本；本集编辑以草稿新版本记录，不覆盖源文本
           </span>
         )}
@@ -173,7 +173,7 @@ export default function ScriptReview({
               <div key={it.label} className="flex items-center gap-2 rounded bg-muted/40 px-2.5 py-1 text-2xs">
                 <span className="w-32 shrink-0 font-medium">{it.label}</span>
                 <span className="min-w-0 flex-1 truncate text-muted-foreground">{it.desc}</span>
-                <span className="shrink-0 font-mono text-3xs text-amber-600 dark:text-amber-400">{it.status}</span>
+                <span className="shrink-0 font-mono text-2xs text-amber-600 dark:text-amber-400">{it.status}</span>
               </div>
             ))}
           </div>
@@ -190,7 +190,7 @@ export default function ScriptReview({
               <EyeOff className="h-3.5 w-3.5" />
               暂不处理，保留现状
             </Button>
-            <span className="ml-auto text-3xs text-muted-foreground">
+            <span className="ml-auto text-2xs text-muted-foreground">
               系统不自动清空产物；由用户决定何时同步，未同步前解读与草稿不一致
             </span>
           </div>

@@ -100,7 +100,7 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
         <span className="text-2xs text-muted-foreground">
           EXECUTABLE：镜头/剪辑批准后编译 · 容量由执行目标决定 · 连续性 in/out 显式登记
         </span>
-        <Badge variant="outline" className="ml-auto font-mono text-4xs">
+        <Badge variant="outline" className="ml-auto font-mono text-2xs">
           {units.filter(unitDone).length}/{units.length} 单元就绪
         </Badge>
       </div>
@@ -109,10 +109,10 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
         <div key={u.id} className={cn('rounded-xl border bg-card p-4', unitDone(u) ? 'border-success/40' : 'border-border')}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium">{u.label}</span>
-            <Badge variant="outline" className="font-mono text-4xs">{u.durationSeconds}s</Badge>
-            <Badge variant="outline" className="font-mono text-4xs">{u.shotCount} 镜</Badge>
+            <Badge variant="outline" className="font-mono text-2xs">{u.durationSeconds}s</Badge>
+            <Badge variant="outline" className="font-mono text-2xs">{u.shotCount} 镜</Badge>
             {/* 镜头→单元映射方式 */}
-            <Badge variant="outline" className="font-mono text-4xs text-primary" title="镜头→单元映射：1镜=1单元 / 多镜=1单元 / 1镜=多单元">
+            <Badge variant="outline" className="font-mono text-2xs text-primary" title="镜头→单元映射：1镜=1单元 / 多镜=1单元 / 1镜=多单元">
               <Cpu className="mr-1 inline h-2.5 w-2.5" />
               映射：{u.shotIds.length > 1 ? '多镜→1单元' : '1镜→1单元'}
             </Badge>
@@ -121,7 +121,7 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
               {u.shotIds.map((sid, si) => {
                 const n = Number(sid.split('-').pop());
                 return (
-                  <Badge key={sid} variant="outline" className="font-mono text-4xs text-muted-foreground">
+                  <Badge key={sid} variant="outline" className="font-mono text-2xs text-muted-foreground">
                     {Number.isFinite(n) ? `S${String(n).padStart(2, '0')}` : `S${String(si + 1).padStart(2, '0')}`}
                   </Badge>
                 );
@@ -132,7 +132,7 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
             </span>
             <Badge
               variant="outline"
-              className={cn('font-mono text-4xs', effectiveMode(u) === 'first_last_frame' ? 'border-primary/40 text-primary' : 'text-muted-foreground')}
+              className={cn('font-mono text-2xs', effectiveMode(u) === 'first_last_frame' ? 'border-primary/40 text-primary' : 'text-muted-foreground')}
               title={u.transitionMode ? '单元级覆盖' : `跟随执行目标（${transitionLabel(targetMode)}）`}
             >
               <Link2 className="mr-1 inline h-2.5 w-2.5" />
@@ -168,7 +168,7 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
                 <div className="flex items-center gap-2">
                   <Layers className="h-3.5 w-3.5 text-primary" />
                   <span className="text-xs font-medium">{a.label}</span>
-                  <span className={cn('ml-auto rounded px-1.5 py-px text-4xs', statusBadge(a.status))}>
+                  <span className={cn('ml-auto rounded px-1.5 py-px text-2xs', statusBadge(a.status))}>
                     {statusLabel(a.status)}
                   </span>
                 </div>
@@ -192,7 +192,7 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium">目标模型 Prompt</span>
-                <span className={cn('rounded px-1.5 py-px text-4xs', statusBadge(u.prompt.status))}>
+                <span className={cn('rounded px-1.5 py-px text-2xs', statusBadge(u.prompt.status))}>
                   {statusLabel(u.prompt.status)}
                 </span>
               </div>
@@ -214,7 +214,7 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
             <button
               type="button"
               onClick={() => setTransitionOpen((o) => ({ ...o, [u.id]: !o[u.id] }))}
-              className="flex w-full items-center gap-1.5 px-3 py-2 text-3xs text-muted-foreground hover:text-foreground"
+              className="flex w-full items-center gap-1.5 px-3 py-2 text-2xs text-muted-foreground hover:text-foreground"
             >
               <ChevronDown className={cn('h-3 w-3 transition-transform', transitionOpen[u.id] && 'rotate-180')} />
               高级 · 视频衔接
@@ -234,8 +234,8 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
                     }}
                     className={cn('rounded-lg border p-2 text-left', !u.transitionMode ? 'border-primary/50 bg-accent/40' : 'border-border hover:border-primary/30')}
                   >
-                    <div className="text-3xs font-medium">跟随执行目标</div>
-                    <div className="mt-0.5 text-4xs text-muted-foreground">用执行目标锁定的衔接（{transitionLabel(targetMode)}）</div>
+                    <div className="text-2xs font-medium">跟随执行目标</div>
+                    <div className="mt-0.5 text-2xs text-muted-foreground">用执行目标锁定的衔接（{transitionLabel(targetMode)}）</div>
                   </button>
                   {TRANSITION_MODES.map((m) => (
                     <button
@@ -247,8 +247,8 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
                       }}
                       className={cn('rounded-lg border p-2 text-left', u.transitionMode === m.id ? 'border-primary/50 bg-accent/40' : 'border-border hover:border-primary/30')}
                     >
-                      <div className="text-3xs font-medium">{m.label}</div>
-                      <div className="mt-0.5 line-clamp-2 text-4xs text-muted-foreground">{m.desc}</div>
+                      <div className="text-2xs font-medium">{m.label}</div>
+                      <div className="mt-0.5 line-clamp-2 text-2xs text-muted-foreground">{m.desc}</div>
                     </button>
                   ))}
                 </div>

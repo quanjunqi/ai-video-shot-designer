@@ -334,7 +334,9 @@ function collectNotes() {
   const src = read(NOTES);
   const notes = {};
   let cur = null;
-  for (const line of src.split('\n')) {
+  // Windows 上 notes 文件常被检出为 CRLF：只按 '\n' 切会在行尾留 '\r'，
+  // 导致「何时用」等键值匹配不上（本机 42 个组件全部丢注记）。统一按 /\r?\n/ 切。
+  for (const line of src.split(/\r?\n/)) {
     const h = line.match(/^##\s+([a-z0-9-]+)\s*$/);
     if (h) {
       cur = h[1];

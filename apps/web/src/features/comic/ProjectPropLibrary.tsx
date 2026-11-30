@@ -26,7 +26,7 @@ import {
 import { useProjectPropStore } from '@/stores/useProjectPropStore';
 import { useProjectCharacterStore } from '@/stores/useProjectCharacterStore';
 import { useProjectStore } from '@/stores/useProjectStore';
-import { useSettingsStore } from '@/stores/useSettingsStore';
+import { filterByKind, useGatewayModels } from '@/features/comic/useGatewayModels';
 import { useShallow } from 'zustand/react/shallow';
 import { api } from '@/lib/api/client';
 import type { ProjectProp, ProjectPropForm } from '@/types';
@@ -66,7 +66,9 @@ export default function ProjectPropLibrary({ projectId }: { projectId: string })
   const projectCharacters = allProjectCharacters.filter((c) => c.projectId === projectId);
 
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
-  const catalogModels = useSettingsStore(useShallow((s) => s.models));
+  // 文本抽取用网关文本模型（A）：不再读本地目录挑 id
+  const gateway = useGatewayModels();
+  const textModels = filterByKind(gateway.models, 'text');
 
   const [editOpen, setEditOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -86,9 +88,7 @@ export default function ProjectPropLibrary({ projectId }: { projectId: string })
     return source?.text ?? '';
   }, [project]);
 
-  const textModelId = useMemo(() => {
-    return catalogModels.find((m) => m.type === 'text' && m.status === 'enabled')?.id ?? '';
-  }, [catalogModels]);
+  const textModelId = textModels[0]?.model_code ?? '';
 
   const openAdd = () => {
     setEditingId(null);
@@ -313,8 +313,8 @@ export default function ProjectPropLibrary({ projectId }: { projectId: string })
                   <div>
                     <h3 className="text-sm font-semibold text-foreground">{prop.name}</h3>
                     <div className="flex gap-1">
-                      {prop.propType && <Badge variant="outline" className="text-4xs">{prop.propType}</Badge>}
-                      {prop.category && <Badge variant="outline" className="text-4xs">{prop.category}</Badge>}
+                      {prop.propType && <Badge variant="outline" className="text-2xs">{prop.propType}</Badge>}
+                      {prop.category && <Badge variant="outline" className="text-2xs">{prop.category}</Badge>}
                     </div>
                   </div>
                 </div>
@@ -416,7 +416,7 @@ export default function ProjectPropLibrary({ projectId }: { projectId: string })
                       ))}
                     </select>
                     {projectCharacters.length === 0 && (
-                      <p className="mt-1 text-3xs text-amber-500">项目角色库为空，请先在角色库中建立角色设定</p>
+                      <p className="mt-1 text-2xs text-amber-500">项目角色库为空，请先在角色库中建立角色设定</p>
                     )}
                   </div>
                 </div>
@@ -535,7 +535,7 @@ export default function ProjectPropLibrary({ projectId }: { projectId: string })
                         '无固定持有者'
                       )}
                       {viewing.defaultHolder && projectCharacters.find((c) => c.name === viewing.defaultHolder) && (
-                        <div className="mt-1 rounded-lg bg-emerald-500/10 p-2 text-3xs">
+                        <div className="mt-1 rounded-lg bg-emerald-500/10 p-2 text-2xs">
                           <div className="font-medium text-emerald-600">角色档案</div>
                           <div className="mt-1 text-muted-foreground">
                             {(() => {
@@ -590,7 +590,7 @@ export default function ProjectPropLibrary({ projectId }: { projectId: string })
             )}
           </div>
           <DialogFooter className="border-t border-border/60 pt-4">
-            <p className="mr-auto text-3xs text-muted-foreground">项目级设定为全剧通用，如需修改请点击编辑</p>
+            <p className="mr-auto text-2xs text-muted-foreground">项目级设定为全剧通用，如需修改请点击编辑</p>
             <Button type="button" variant="outline" onClick={() => { if (viewing) openEdit(viewing); setViewing(null); }}>
               <Edit3 className="mr-1.5 h-3.5 w-3.5" />
               编辑
@@ -621,7 +621,7 @@ export default function ProjectPropLibrary({ projectId }: { projectId: string })
             <DialogTitle className="flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-violet-500" />
               从剧本提取的道具设定
-              <Badge variant="outline" className="text-3xs">{extractedProps.length} 个</Badge>
+              <Badge variant="outline" className="text-2xs">{extractedProps.length} 个</Badge>
             </DialogTitle>
             <p className="text-2xs text-muted-foreground">以下是 AI 从剧本原文中提取的道具设定草稿，请勾选需要入库的道具</p>
           </DialogHeader>
@@ -650,11 +650,11 @@ export default function ProjectPropLibrary({ projectId }: { projectId: string })
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <h4 className="text-sm font-semibold">{prop.name}</h4>
-                            {prop.propType && <Badge variant="outline" className="text-4xs">{prop.propType}</Badge>}
-                            {prop.category && <Badge variant="outline" className="text-4xs">{prop.category}</Badge>}
-                            {exists && <Badge variant="outline" className="border-muted text-muted-foreground text-4xs">已存在</Badge>}
+                            {prop.propType && <Badge variant="outline" className="text-2xs">{prop.propType}</Badge>}
+                            {prop.category && <Badge variant="outline" className="text-2xs">{prop.category}</Badge>}
+                            {exists && <Badge variant="outline" className="border-muted text-muted-foreground text-2xs">已存在</Badge>}
                           </div>
-                          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-3xs text-muted-foreground">
+                          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-2xs text-muted-foreground">
                             <div>材质：{prop.material || '未设置'}</div>
                             <div>颜色：{prop.color || '未设置'}</div>
                             <div className="col-span-2">用途：{prop.usage || '未设置'}</div>
@@ -669,7 +669,7 @@ export default function ProjectPropLibrary({ projectId }: { projectId: string })
             )}
           </div>
           <DialogFooter className="border-t border-border/60 pt-4">
-            <p className="mr-auto text-3xs text-muted-foreground">已选 {selectedExtractIds.size} 个</p>
+            <p className="mr-auto text-2xs text-muted-foreground">已选 {selectedExtractIds.size} 个</p>
             <Button type="button" variant="outline" onClick={() => setExtractOpen(false)}>取消</Button>
             <Button type="button" onClick={handleConfirmExtract} className="bg-gradient-to-r from-violet-500 to-violet-600" disabled={selectedExtractIds.size === 0}>
               <Check className="mr-1.5 h-3.5 w-3.5" />

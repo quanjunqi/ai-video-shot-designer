@@ -112,7 +112,7 @@ export function ParamEditor({
           </div>
         </div>
       )}
-      {params.length === 0 && !jsonOpen && <p className="text-3xs text-muted-foreground">{desc}</p>}
+      {params.length === 0 && !jsonOpen && <p className="text-2xs text-muted-foreground">{desc}</p>}
       {params.length > 0 && (
         <div className="space-y-1.5">
           {params.map((p, i) => (
@@ -130,7 +130,7 @@ export function ParamEditor({
               </div>
               {mode === 'request' ? (
                 <Select value={p.role ?? 'static'} onValueChange={(v) => setRole(i, v as ParamSource)}>
-                  <SelectTrigger className="h-8 w-[76px] px-2 text-3xs" title="参数来源：静态默认 / 模型注入（providerModel）/ 运行时注入（执行器按业务构造）">
+                  <SelectTrigger className="h-8 w-[76px] px-2 text-2xs" title="参数来源：静态默认 / 模型注入（providerModel）/ 运行时注入（执行器按业务构造）">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -141,7 +141,7 @@ export function ParamEditor({
                 </Select>
               ) : (
                 <Select value={p.type ?? 'string'} onValueChange={(v) => setType(i, v)}>
-                  <SelectTrigger className="h-8 w-[86px] px-2 text-3xs">
+                  <SelectTrigger className="h-8 w-[86px] px-2 text-2xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -161,11 +161,11 @@ export function ParamEditor({
               <div className="flex shrink-0 items-center gap-1">
                 {mode === 'request' ? (
                   <>
-                    {p.type && <Badge className={`h-4 px-1 font-mono text-4xs ${TYPE_BADGE_COLOR[p.type] ?? TYPE_BADGE_COLOR.string}`}>{p.type}</Badge>}
-                    <Badge className={`h-4 px-1 text-4xs ${ROLE_BADGE[p.role ?? 'static'].cls}`}>{ROLE_BADGE[p.role ?? 'static'].label}</Badge>
+                    {p.type && <Badge className={`h-4 px-1 font-mono text-2xs ${TYPE_BADGE_COLOR[p.type] ?? TYPE_BADGE_COLOR.string}`}>{p.type}</Badge>}
+                    <Badge className={`h-4 px-1 text-2xs ${ROLE_BADGE[p.role ?? 'static'].cls}`}>{ROLE_BADGE[p.role ?? 'static'].label}</Badge>
                   </>
                 ) : (
-                  <span className="max-w-[120px] truncate text-4xs text-muted-foreground" title={p.desc}>{p.desc ?? '—'}</span>
+                  <span className="max-w-[120px] truncate text-2xs text-muted-foreground" title={p.desc}>{p.desc ?? '—'}</span>
                 )}
               </div>
               <Button type="button" size="sm" variant="ghost" className="h-8 w-7" onClick={() => onChange(params.filter((_, j) => j !== i))} title="删除该参数">

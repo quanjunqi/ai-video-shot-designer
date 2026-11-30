@@ -20,6 +20,9 @@ const warnings = [];
 // 存量走基线（`ui-text-debt-baseline.json`，只减不增），清零后基线应为空对象。
 // 为什么豁免 components/ui/**：那是上游 shadcn 风格基础组件，不在本卡范围（已知 calendar.tsx 2 处）。
 const TEXT_ARBITRARY = /\btext-\[[0-9.]+(?:px|rem)\]/g;
+// V-003c：9px / 10px 两档已在 UI 规范 v2 §02 删除（收敛成 20/16/13/12/11 五档），
+// 旧 token 名一并禁用，避免有人照着旧文档写回来。
+const TEXT_REMOVED_TOKEN = /\btext-(?:4xs|3xs)\b/g;
 const textDebt = new Map();
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 
@@ -32,13 +35,24 @@ function walk(dir) {
 }
 
 function checkFile(file, src) {
+  // 路径判断统一用 POSIX 分隔符：规则里的 `components/ui/**` 豁免与 `pages/**` 限定
+  // 在 Windows 反斜杠路径下会失效（calendar.tsx 的 2 处 text-[0.8rem] 会被误判）。
+  const posixFile = file.replace(/\\/g, '/');
   const lines = src.split('\n');
 
   // V-003b：统计本文件的小字号任意值（先剥注释，避免把说明文字当成用法）
-  if (!file.includes('/components/ui/')) {
+  if (!posixFile.includes('/components/ui/')) {
     const hits = stripComments(src).match(TEXT_ARBITRARY);
     if (hits) textDebt.set(rel(file), hits.length);
   }
+
+  // V-003c：9px / 10px 的旧 token 名（text-4xs / text-3xs）已删除，一律改用 text-2xs。
+  lines.forEach((line, i) => {
+    const removed = stripComments(line).match(TEXT_REMOVED_TOKEN);
+    if (removed) {
+      errors.push(`${rel(file)}:${i + 1} 用了已删除的小字号 token（${[...new Set(removed)].join(', ')}），规范 v2 只有 11/12/13/16/20 五档：${line.trim().slice(0, 90)}`);
+    }
+  });
 
   // R9: `|| ??` / `&& ??` 混用（oxc PARSE_ERROR 的根因模式）
   // 精确判定：同一子句内（无括号/逗号/分号隔离）`|||&&` 与 `??` 相邻 = 真反例；
@@ -84,7 +98,7 @@ function checkFile(file, src) {
   });
 
   // R3: 页面级容器滥用 max-w-*（卡片过窄居中，两侧大留白）
-  if (file.includes('/pages/')) {
+  if (posixFile.includes('/pages/')) {
     lines.forEach((line, i) => {
       if (/max-w-(2xl|xl)\b/.test(line) && !/Dialog|Modal|Popover/.test(lines.slice(Math.max(0, i - 6), i + 2).join(' '))) {
         warnings.push(`${rel(file)}:${i + 1} 页面级 max-w-* 可能造成两侧大留白（反例 R3，仅弹窗/浮层可用）：${line.trim().slice(0, 90)}`);
@@ -127,7 +141,9 @@ function checkFile(file, src) {
 }
 
 function rel(p) {
-  return p.replace(SRC, 'src');
+  // 统一成 POSIX 分隔符：规则里有 `components/ui/**` 这类路径豁免，
+  // Windows 的反斜杠会让豁免失效（calendar.tsx 会被误判为违规）。
+  return p.replace(SRC, 'src').replace(/\\/g, '/');
 }
 
 walk(SRC);

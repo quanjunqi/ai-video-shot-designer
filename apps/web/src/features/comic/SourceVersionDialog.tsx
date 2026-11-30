@@ -67,7 +67,7 @@ export default function SourceVersionDialog({
             {project.sourceVersions.map((v) => (
               <div
                 key={v.version}
-                className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 font-mono text-3xs"
+                className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 font-mono text-2xs"
               >
                 <span className={v.version === project.currentSourceVersion ? 'font-semibold text-primary' : 'text-muted-foreground'}>
                   v{v.version}

@@ -27,7 +27,7 @@ export default function SettingsNotificationsPage() {
         <div className="flex items-center gap-2">
           <Route className="h-4 w-4 text-primary" />
           <Label className="text-sm font-medium">默认路由</Label>
-          <Badge variant="outline" className={cn('ml-auto font-mono text-3xs')}>{preferences.defaultRoute}</Badge>
+          <Badge variant="outline" className={cn('ml-auto font-mono text-2xs')}>{preferences.defaultRoute}</Badge>
         </div>
         <div className="flex items-center gap-2">
           <FileText className="h-4 w-4 text-primary" />

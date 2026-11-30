@@ -29,8 +29,8 @@ export type UiCatalog = {
 export const UI_CATALOG: UiCatalog = {
   "stats": {
     "components": 42,
-    "lines": 5081,
-    "dead": 20,
+    "lines": 5098,
+    "dead": 21,
     "tokens": 76,
     "withNotes": 42,
     "withDemo": 42
@@ -200,14 +200,13 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 9,
+        "count": 8,
         "files": [
           "apps/web/src/features/comic/EpisodeAnalysisRun.tsx",
           "apps/web/src/features/comic/EpisodeCard.tsx",
           "apps/web/src/features/comic/ProjectCharacterLibrary.tsx",
           "apps/web/src/features/comic/ProjectPropLibrary.tsx",
           "apps/web/src/features/comic/ProjectSceneLibrary.tsx",
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx",
           "apps/web/src/features/settings/LogicalModelCandidatesPanel.tsx",
           "apps/web/src/pages/ComicProjectDetail.tsx",
           "apps/web/src/pages/ComicProjects.tsx"
@@ -280,7 +279,7 @@ export const UI_CATALOG: UiCatalog = {
     {
       "name": "badge",
       "file": "apps/web/src/components/ui/badge.tsx",
-      "lines": 43,
+      "lines": 61,
       "exports": [
         "Badge",
         "badgeVariants"
@@ -298,14 +297,24 @@ export const UI_CATALOG: UiCatalog = {
             "default",
             "secondary",
             "destructive",
-            "outline"
+            "outline",
+            "success",
+            "warning",
+            "danger",
+            "info",
+            "muted"
           ],
           "defaultValue": "default",
           "classes": {
             "default": "border-transparent bg-primary text-primary-foreground shadow-xs",
             "secondary": "border-transparent bg-secondary text-secondary-foreground",
             "destructive": "border-transparent bg-destructive text-destructive-foreground shadow-xs",
-            "outline": "border [border-color:var(--badge-outline)] shadow-xs"
+            "outline": "border [border-color:var(--badge-outline)] shadow-xs",
+            "success": "border-success/30 bg-success/10 text-success",
+            "warning": "border-warning/30 bg-warning/10 text-warning",
+            "danger": "border-destructive/30 bg-destructive/10 text-destructive",
+            "info": "border-info/30 bg-info/10 text-info",
+            "muted": "border-border bg-muted text-muted-foreground"
           }
         }
       ],
@@ -324,28 +333,28 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/comic/NewProjectDialog.tsx",
           "apps/web/src/features/comic/ProductionStage.tsx",
           "apps/web/src/features/comic/ProjectAssetsPanel.tsx",
+          "apps/web/src/features/comic/ProjectCard.tsx",
           "apps/web/src/features/comic/ProjectCharacterLibrary.tsx",
           "apps/web/src/features/comic/ProjectPropLibrary.tsx",
+          "apps/web/src/features/comic/ProjectRow.tsx",
           "apps/web/src/features/comic/ProjectSceneLibrary.tsx",
           "apps/web/src/features/comic/PropStage.tsx",
           "apps/web/src/features/comic/SceneStage.tsx",
           "apps/web/src/features/comic/ScriptReview.tsx",
           "apps/web/src/features/comic/UnitsStage.tsx",
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx",
+          "apps/web/src/features/comic/asset/AssetVersionItem.tsx",
+          "apps/web/src/features/comic/asset/CandidateCard.tsx",
           "apps/web/src/features/home/RecentProjects.tsx",
-          "apps/web/src/features/models/ModelDetailSheet.tsx",
-          "apps/web/src/features/models/ModelMarketCard.tsx",
           "apps/web/src/features/rules/PromptRulesTab.tsx",
           "apps/web/src/features/rules/RuleVersionList.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
-          "apps/web/src/features/settings/CurationPanel.tsx",
           "apps/web/src/features/settings/LogicalModelCandidatesPanel.tsx",
+          "apps/web/src/features/tasks/JobsTable.tsx",
           "apps/web/src/layouts/TopBar.tsx",
           "apps/web/src/pages/Assets.tsx",
           "apps/web/src/pages/ComicProjectDetail.tsx",
           "apps/web/src/pages/ComicProjects.tsx",
           "apps/web/src/pages/EpisodeWorkbench.tsx",
-          "apps/web/src/pages/ModelChannels.tsx",
           "apps/web/src/pages/RulesCenterPage.tsx",
           "apps/web/src/pages/SettingsAbout.tsx",
           "apps/web/src/pages/SettingsAccount.tsx",
@@ -435,7 +444,7 @@ export const UI_CATALOG: UiCatalog = {
     {
       "name": "button",
       "file": "apps/web/src/components/ui/button.tsx",
-      "lines": 70,
+      "lines": 69,
       "exports": [
         "Button",
         "buttonVariants"
@@ -480,15 +489,15 @@ export const UI_CATALOG: UiCatalog = {
           ],
           "defaultValue": "default",
           "classes": {
-            "default": "min-h-9 px-4 py-2",
-            "sm": "min-h-8 rounded-md px-3 text-xs",
-            "lg": "min-h-10 rounded-md px-8",
-            "icon": "h-9 w-9"
+            "default": "min-h-8 rounded-md px-3 py-1.5",
+            "sm": "min-h-7 rounded-md px-2.5 text-xs",
+            "lg": "min-h-9 rounded-md px-4",
+            "icon": "h-8 w-8"
           }
         }
       ],
       "usage": {
-        "count": 51,
+        "count": 48,
         "files": [
           "apps/web/src/components/ParamEditor.tsx",
           "apps/web/src/components/ProtocolParamOverrides.tsx",
@@ -520,21 +529,18 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/comic/UnitsStage.tsx",
           "apps/web/src/features/comic/asset/AssetPromptCard.tsx",
           "apps/web/src/features/comic/asset/BatchGenerateBar.tsx",
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx",
-          "apps/web/src/features/models/ModelDetailSheet.tsx",
-          "apps/web/src/features/models/ModelMarketCard.tsx",
+          "apps/web/src/features/comic/asset/CandidateCard.tsx",
+          "apps/web/src/features/comic/asset/VersionCompareButton.tsx",
           "apps/web/src/features/rules/PromptRulesTab.tsx",
           "apps/web/src/features/rules/RuleVersionList.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
-          "apps/web/src/features/settings/CurationPanel.tsx",
           "apps/web/src/features/settings/LogicalModelCandidatesPanel.tsx",
+          "apps/web/src/features/tasks/JobsTable.tsx",
           "apps/web/src/layouts/TopBar.tsx",
           "apps/web/src/pages/Assets.tsx",
-          "apps/web/src/pages/Canvas.tsx",
           "apps/web/src/pages/ComicProjectDetail.tsx",
           "apps/web/src/pages/ComicProjects.tsx",
           "apps/web/src/pages/EpisodeWorkbench.tsx",
-          "apps/web/src/pages/ModelChannels.tsx",
           "apps/web/src/pages/RulesCenterPage.tsx",
           "apps/web/src/pages/SettingsAppearance.tsx",
           "apps/web/src/pages/SettingsData.tsx",
@@ -668,7 +674,7 @@ export const UI_CATALOG: UiCatalog = {
       ],
       "props": [
         "React.ComponentProps<\"div\">",
-        "React.ComponentProps<\n    typeof RechartsPrimitive.ResponsiveContainer\n  >",
+        "React.ComponentProps<\r\n    typeof RechartsPrimitive.ResponsiveContainer\r\n  >",
         "React.ComponentProps<typeof RechartsPrimitive.Tooltip>"
       ],
       "asChild": false,
@@ -762,12 +768,10 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 1,
-        "files": [
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx"
-        ]
+        "count": 0,
+        "files": []
       },
-      "dead": false,
+      "dead": true,
       "tokens": [],
       "category": "布局",
       "notes": {
@@ -894,7 +898,7 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 25,
+        "count": 21,
         "files": [
           "apps/web/src/components/ui/command.tsx",
           "apps/web/src/features/comic/AddEpisodeDialog.tsx",
@@ -908,15 +912,11 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/comic/SceneStage.tsx",
           "apps/web/src/features/comic/SourceVersionDialog.tsx",
           "apps/web/src/features/comic/StylePickerDialog.tsx",
-          "apps/web/src/features/genworkbench/MentionTextarea.tsx",
-          "apps/web/src/features/genworkbench/ReferenceBar.tsx",
+          "apps/web/src/features/comic/asset/VersionCompareButton.tsx",
           "apps/web/src/features/rules/PromptRulesTab.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
-          "apps/web/src/features/settings/CurationPanel.tsx",
           "apps/web/src/pages/Assets.tsx",
-          "apps/web/src/pages/Canvas.tsx",
           "apps/web/src/pages/EpisodeWorkbench.tsx",
-          "apps/web/src/pages/ModelChannels.tsx",
           "apps/web/src/pages/RulesCenterPage.tsx",
           "apps/web/src/pages/SettingsData.tsx",
           "apps/web/src/pages/ShotLanguage.tsx",
@@ -1002,9 +1002,8 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 2,
+        "count": 1,
         "files": [
-          "apps/web/src/features/genworkbench/ReferenceBar.tsx",
           "apps/web/src/layouts/TopBar.tsx"
         ]
       },
@@ -1261,7 +1260,7 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 26,
+        "count": 21,
         "files": [
           "apps/web/src/components/ParamEditor.tsx",
           "apps/web/src/components/ProtocolParamOverrides.tsx",
@@ -1276,16 +1275,11 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/comic/ProjectSceneLibrary.tsx",
           "apps/web/src/features/comic/StylePickerDialog.tsx",
           "apps/web/src/features/comic/asset/AssetPromptCard.tsx",
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx",
-          "apps/web/src/features/home/CreationSquare.tsx",
           "apps/web/src/features/rules/PromptRulesTab.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
-          "apps/web/src/features/settings/CurationPanel.tsx",
           "apps/web/src/features/settings/LogicalModelCandidatesPanel.tsx",
           "apps/web/src/pages/Assets.tsx",
-          "apps/web/src/pages/Canvas.tsx",
           "apps/web/src/pages/ComicProjects.tsx",
-          "apps/web/src/pages/ModelChannels.tsx",
           "apps/web/src/pages/RulesCenterPage.tsx",
           "apps/web/src/pages/ShotLanguage.tsx",
           "apps/web/src/pages/StyleLibraryPage.tsx"
@@ -1499,7 +1493,7 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 20,
+        "count": 16,
         "files": [
           "apps/web/src/components/ui/field.tsx",
           "apps/web/src/components/ui/form.tsx",
@@ -1508,14 +1502,10 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/comic/SourceVersionDialog.tsx",
           "apps/web/src/features/comic/SplitRulePicker.tsx",
           "apps/web/src/features/comic/asset/AssetPromptCard.tsx",
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx",
           "apps/web/src/features/rules/PromptRulesTab.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
-          "apps/web/src/features/settings/CurationPanel.tsx",
           "apps/web/src/features/settings/LogicalModelCandidatesPanel.tsx",
           "apps/web/src/pages/Assets.tsx",
-          "apps/web/src/pages/Canvas.tsx",
-          "apps/web/src/pages/ModelChannels.tsx",
           "apps/web/src/pages/RulesCenterPage.tsx",
           "apps/web/src/pages/SettingsAppearance.tsx",
           "apps/web/src/pages/SettingsNotifications.tsx",
@@ -1708,10 +1698,10 @@ export const UI_CATALOG: UiCatalog = {
       "usage": {
         "count": 4,
         "files": [
+          "apps/web/src/features/comic/ProjectCard.tsx",
           "apps/web/src/features/comic/ProjectProgress.tsx",
-          "apps/web/src/features/home/RecentProjects.tsx",
-          "apps/web/src/pages/ComicProjects.tsx",
-          "apps/web/src/pages/Tasks.tsx"
+          "apps/web/src/features/comic/ProjectRow.tsx",
+          "apps/web/src/features/home/RecentProjects.tsx"
         ]
       },
       "dead": false,
@@ -1864,7 +1854,7 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": true,
       "variants": [],
       "usage": {
-        "count": 22,
+        "count": 16,
         "files": [
           "apps/web/src/components/ParamEditor.tsx",
           "apps/web/src/components/common/FilterBar.tsx",
@@ -1875,15 +1865,9 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/comic/SplitRulePicker.tsx",
           "apps/web/src/features/comic/StageModelPicker.tsx",
           "apps/web/src/features/comic/asset/AssetPromptCard.tsx",
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx",
-          "apps/web/src/features/home/CreationSquare.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
-          "apps/web/src/features/settings/CurationPanel.tsx",
           "apps/web/src/pages/Assets.tsx",
-          "apps/web/src/pages/Canvas.tsx",
           "apps/web/src/pages/ComicProjects.tsx",
-          "apps/web/src/pages/ModelChannels.tsx",
-          "apps/web/src/pages/ModelMarket.tsx",
           "apps/web/src/pages/SettingsAppearance.tsx",
           "apps/web/src/pages/SettingsNotifications.tsx",
           "apps/web/src/pages/ShotLanguage.tsx",
@@ -1994,11 +1978,9 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 4,
+        "count": 2,
         "files": [
           "apps/web/src/components/ui/sidebar.tsx",
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx",
-          "apps/web/src/features/models/ModelDetailSheet.tsx",
           "apps/web/src/features/tasks/TaskDetailSheet.tsx"
         ]
       },
@@ -2478,7 +2460,7 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 14,
+        "count": 12,
         "files": [
           "apps/web/src/components/ui/input-group.tsx",
           "apps/web/src/features/comic/CharacterStage.tsx",
@@ -2488,8 +2470,6 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/comic/ProjectSceneLibrary.tsx",
           "apps/web/src/features/comic/StylePickerDialog.tsx",
           "apps/web/src/features/comic/asset/AssetPromptCard.tsx",
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx",
-          "apps/web/src/features/genworkbench/MentionTextarea.tsx",
           "apps/web/src/features/rules/PromptRulesTab.tsx",
           "apps/web/src/pages/RulesCenterPage.tsx",
           "apps/web/src/pages/ShotLanguage.tsx",
@@ -2541,10 +2521,9 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 2,
+        "count": 1,
         "files": [
-          "apps/web/src/components/ui/sidebar.tsx",
-          "apps/web/src/features/genworkbench/CreateWorkbench.tsx"
+          "apps/web/src/components/ui/sidebar.tsx"
         ]
       },
       "dead": false,
@@ -2954,7 +2933,7 @@ export const UI_CATALOG: UiCatalog = {
     },
     {
       "name": "--primary-border",
-      "light": "hsl(from hsl(221 83% 53%) h s calc(l + var(--opaque-button-border-intensity)))",
+      "light": "hsl(from var(--primary) h s calc(l + var(--opaque-button-border-intensity)))",
       "dark": null,
       "group": "色彩 / 表面",
       "utilities": []
@@ -3528,16 +3507,6 @@ export const UI_CATALOG: UiCatalog = {
       "group": "阴影"
     },
     {
-      "name": "--text-4xs",
-      "value": "0.5625rem",
-      "group": "字号"
-    },
-    {
-      "name": "--text-3xs",
-      "value": "0.625rem",
-      "group": "字号"
-    },
-    {
       "name": "--text-2xs",
       "value": "0.6875rem",
       "group": "字号"
@@ -3698,15 +3667,15 @@ export const UI_CATALOG: UiCatalog = {
     ]
   },
   "scales": {
-    "scannedFiles": 200,
+    "scannedFiles": 180,
     "text": [
       {
         "value": "xs",
-        "count": 378
+        "count": 285
       },
       {
         "value": "sm",
-        "count": 204
+        "count": 183
       },
       {
         "value": "lg",
@@ -3718,7 +3687,7 @@ export const UI_CATALOG: UiCatalog = {
       },
       {
         "value": "xl",
-        "count": 3
+        "count": 1
       },
       {
         "value": "2xl",
@@ -3738,70 +3707,62 @@ export const UI_CATALOG: UiCatalog = {
     "spacing": [
       {
         "value": "2",
-        "count": 730
+        "count": 610
       },
       {
         "value": "1",
-        "count": 453
+        "count": 384
       },
       {
         "value": "3",
-        "count": 448
+        "count": 381
       },
       {
         "value": "1.5",
-        "count": 335
+        "count": 273
       },
       {
         "value": "4",
-        "count": 260
+        "count": 230
       },
       {
         "value": "0.5",
-        "count": 120
+        "count": 102
       },
       {
         "value": "2.5",
-        "count": 87
+        "count": 75
       },
       {
         "value": "6",
-        "count": 74
+        "count": 69
       },
       {
         "value": "0",
-        "count": 35
+        "count": 34
       },
       {
         "value": "5",
-        "count": 30
+        "count": 28
       },
       {
         "value": "8",
-        "count": 20
+        "count": 16
       },
       {
         "value": "12",
         "count": 9
       },
       {
-        "value": "10",
-        "count": 9
-      },
-      {
         "value": "7",
-        "count": 6
+        "count": 5
       },
       {
-        "value": "3.5",
-        "count": 4
+        "value": "10",
+        "count": 5
       },
       {
         "value": "16",
-        "count": 4
-      },
-      {
-        "value": "14",
         "count": 3
       },
       {
@@ -3809,15 +3770,19 @@ export const UI_CATALOG: UiCatalog = {
         "count": 1
       },
       {
+        "value": "3.5",
+        "count": 1
+      },
+      {
         "value": "11",
         "count": 1
       },
       {
-        "value": "20",
+        "value": "24",
         "count": 1
       },
       {
-        "value": "24",
+        "value": "14",
         "count": 1
       }
     ],
@@ -3834,23 +3799,23 @@ export const UI_CATALOG: UiCatalog = {
     "radius": [
       {
         "value": "lg",
-        "count": 197
+        "count": 156
       },
       {
         "value": "xl",
-        "count": 168
+        "count": 146
       },
       {
         "value": "DEFAULT",
-        "count": 106
+        "count": 100
       },
       {
         "value": "md",
-        "count": 94
+        "count": 84
       },
       {
         "value": "full",
-        "count": 69
+        "count": 56
       },
       {
         "value": "2xl",
@@ -3858,7 +3823,7 @@ export const UI_CATALOG: UiCatalog = {
       },
       {
         "value": "sm",
-        "count": 9
+        "count": 8
       },
       {
         "value": "none",
@@ -3880,7 +3845,7 @@ export const UI_CATALOG: UiCatalog = {
       },
       {
         "value": "4px",
-        "count": 1
+        "count": 2
       },
       {
         "value": "inherit",
@@ -3890,19 +3855,19 @@ export const UI_CATALOG: UiCatalog = {
     "shadow": [
       {
         "value": "DEFAULT",
-        "count": 61
+        "count": 60
       },
       {
         "value": "md",
-        "count": 30
-      },
-      {
-        "value": "lg",
         "count": 27
       },
       {
+        "value": "lg",
+        "count": 26
+      },
+      {
         "value": "sm",
-        "count": 13
+        "count": 11
       },
       {
         "value": "xs",
@@ -3934,7 +3899,7 @@ export const UI_CATALOG: UiCatalog = {
     "leading": [
       {
         "value": "relaxed",
-        "count": 63
+        "count": 57
       },
       {
         "value": "none",
@@ -3942,7 +3907,7 @@ export const UI_CATALOG: UiCatalog = {
       },
       {
         "value": "5",
-        "count": 7
+        "count": 4
       },
       {
         "value": "snug",
@@ -3963,22 +3928,22 @@ export const UI_CATALOG: UiCatalog = {
     ],
     "tracking": [
       {
-        "value": "wider",
-        "count": 7
-      },
-      {
         "value": "wide",
         "count": 7
       },
       {
-        "value": "tight",
-        "count": 5
+        "value": "wider",
+        "count": 6
       },
       {
         "value": "widest",
         "count": 4
+      },
+      {
+        "value": "tight",
+        "count": 3
       }
     ]
   },
-  "themeUtilityCount": 65
+  "themeUtilityCount": 63
 };

@@ -1,0 +1,950 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>漫剧导演工坊 · UI 组件规范 v2（完整面板）</title>
+<style>
+/* ── 令牌：与 apps/web/src/tailwind-theme.css 同值，改一处必须同页改 ── */
+:root[data-theme="light"]{
+  --bg:hsl(40 33% 97%); --fg:hsl(24 12% 12%); --card:hsl(0 0% 100%); --card-fg:hsl(24 12% 12%);
+  --card-border:hsl(40 12% 87%); --border:hsl(40 12% 87%);
+  --primary:hsl(28 88% 50%); --primary-fg:hsl(40 40% 98%); --primary-border:hsl(28 88% 42%);
+  --secondary:hsl(40 18% 93%); --secondary-fg:hsl(24 12% 16%);
+  --muted:hsl(40 16% 94%); --muted-fg:hsl(26 8% 45%);
+  --accent:hsl(38 85% 91%); --accent-fg:hsl(28 55% 28%);
+  --info:hsl(221 83% 53%); --destructive:hsl(4 78% 56%); --success:hsl(140 48% 40%); --warning:hsl(32 92% 46%);
+  --sidebar:hsl(40 30% 96%); --sidebar-accent:hsl(40 20% 90%); --sidebar-accent-fg:hsl(28 60% 32%);
+  --elevate:rgba(0,0,0,.03);
+}
+:root[data-theme="dark"]{
+  --bg:hsl(222 18% 7%); --fg:hsl(220 12% 90%); --card:hsl(222 15% 10%); --card-fg:hsl(220 12% 90%);
+  --card-border:hsl(222 10% 18%); --border:hsl(222 10% 18%);
+  --primary:hsl(32 95% 56%); --primary-fg:hsl(222 18% 8%); --primary-border:hsl(32 95% 48%);
+  --secondary:hsl(222 12% 16%); --secondary-fg:hsl(220 12% 92%);
+  --muted:hsl(222 12% 15%); --muted-fg:hsl(220 8% 60%);
+  --accent:hsl(222 12% 17%); --accent-fg:hsl(32 90% 62%);
+  --info:hsl(210 80% 58%); --destructive:hsl(4 74% 56%); --success:hsl(140 45% 52%); --warning:hsl(32 90% 55%);
+  --sidebar:hsl(222 16% 9%); --sidebar-accent:hsl(222 12% 15%); --sidebar-accent-fg:hsl(32 90% 62%);
+  --elevate:rgba(255,255,255,.045);
+}
+:root{
+  --t1:20px; --t2:16px; --t3:13px; --t4:12px; --t5:11px; --tm:11px;
+  --r-sm:4px; --r-md:6px; --r-lg:8px; --r-xl:12px;
+  --sh1:0 2px 12px 0 hsl(0 0% 0% / .02), 0 1px 2px -1px hsl(0 0% 0% / .02);
+  --sh2:0 2px 12px 0 hsl(0 0% 0% / .05), 0 4px 6px -1px hsl(0 0% 0% / .04);
+  --dur-1:80ms; --dur-2:150ms; --dur-3:200ms; --dur-4:250ms;
+  --ease:cubic-bezier(.2,0,0,1);
+  --sans:'LarkHackSafariFont','-apple-system','BlinkMacSystemFont','Helvetica Neue','Tahoma','PingFang SC','Microsoft Yahei','Arial',sans-serif;
+  --mono:'IBM Plex Mono','Source Code Pro',ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:var(--t4);line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+
+/* ── 外壳 ── */
+.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
+.top-in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:10px 24px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:var(--t3)}
+.brand-dot{width:20px;height:20px;border-radius:var(--r-md);background:var(--primary);display:grid;place-items:center;color:var(--primary-fg);font-size:10px;font-weight:700}
+.top .spacer{flex:1}
+.seg{display:inline-flex;background:var(--muted);border:1px solid var(--border);border-radius:var(--r-md);padding:2px}
+.seg button{border:0;background:transparent;color:var(--muted-fg);height:24px;padding:0 10px;border-radius:var(--r-sm);font-size:var(--t5);font-weight:500;cursor:pointer;font-family:inherit;transition:background var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--fg);box-shadow:var(--sh1)}
+.tocbtn{border:1px solid var(--border);background:var(--card);height:24px;padding:0 10px;border-radius:var(--r-md);font-size:var(--t5);cursor:pointer;color:var(--muted-fg);font-family:inherit}
+
+.wrap{max-width:1240px;margin:0 auto;padding:0 24px 80px;display:grid;grid-template-columns:184px minmax(0,1fr);gap:28px}
+.rail{position:sticky;top:56px;align-self:start;padding-top:24px}
+.rail h4{margin:0 0 8px;font-size:var(--t5);letter-spacing:.06em;text-transform:uppercase;color:var(--muted-fg);font-weight:600}
+.rail a{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:var(--r-sm);text-decoration:none;font-size:var(--t4);color:var(--muted-fg);transition:background var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
+.rail a:hover{background:var(--elevate);color:var(--fg)}
+.rail a b{width:18px;font-family:var(--mono);font-size:var(--t5);font-weight:500;color:var(--muted-fg)}
+
+main{min-width:0;padding-top:24px}
+.hero{margin-bottom:28px}
+.hero h1{margin:0;font-size:26px;line-height:1.25;letter-spacing:-.01em}
+.hero p{margin:6px 0 0;color:var(--muted-fg);max-width:760px}
+.hero .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+
+.sec{margin:0 0 40px;scroll-margin-top:72px}
+.sec-h{display:flex;align-items:baseline;gap:10px;margin:0 0 4px}
+.sec-h .idx{font-family:var(--mono);font-size:var(--t5);color:var(--primary);font-weight:600}
+.sec-h h2{margin:0;font-size:var(--t2);letter-spacing:-.01em}
+.sec-h .tagline{font-size:var(--t5);color:var(--muted-fg)}
+.sec-lead{margin:0 0 14px;color:var(--muted-fg);max-width:840px}
+.panel{background:var(--card);border:1px solid var(--card-border);border-radius:var(--r-xl);box-shadow:var(--sh1);padding:16px}
+.panel.flat{box-shadow:none;background:transparent;border:0;padding:0}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media (max-width:960px){.wrap{grid-template-columns:1fr}.rail{display:none}.grid3,.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ── 原子：徽标 ── */
+.b{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 6px;border-radius:var(--r-sm);font-size:var(--t5);font-weight:600;border:1px solid transparent;white-space:nowrap}
+.b .d{width:5px;height:5px;border-radius:50%;background:currentColor}
+.b-muted{background:var(--muted);color:var(--muted-fg);border-color:var(--border)}
+.b-primary{background:var(--primary);color:var(--primary-fg);border-color:var(--primary-border)}
+.b-outline{border-color:var(--border);color:var(--muted-fg);font-family:var(--mono)}
+.b-success{background:hsl(from var(--success) h s l / .1);color:var(--success);border-color:hsl(from var(--success) h s l / .28)}
+.b-warning{background:hsl(from var(--warning) h s l / .1);color:var(--warning);border-color:hsl(from var(--warning) h s l / .3)}
+.b-danger{background:hsl(from var(--destructive) h s l / .1);color:var(--destructive);border-color:hsl(from var(--destructive) h s l / .28)}
+.b-info{background:hsl(from var(--info) h s l / .1);color:var(--info);border-color:hsl(from var(--info) h s l / .28)}
+
+/* ── 原子：按钮（32 / 28 / 36）── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--r-md);border:1px solid transparent;font-size:var(--t4);font-weight:500;font-family:inherit;cursor:pointer;transition:background var(--dur-2) var(--ease),color var(--dur-2) var(--ease),border-color var(--dur-2) var(--ease),box-shadow var(--dur-2) var(--ease);white-space:nowrap;text-decoration:none}
+.btn.sm{height:28px;padding:0 10px;font-size:var(--t5)}
+.btn.lg{height:36px;padding:0 14px;font-size:var(--t3)}
+.btn.pri{background:var(--primary);color:var(--primary-fg);border-color:var(--primary-border)}
+.btn.pri:hover{background:hsl(from var(--primary) h s calc(l - 4%))}
+.btn.pri:active{background:hsl(from var(--primary) h s calc(l - 8%))}
+.btn.out{background:var(--card);color:var(--fg);border-color:var(--border)}
+.btn.out:hover{background:var(--elevate)}
+.btn.sec{background:var(--secondary);color:var(--secondary-fg);border-color:var(--border)}
+.btn.sec:hover{background:hsl(from var(--secondary) h s calc(l - 3%))}
+.btn.ghost{background:transparent;color:var(--muted-fg)}
+.btn.ghost:hover{background:var(--elevate);color:var(--fg)}
+.btn.dan{background:var(--destructive);color:#fff;border-color:hsl(from var(--destructive) h s calc(l - 8%))}
+.btn.dan-out{background:transparent;color:var(--destructive);border-color:hsl(from var(--destructive) h s l / .3)}
+.btn:disabled,.btn.dis{opacity:.45;cursor:not-allowed;box-shadow:none}
+.btn:focus-visible{outline:2px solid hsl(from var(--primary) h s l / .55);outline-offset:1px}
+.btn.icon{width:32px;padding:0}
+.btn svg{width:13px;height:13px;flex:none}
+
+/* ── 原子：输入 ── */
+.inp{height:32px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--card);color:var(--fg);padding:0 10px;font-size:var(--t4);font-family:inherit;width:100%;transition:border-color var(--dur-2) var(--ease),box-shadow var(--dur-2) var(--ease)}
+.inp::placeholder{color:var(--muted-fg);opacity:.7}
+.inp:focus{outline:none;border-color:hsl(from var(--primary) h s l / .7);box-shadow:0 0 0 3px hsl(from var(--primary) h s l / .14)}
+.inp.bad{border-color:hsl(from var(--destructive) h s l / .7);box-shadow:0 0 0 3px hsl(from var(--destructive) h s l / .12)}
+.inp.ok{border-color:hsl(from var(--success) h s l / .6)}
+.inp:disabled{background:var(--muted);color:var(--muted-fg);cursor:not-allowed}
+.lbl{display:block;font-size:var(--t5);color:var(--muted-fg);margin-bottom:4px}
+.help{font-size:var(--t5);color:var(--muted-fg)}
+.err{font-size:var(--t5);color:var(--destructive)}
+
+/* ── 原子：进度 / 分隔 / 骨架 ── */
+.track{height:4px;border-radius:2px;background:var(--muted);overflow:hidden}
+.track i{display:block;height:100%;background:var(--primary);border-radius:2px}
+.track.indet{position:relative}
+.track.indet i{width:35%;animation:indet 1.4s infinite var(--ease)}
+@keyframes indet{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
+.hr{height:1px;background:var(--border);border:0;margin:12px 0}
+.sk{height:12px;border-radius:var(--r-sm);background:var(--muted)}
+.swatch{border-radius:var(--r-md);border:1px solid var(--border);height:44px}
+.k{font-size:var(--t5);color:var(--muted-fg)}
+.code{font-family:var(--mono);font-size:var(--t5);color:var(--muted-fg);background:var(--muted);border-radius:var(--r-sm);padding:1px 5px}
+
+/* ── 业务组件：项目卡 ── */
+.pcard{background:var(--card);border:1px solid var(--card-border);border-radius:var(--r-xl);overflow:hidden;transition:box-shadow var(--dur-2) var(--ease),border-color var(--dur-2) var(--ease);position:relative;text-align:left;width:100%;font-family:inherit;color:inherit;padding:0;cursor:pointer}
+.pcard:hover{box-shadow:var(--sh2);border-color:hsl(from var(--primary) h s l / .3)}
+.pcard .cover{position:relative;aspect-ratio:3/2;background:var(--muted)}
+.pcard .cover .art{width:100%;height:100%;display:block;object-fit:cover}
+.pcard .cover .badge-slot{position:absolute;right:6px;top:6px;z-index:2}
+.pcard .cover .chk{position:absolute;left:6px;top:6px;z-index:2;width:16px;height:16px;border-radius:var(--r-sm);border:1px solid var(--border);background:color-mix(in srgb,var(--card) 85%,transparent)}
+.pcard .body{padding:8px 10px 10px}
+.pcard .row1{display:flex;align-items:center;gap:6px}
+.pcard .name{font-size:var(--t3);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcard .stat{margin-top:2px;font-size:var(--t5);color:var(--muted-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcard .prog{margin-top:8px;display:flex;align-items:center;gap:8px}
+.pcard .prog .track{flex:1}
+.pcard .prog span{font-size:var(--t5);color:var(--muted-fg);font-variant-numeric:tabular-nums}
+.pcard .next{margin-top:6px;font-size:var(--t5);color:var(--muted-fg);border-top:1px solid var(--border);padding-top:6px}
+.pcard.selected{border-color:var(--primary);box-shadow:0 0 0 2px hsl(from var(--primary) h s l / .18)}
+
+/* ── 业务组件：项目行 ── */
+.prow{display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;border-bottom:1px solid var(--border);text-align:left;width:100%;background:transparent;border-left:0;border-right:0;border-top:0;font-family:inherit;color:inherit;cursor:pointer}
+.prow:hover{background:var(--elevate)}
+.prow .thumb{width:24px;height:24px;border-radius:var(--r-sm);object-fit:cover;background:var(--muted);flex:none}
+.prow .name{font-size:var(--t4);font-weight:500;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow .meta{font-size:var(--t5);color:var(--muted-fg);font-variant-numeric:tabular-nums}
+
+/* ── 业务组件：阶段条（7 段，≤40px）── */
+.rail7{display:flex;align-items:stretch;height:36px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--card);overflow:hidden}
+.rail7 .st{display:flex;align-items:center;gap:5px;padding:0 10px;font-size:var(--t5);color:var(--muted-fg);position:relative;flex:1;min-width:0;justify-content:center;border-right:1px solid var(--border);cursor:default}
+.rail7 .st:last-child{border-right:0}
+.rail7 .st .n{font-family:var(--mono);font-size:10px;opacity:.7}
+.rail7 .st.done{color:var(--fg);cursor:pointer}
+.rail7 .st.done:hover{background:var(--elevate)}
+.rail7 .st.done .ico{color:var(--success)}
+.rail7 .st.cur{color:var(--primary);font-weight:600;background:hsl(from var(--primary) h s l / .08);box-shadow:inset 0 -2px 0 var(--primary)}
+.rail7 .st.blocked{color:var(--destructive)}
+.rail7 .st.blocked .ico{color:var(--destructive)}
+
+/* ── 业务组件：剧集切换 ── */
+.eps{display:flex;flex-direction:column;gap:2px}
+.eps button{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border:0;border-left:2px solid transparent;border-radius:var(--r-sm);background:transparent;color:var(--fg);font-family:inherit;font-size:var(--t4);cursor:pointer;text-align:left;transition:background var(--dur-2) var(--ease)}
+.eps button:hover{background:var(--elevate)}
+.eps button[aria-current="true"]{border-left-color:var(--primary);background:var(--accent);color:var(--accent-fg);font-weight:600}
+.eps .dotx{width:6px;height:6px;border-radius:50%;flex:none}
+
+/* ── 业务组件：候选卡 ── */
+.cand{display:flex;gap:12px;border:1px solid var(--border);border-radius:var(--r-xl);background:var(--card);padding:12px}
+.cand .thumb{width:96px;flex:none;align-self:flex-start;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--muted);overflow:hidden;display:grid;place-items:center;color:var(--muted-fg);font-size:var(--t5);text-align:center}
+.cand .thumb.r11{aspect-ratio:1/1}.cand .thumb.r43{aspect-ratio:4/3}.cand .thumb.r169{aspect-ratio:16/9}
+.cand .main{min-width:0;flex:1;display:flex;flex-direction:column}
+.cand .head{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.cand .title{font-size:var(--t3);font-weight:600}
+.cand .ident{margin-top:4px;display:flex;align-items:center;gap:6px;font-size:var(--t5)}
+.cand .hash{font-family:var(--mono);color:var(--muted-fg)}
+.cand .warnline{color:var(--warning);display:flex;align-items:center;gap:4px}
+.cand .meta{margin-top:4px;font-size:var(--t5);color:var(--muted-fg);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cand .warn{margin-top:4px;font-size:var(--t5);color:var(--destructive);display:flex;align-items:center;gap:4px}
+.cand .acts{margin-top:auto;padding-top:8px;display:flex;align-items:center;gap:8px}
+.cand .acts .note{font-size:var(--t5);color:var(--muted-fg)}
+.cand .acts .right{margin-left:auto}
+
+/* ── 业务组件：任务表 ── */
+.jt{width:100%;border-collapse:collapse;font-size:var(--t4);font-variant-numeric:tabular-nums}
+.jt thead th{text-align:left;height:28px;padding:0 10px;font-size:var(--t5);font-weight:600;color:var(--muted-fg);border-bottom:1px solid var(--border);background:var(--muted)}
+.jt tbody tr{height:32px;border-bottom:1px solid var(--border)}
+.jt tbody tr:hover{background:var(--elevate)}
+.jt td{padding:0 10px;vertical-align:middle;white-space:nowrap}
+.jt td.num{font-family:var(--mono);font-size:var(--t5);color:var(--muted-fg)}
+.jt td.obj{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.jt td.op{text-align:right}
+
+/* ── 业务组件：版本项 ── */
+.ver{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:var(--r-md)}
+.ver.cur{background:hsl(from var(--accent) h s l / .5)}
+.ver:hover{background:var(--elevate)}
+.ver .vn{width:32px;font-family:var(--mono);font-size:var(--t5);flex:none}
+.ver.cur .vn{color:var(--primary);font-weight:600}
+.ver:not(.cur) .vn{color:var(--muted-fg)}
+.ver .vh{width:64px;font-family:var(--mono);font-size:10px;color:var(--muted-fg);flex:none;overflow:hidden;text-overflow:ellipsis}
+.ver .vp{min-width:0;flex:1;font-size:var(--t5);color:var(--muted-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ver .vt{width:88px;text-align:right;font-family:var(--mono);font-size:10px;color:var(--muted-fg);flex:none}
+
+/* ── 业务组件：引用 chip ── */
+.chip{display:inline-flex;align-items:center;gap:4px;height:24px;max-width:100%;padding:0 6px;border-radius:var(--r-md);border:1px solid var(--border);background:var(--muted);font-size:var(--t5);color:var(--fg)}
+.chip.ok{border-color:var(--border);background:hsl(from var(--muted) h s l)}
+.chip.unb{border-color:hsl(from var(--warning) h s l / .5);background:hsl(from var(--warning) h s l / .1);color:var(--warning)}
+.chip.mis{border-color:hsl(from var(--destructive) h s l / .4);background:hsl(from var(--destructive) h s l / .06);color:var(--destructive)}
+.chip .nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip .vs{font-family:var(--mono);opacity:.75;flex:none}
+.chip .x{opacity:.6;font-size:10px;padding-left:2px}
+
+/* ── 业务组件：结果对照 ── */
+.rc{border:1px solid var(--border);border-radius:var(--r-xl);background:var(--card);padding:12px}
+.rc .cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rc .side{min-width:0}
+.rc .lbls{display:flex;align-items:baseline;gap:6px;font-size:var(--t5)}
+.rc .lbls b{font-weight:600;font-size:var(--t5)}
+.rc .lbls i{font-family:var(--mono);font-style:normal;color:var(--muted-fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rc .frame{margin-top:4px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--muted);overflow:hidden;display:grid;place-items:center}
+.rc .frame.r11{aspect-ratio:1/1}.rc .frame.r43{aspect-ratio:4/3}.rc .frame.r169{aspect-ratio:16/9}
+.rc .frame .ph{color:var(--muted-fg);font-size:var(--t5);text-align:center;display:grid;gap:2px;justify-items:center}
+.rc .cap{margin-top:8px;font-size:var(--t5);color:var(--muted-fg)}
+
+/* ── 业务组件：空态 ── */
+.empty{border:1px dashed var(--border);border-radius:var(--r-xl);background:hsl(from var(--card) h s l / .4);padding:24px 16px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.empty .h{display:flex;align-items:center;gap:6px;font-size:var(--t4);font-weight:600}
+.empty .p{font-size:var(--t5);color:var(--muted-fg);max-width:380px}
+.empty.compact{align-items:flex-start;text-align:left;padding:12px;border-radius:var(--r-lg)}
+.empty.compact .h{font-size:var(--t4);font-weight:600}
+.empty.err{border-style:solid;border-color:hsl(from var(--destructive) h s l / .3)}
+
+/* ── 状态矩阵表 ── */
+.tbl{width:100%;border-collapse:collapse;font-size:var(--t4)}
+.tbl th,.tbl td{border-bottom:1px solid var(--border);padding:6px 10px;text-align:left;vertical-align:top}
+.tbl th{font-size:var(--t5);color:var(--muted-fg);font-weight:600;background:var(--muted)}
+.tbl td.tiny{font-size:var(--t5);color:var(--muted-fg)}
+.tbl code{font-family:var(--mono);font-size:10px;background:var(--muted);padding:1px 4px;border-radius:var(--r-sm);color:var(--muted-fg)}
+
+/* ── 三屏骨架 ── */
+.screen{border:1px solid var(--border);border-radius:var(--r-xl);overflow:hidden;background:var(--card);box-shadow:var(--sh1)}
+.screen .bar{display:flex;align-items:center;gap:10px;height:44px;border-bottom:1px solid var(--border);padding:0 12px;background:var(--card)}
+.screen .bar .ttl{font-size:var(--t3);font-weight:600}
+.screen .bar .sp{flex:1}
+.screen .toolbar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--muted)}
+.screen .content{padding:12px;background:var(--bg)}
+.screen .left{width:190px;border-right:1px solid var(--border);background:var(--sidebar);padding:8px}
+.screen .ws{display:grid;grid-template-columns:190px minmax(0,1fr)}
+.screen .main{padding:12px;background:var(--bg);min-width:0;display:grid;gap:12px;align-content:start}
+.note{font-size:var(--t5);color:var(--muted-fg);margin-top:6px}
+.decision{border:1px solid var(--border);border-left:3px solid var(--primary);border-radius:var(--r-lg);background:var(--card);padding:12px;display:flex;flex-direction:column;gap:6px}
+.decision h3{margin:0;font-size:var(--t4)}
+.decision .ask{font-size:var(--t5);color:var(--muted-fg)}
+.decision .ops{display:flex;gap:8px;margin-top:2px;flex-wrap:wrap}
+.tag-new{background:hsl(from var(--success) h s l / .12);color:var(--success);border:1px solid hsl(from var(--success) h s l / .3);height:18px;display:inline-flex;align-items:center;padding:0 5px;border-radius:var(--r-sm);font-size:10px;font-weight:600}
+.onlynew .old-hide{display:none}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand"><span class="brand-dot">镜</span>镜序 Studio<span style="font-size:var(--t5);font-weight:400;color:var(--muted-fg)">· UI 组件规范 v2</span></div>
+    <div class="spacer"></div>
+    <div class="seg" role="group" aria-label="主题">
+      <button data-theme-btn="light">浅色</button>
+      <button data-theme-btn="dark">深色</button>
+      <button data-theme-btn="system">跟随系统</button>
+    </div>
+    <button class="tocbtn" id="onlyNew" aria-pressed="false">只看 v2 新增</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="rail">
+    <h4>目录</h4>
+    <a href="#s00"><b>00</b>总览与状态矩阵</a>
+    <a href="#s01"><b>01</b>色彩</a>
+    <a href="#s02"><b>02</b>字体</a>
+    <a href="#s03"><b>03</b>间距 · 圆角 · 阴影</a>
+    <a href="#s04"><b>04</b>动效</a>
+    <a href="#s05"><b>05</b>控件状态</a>
+    <a href="#s06"><b>06</b>业务组件</a>
+    <a href="#s07"><b>07</b>空态三件套</a>
+    <a href="#s08"><b>08</b>三屏骨架</a>
+    <a href="#s09"><b>09</b>v1 → v2 变更</a>
+    <a href="#s10"><b>10</b>待你拍板</a>
+  </nav>
+
+  <main>
+    <div class="hero">
+      <h1>漫剧导演工坊 · UI 组件规范 v2</h1>
+      <p>这一版把 v1 里还剩的四个业务组件（候选卡、资产版本项、引用 chip、结果对照）和空态三件套补齐，并且已经落进代码、接到真实页面。下面每一张样张都能在 <span class="code">apps/web</span> 里找到对应组件，不是手绘示意。</p>
+      <div class="meta">
+        <span class="b b-muted">2026-11-24</span>
+        <span class="b b-muted">10 个业务组件 + 空态</span>
+        <span class="b b-outline">v2 新增 5 项</span>
+        <span class="b b-outline">默认主题 · 跟随系统</span>
+        <span class="b b-success"><span class="d"></span>gate 0 错误 · 51 + 50 测试通过</span>
+      </div>
+    </div>
+
+    <!-- ══════ 00 ══════ -->
+    <section class="sec" id="s00">
+      <div class="sec-h"><span class="idx">00</span><h2>总览与状态矩阵</h2><span class="tagline">先看「状态齐不齐」，再看「能不能分清」</span></div>
+      <p class="sec-lead">评审只看两件事：状态齐不齐、能不能分清。下面这张表是全部业务组件的状态清单——灰色格子是本轮补上的。</p>
+      <div class="panel">
+        <table class="tbl">
+          <thead><tr><th style="width:150px">组件</th><th style="width:120px">代码位置</th><th>状态 / 变体</th><th style="width:120px">本轮</th></tr></thead>
+          <tbody>
+            <tr><td>项目卡 ProjectCard</td><td class="tiny">features/comic/ProjectCard.tsx</td><td class="tiny">制作中 · 待审核 · 归档 · 空进度 · 选中 · 悬停删除</td><td class="tiny">v1</td></tr>
+            <tr><td>项目行 ProjectRow</td><td class="tiny">features/comic/ProjectRow.tsx</td><td class="tiny">同字段紧凑版（列表视图）</td><td class="tiny">v1</td></tr>
+            <tr><td>阶段条 StageRail</td><td class="tiny">features/comic/StageRail.tsx</td><td class="tiny">已完成 · 当前 · 未开始（不可点）· 阻塞</td><td class="tiny">v1</td></tr>
+            <tr><td>剧集切换 EpisodeSwitcher</td><td class="tiny">features/comic/EpisodeSwitcher.tsx</td><td class="tiny">6 种剧集状态点 · 当前集 · 长标题截断</td><td class="tiny">v1</td></tr>
+            <tr><td><span class="tag-new">新增</span> 候选卡 CandidateCard</td><td class="tiny">features/comic/asset/CandidateCard.tsx</td><td class="tiny">待确认（有版本+哈希）· 未落版本（无哈希警告）· 已采纳 · 已退回 · 生成中 · STALE</td><td class="tiny"><b>v2</b></td></tr>
+            <tr><td>任务行 JobsTable</td><td class="tiny">features/tasks/JobsTable.tsx</td><td class="tiny">排队 · 运行 · 成功 · 失败 · 已取消 · 结果确认中（只给核实）</td><td class="tiny">v1</td></tr>
+            <tr><td><span class="tag-new">新增</span> 资产版本项 AssetVersionItem</td><td class="tiny">features/comic/asset/AssetVersionItem.tsx</td><td class="tiny">当前 · 已批准 · 被取代 · 草稿 · 已失效 · 无哈希</td><td class="tiny"><b>v2</b></td></tr>
+            <tr><td><span class="tag-new">新增</span> 引用 chip RefChip</td><td class="tiny">features/comic/asset/RefChip.tsx</td><td class="tiny">已绑定版本 · 未选版本（琥珀）· 目标已不存在（红）· 可移除</td><td class="tiny"><b>v2</b></td></tr>
+            <tr><td><span class="tag-new">新增</span> 结果对照 ResultCompare</td><td class="tiny">features/comic/asset/ResultCompare.tsx</td><td class="tiny">1:1 · 4:3 · 16:9 · 单侧缺图 · 双侧齐全</td><td class="tiny"><b>v2</b></td></tr>
+            <tr><td><span class="tag-new">新增</span> 空态 EmptyState</td><td class="tiny">components/common/EmptyState.tsx</td><td class="tiny">整屏版 · 紧凑版 · 错误态</td><td class="tiny"><b>v2</b></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ══════ 01 ══════ -->
+    <section class="sec" id="s01">
+      <div class="sec-h"><span class="idx">01</span><h2>色彩</h2><span class="tagline">中性层铺面积，动作层只标可点，语义层只标状态</span></div>
+      <p class="sec-lead">橙色用量上限 5%：只在主动作、当前阶段、选中条上出现。语义色一律 10% 底 + 同色字 + 同色描边，不做整块实色。</p>
+      <div class="panel">
+        <div class="grid4">
+          <div><div class="swatch" style="background:var(--bg)"></div><div class="k" style="margin-top:4px">背景 <span class="mono">--background</span></div></div>
+          <div><div class="swatch" style="background:var(--card)"></div><div class="k" style="margin-top:4px">容器 <span class="mono">--card</span></div></div>
+          <div><div class="swatch" style="background:var(--fg)"></div><div class="k" style="margin-top:4px">正文 <span class="mono">--foreground</span></div></div>
+          <div><div class="swatch" style="background:var(--muted)"></div><div class="k" style="margin-top:4px">次级面 <span class="mono">--muted</span></div></div>
+        </div>
+        <div class="grid4" style="margin-top:12px">
+          <div><div class="swatch" style="background:var(--primary)"></div><div class="k" style="margin-top:4px">动作 <span class="mono">--primary</span></div></div>
+          <div><div class="swatch" style="background:var(--success)"></div><div class="k" style="margin-top:4px">成功 <span class="mono">--success</span></div></div>
+          <div><div class="swatch" style="background:var(--warning)"></div><div class="k" style="margin-top:4px">警告 <span class="mono">--warning</span></div></div>
+          <div><div class="swatch" style="background:var(--destructive)"></div><div class="k" style="margin-top:4px">失败 <span class="mono">--destructive</span></div></div>
+        </div>
+        <div class="grid4" style="margin-top:12px">
+          <div><div class="swatch" style="background:var(--info)"></div><div class="k" style="margin-top:4px">核实（全表唯一蓝）<span class="mono">--info</span></div></div>
+          <div><div class="swatch" style="background:var(--accent)"></div><div class="k" style="margin-top:4px">选中底 <span class="mono">--accent</span></div></div>
+          <div><div class="swatch" style="background:var(--border)"></div><div class="k" style="margin-top:4px">描边 <span class="mono">--border</span></div></div>
+          <div><div class="swatch" style="background:var(--sidebar)"></div><div class="k" style="margin-top:4px">侧栏 <span class="mono">--sidebar</span></div></div>
+        </div>
+        <div class="hr"></div>
+        <div class="k">语义徽标（固定 6 种，蓝专供「结果确认中」，不许拿蓝当装饰）</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+          <span class="b b-muted"><span class="d"></span>草稿 / 归档</span>
+          <span class="b b-primary"><span class="d"></span>执行中</span>
+          <span class="b b-success"><span class="d"></span>已完成</span>
+          <span class="b b-danger"><span class="d"></span>已失败</span>
+          <span class="b b-warning"><span class="d"></span>待确认</span>
+          <span class="b b-info"><span class="d"></span>结果确认中</span>
+        </div>
+        <p class="note">「结果确认中」不是失败：它的动作永远是「核实原任务」，不是「重试」——重试等于重复计费。</p>
+      </div>
+    </section>
+
+    <!-- ══════ 02 ══════ -->
+    <section class="sec" id="s02">
+      <div class="sec-h"><span class="idx">02</span><h2>字体与数字</h2><span class="tagline">5 档 + 1 档机器字；数字一律 tabular-nums</span></div>
+      <div class="panel">
+        <div style="display:grid;gap:10px">
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:var(--t1);font-weight:600">页面标题</span><span class="mono k">20 / 1.25 · 页首唯一</span></div>
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:var(--t2);font-weight:600">区块标题</span><span class="mono k">16 / 1.3</span></div>
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:var(--t3);font-weight:600">卡片名 / 主数值</span><span class="mono k">13 / 1.45</span></div>
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:var(--t4)">正文与控件文字</span><span class="mono k">12 / 1.55</span></div>
+          <div style="display:flex;align-items:baseline;gap:12px"><span style="font-size:var(--t5);color:var(--muted-fg)">辅助说明 / 徽标</span><span class="mono k">11 / 1.5</span></div>
+          <div style="display:flex;align-items:baseline;gap:12px"><span class="mono" style="font-size:var(--tm);color:var(--muted-fg)">a1f3c9d2 · 03:12 · 128/200</span><span class="mono k">11 等宽 · 版本哈希 / 耗时 / 用量</span></div>
+        </div>
+        <div class="hr"></div>
+        <div class="k">与代码的差异（如实标注）：当前代码仍有 9px / 10px 两档在用（全站约 147 处），规范要求收敛到上面 5 档。<b>本轮没做</b>，它属于一次独立清理，见 §10 待你拍板。</div>
+      </div>
+    </section>
+
+    <!-- ══════ 03 ══════ -->
+    <section class="sec" id="s03">
+      <div class="sec-h"><span class="idx">03</span><h2>间距 · 圆角 · 阴影</h2><span class="tagline">只用 4 / 8 / 12 / 16 / 24；控件圆角 = 容器 − 2</span></div>
+      <div class="panel">
+        <div class="grid2">
+          <div>
+            <div class="k" style="margin-bottom:8px">间距（px）</div>
+            <div style="display:grid;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:44px;height:8px;background:var(--primary);border-radius:2px"></span><span class="mono k">4 · 图标与文字</span></div>
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:56px;height:8px;background:var(--primary);border-radius:2px"></span><span class="mono k">8 · 同行元素 / 卡片内块间距</span></div>
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:72px;height:8px;background:var(--primary);border-radius:2px"></span><span class="mono k">12 · 卡片内边距 / 列表间隔</span></div>
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:96px;height:8px;background:var(--primary);border-radius:2px"></span><span class="mono k">16 · 区块内边距</span></div>
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:128px;height:8px;background:var(--primary);border-radius:2px"></span><span class="mono k">24 · 区块之间</span></div>
+            </div>
+          </div>
+          <div>
+            <div class="k" style="margin-bottom:8px">圆角与阴影</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <div style="width:72px;height:44px;border:1px solid var(--border);border-radius:var(--r-sm);display:grid;place-items:center;font-size:10px" class="mono">4 控件</div>
+              <div style="width:72px;height:44px;border:1px solid var(--border);border-radius:var(--r-md);display:grid;place-items:center;font-size:10px" class="mono">6 小容器</div>
+              <div style="width:72px;height:44px;border:1px solid var(--border);border-radius:var(--r-lg);display:grid;place-items:center;font-size:10px" class="mono">8 卡片</div>
+              <div style="width:72px;height:44px;border:1px solid var(--border);border-radius:var(--r-xl);display:grid;place-items:center;font-size:10px" class="mono">12 区块</div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:12px">
+              <div style="flex:1;height:52px;border:1px solid var(--card-border);border-radius:var(--r-lg);background:var(--card);box-shadow:var(--sh1);display:grid;place-items:center;font-size:10px" class="mono">sh-1 容器</div>
+              <div style="flex:1;height:52px;border:1px solid var(--card-border);border-radius:var(--r-lg);background:var(--card);box-shadow:var(--sh2);display:grid;place-items:center;font-size:10px" class="mono">sh-2 浮层</div>
+            </div>
+            <p class="note">列表行不用阴影；只有容器与浮层两级。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════ 04 ══════ -->
+    <section class="sec" id="s04">
+      <div class="sec-h"><span class="idx">04</span><h2>动效</h2><span class="tagline">4 档，只做反馈；尊重 prefers-reduced-motion</span></div>
+      <div class="panel">
+        <table class="tbl">
+          <thead><tr><th style="width:110px">档位</th><th style="width:90px">时长</th><th>用在哪</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">instant</td><td class="mono">80ms</td><td class="tiny">按下 / 抬起的即时反馈</td></tr>
+            <tr><td class="mono">fast</td><td class="mono">150ms</td><td class="tiny">hover、focus、状态切换（最常用，默认选它）</td></tr>
+            <tr><td class="mono">base</td><td class="mono">200ms</td><td class="tiny">面板展开、抽屉进退场、toast</td></tr>
+            <tr><td class="mono">slow</td><td class="mono">250ms</td><td class="tiny">大区域布局变化（上限，超了要在 PR 说明理由）</td></tr>
+          </tbody>
+        </table>
+        <p class="note">进场用 <span class="mono">decelerate</span>、离场用 <span class="mono">accelerate</span>；不做弹跳、不做视差、不给列表加逐项入场延迟。</p>
+      </div>
+    </section>
+
+    <!-- ══════ 05 ══════ -->
+    <section class="sec" id="s05">
+      <div class="sec-h"><span class="idx">05</span><h2>控件状态</h2><span class="tagline">4 角色 × 3 尺寸 × 5 态；输入 5 态</span></div>
+      <div class="panel">
+        <div class="k" style="margin-bottom:8px">按钮 · 角色</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button class="btn pri">新建剧本项目</button>
+          <button class="btn out">从资产库引用</button>
+          <button class="btn sec">批量确认</button>
+          <button class="btn ghost">取消</button>
+          <button class="btn dan">删除项目</button>
+          <button class="btn dan-out">退回</button>
+          <button class="btn out icon" aria-label="设置">⚙</button>
+        </div>
+        <div class="hr"></div>
+        <div class="k" style="margin-bottom:8px">按钮 · 尺寸（32 / 28 / 36）</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+          <button class="btn pri sm">生成</button>
+          <button class="btn pri">采纳</button>
+          <button class="btn pri lg">开始解读本集</button>
+          <span class="mono k">列表行内一律 28，页面主动作 32，空态/整页动作 36</span>
+        </div>
+        <div class="hr"></div>
+        <div class="k" style="margin-bottom:8px">按钮 · 状态（默认 / hover / 按下 / 禁用 / 加载）</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <button class="btn pri">默认</button>
+          <button class="btn pri" style="background:hsl(28 88% 46%);color:var(--primary-fg)">hover</button>
+          <button class="btn pri" style="background:hsl(28 88% 42%);color:var(--primary-fg)">按下</button>
+          <button class="btn pri dis">禁用</button>
+          <button class="btn out dis">生成中…</button>
+          <span class="mono k">加载态保留宽度并写具体动作（“生成中 42%”），不写“请稍候”</span>
+        </div>
+        <div class="hr"></div>
+        <div class="k" style="margin-bottom:8px">输入 · 5 态</div>
+        <div class="grid2">
+          <div><label class="lbl">项目名（默认）</label><input class="inp" value="雾都侦探社"></div>
+          <div><label class="lbl">聚焦</label><input class="inp" value="雾都侦探社" style="border-color:hsl(from var(--primary) h s l / .7);box-shadow:0 0 0 3px hsl(from var(--primary) h s l / .14)"></div>
+          <div><label class="lbl">校验失败</label><input class="inp bad" value="必须填剧集数"><div class="err" style="margin-top:4px">剧集数需为 1–50 的整数</div></div>
+          <div><label class="lbl">禁用</label><input class="inp" value="由网关注入" disabled></div>
+        </div>
+        <div class="hr"></div>
+        <div class="k" style="margin-bottom:8px">进度（确定 / 不确定）</div>
+        <div style="display:grid;gap:10px;max-width:520px">
+          <div><div class="track"><i style="width:42%"></i></div><div class="mono k" style="margin-top:4px">42% · 有真实进度才画</div></div>
+          <div><div class="track indet"><i></i></div><div class="mono k" style="margin-top:4px">不确定态 · 上游没给进度，不编数字</div></div>
+        </div>
+        <div class="hr"></div>
+        <div class="k" style="margin-bottom:8px">toast 3 类 + 确认弹窗</div>
+        <div class="grid2">
+          <div style="display:grid;gap:8px">
+            <div style="display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-left:3px solid var(--success);border-radius:var(--r-md);background:var(--card);padding:8px 10px;font-size:var(--t4)"><span style="color:var(--success)">✓</span>已采纳「旧怀表 v2」，后续单元按这一版引用</div>
+            <div style="display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-left:3px solid var(--info);border-radius:var(--r-md);background:var(--card);padding:8px 10px;font-size:var(--t4)"><span style="color:var(--info)">i</span>已退回，可调整后重新生成</div>
+            <div style="display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-left:3px solid var(--destructive);border-radius:var(--r-md);background:var(--card);padding:8px 10px;font-size:var(--t4)"><span style="color:var(--destructive)">!</span>提交被拦下：有 2 个引用没选版本</div>
+          </div>
+          <div style="border:1px solid var(--card-border);border-radius:var(--r-xl);background:var(--card);box-shadow:var(--sh2);padding:12px;max-width:320px">
+            <div style="font-size:var(--t3);font-weight:600">退回这一版？</div>
+            <p style="font-size:var(--t5);color:var(--muted-fg);margin:4px 0 10px">退回只把这一版标为已退回，不会删除文件，也不会重新生成。</p>
+            <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn out sm">取消</button><button class="btn pri sm">确认退回</button></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════ 06 ══════ -->
+    <section class="sec" id="s06">
+      <div class="sec-h"><span class="idx">06</span><h2>业务组件</h2><span class="tagline">10 个组件，全部列出状态，不靠点击才看得到</span></div>
+      <p class="sec-lead">前四组是 v1 已确认、本轮只是补齐；后四组是 v2 新增，最后一组是空态。</p>
+
+      <h3 style="font-size:var(--t4);margin:16px 0 8px">① 项目卡（网格视图）</h3>
+      <div class="grid3" style="margin-bottom:8px">
+        <button class="pcard">
+          <div class="cover"><img class="art" alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%233f5b4a'/%3E%3Cstop offset='1' stop-color='%231e3a2f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='200' fill='url(%23g)'/%3E%3Ccircle cx='150' cy='96' r='30' fill='%23e8efe6' opacity='.55'/%3E%3C/svg%3E"><span class="badge-slot"><span class="b b-primary"><span class="d"></span>制作中</span></span></div>
+          <div class="body">
+            <div class="row1"><span class="name">星海拾遗</span></div>
+            <div class="stat num">3 集 · 已完成 1 · 更新于 09-27 03:30</div>
+            <div class="prog"><div class="track"><i style="width:33%"></i></div><span class="num">1/3</span></div>
+            <div class="next">2 个产物待确认</div>
+          </div>
+        </button>
+        <button class="pcard">
+          <div class="cover"><img class="art" alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%23b9b3a8'/%3E%3Crect x='40' y='60' width='90' height='110' fill='%23786f63'/%3E%3Crect x='170' y='40' width='80' height='130' fill='%23938b7e'/%3E%3C/svg%3E"><span class="badge-slot"><span class="b b-warning"><span class="d"></span>待审核</span></span></div>
+          <div class="body">
+            <div class="row1"><span class="name">雾都侦探社</span></div>
+            <div class="stat num">3 集 · 已完成 1 · 更新于 09-27 02:30</div>
+            <div class="prog"><div class="track"><i style="width:33%"></i></div><span class="num">1/3</span></div>
+            <div class="next">2 个产物待确认</div>
+          </div>
+        </button>
+        <button class="pcard selected">
+          <div class="cover"><span class="chk" style="background:var(--primary);border-color:var(--primary)"></span><img class="art" alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%231b2430'/%3E%3Cg stroke='%235b7fa8' stroke-width='3' fill='none'%3E%3Ccircle cx='150' cy='100' r='18'/%3E%3Ccircle cx='150' cy='100' r='40'/%3E%3Ccircle cx='150' cy='100' r='64'/%3E%3C/g%3E%3C/svg%3E"><span class="badge-slot"><span class="b b-muted"><span class="d"></span>草稿</span></span></div>
+          <div class="body">
+            <div class="row1"><span class="name">外卖骑士奇谭</span></div>
+            <div class="stat num">3 集 · 已完成 0 · 更新于 09-26 21:00</div>
+            <div class="prog"><div class="track"><i style="width:0%"></i></div><span class="num">0/3</span></div>
+            <div class="next">核对 3 个分集候选</div>
+          </div>
+        </button>
+      </div>
+      <p class="note">封面 3:2；状态徽标右上；进度只在有真实完成数时出现；底部一行「下一步」是这张卡唯一的一句解释。卡面不出现模型、单价、渠道。</p>
+
+      <h3 style="font-size:var(--t4);margin:16px 0 8px">② 项目行（列表视图，同一套字段）</h3>
+      <div class="panel flat" style="border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;background:var(--card)">
+        <button class="prow"><img class="thumb" alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect width='48' height='48' fill='%233f5b4a'/%3E%3C/svg%3E"><span class="name">星海拾遗</span><span class="b b-primary"><span class="d"></span>制作中</span><span class="meta">3 集 · 1/3 · 09-27 03:30</span><span class="meta">2 待确认</span></button>
+        <button class="prow"><img class="thumb" alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect width='48' height='48' fill='%23b9b3a8'/%3E%3C/svg%3E"><span class="name">雾都侦探社</span><span class="b b-warning"><span class="d"></span>待审核</span><span class="meta">3 集 · 1/3 · 09-27 02:30</span><span class="meta">2 待确认</span></button>
+        <button class="prow" style="border-bottom:0"><img class="thumb" alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect width='48' height='48' fill='%231b2430'/%3E%3C/svg%3E"><span class="name">外卖骑士奇谭</span><span class="b b-muted"><span class="d"></span>草稿</span><span class="meta">3 集 · 0/3 · 09-26 21:00</span><span class="meta">核对候选</span></button>
+      </div>
+
+      <h3 style="font-size:var(--t4);margin:16px 0 8px">③ 阶段步骤条（7 个真实阶段，整页宽，36px）</h3>
+      <div class="rail7" style="margin-bottom:8px">
+        <span class="st done"><span class="ico">✓</span><span class="n">01</span>解读</span>
+        <span class="st done"><span class="ico">✓</span><span class="n">02</span>分镜</span>
+        <span class="st done"><span class="ico">✓</span><span class="n">03</span>角色</span>
+        <span class="st cur"><span class="n">04</span>道具</span>
+        <span class="st"><span class="n">05</span>场景</span>
+        <span class="st"><span class="n">06</span>单元</span>
+        <span class="st blocked"><span class="ico">!</span><span class="n">07</span>生产</span>
+      </div>
+      <p class="note">四态：已完成（✓，可点回看）／当前（橙底 + 下划线，唯一强调）／未开始（不可点）／阻塞（! + 红）。不做大号 stepper、不加图标插画——它是导航条，不是主角。</p>
+
+      <h3 style="font-size:var(--t4);margin:16px 0 8px">④ 剧集切换（工坊左侧，换集不退回项目页）</h3>
+      <div class="panel" style="max-width:240px">
+        <div class="eps">
+          <button aria-current="true"><span class="dotx" style="background:var(--warning)"></span>第 1 集 · 解读完成</button>
+          <button><span class="dotx" style="background:var(--success)"></span>第 2 集 · 已完成</button>
+          <button><span class="dotx" style="background:var(--muted-fg)"></span>第 3 集 · 未开始</button>
+          <button><span class="dotx" style="background:var(--destructive)"></span>第 4 集 · 被阻塞</button>
+          <button><span class="dotx" style="background:var(--info)"></span>第 5 集 · 结果确认中</button>
+        </div>
+      </div>
+      <p class="note">选中只有「左 0.5px 橙条 + 浅橙底」，不加粗、不加边框；状态点沿用语义色，图例不在界面里重复解释。</p>
+
+      <h3 style="font-size:var(--t4);margin:24px 0 8px"><span class="tag-new">新增</span> ⑤ 候选卡（v2）</h3>
+      <p class="sec-lead" style="margin-bottom:10px">系统只提供判断材料，「采纳 / 退回」永远由人点。卡面必须同时出现版本号 + 短哈希——采纳的是「某一版资产」，不是「这张图」。</p>
+      <div class="grid2">
+        <div class="cand">
+          <div class="thumb r11"><img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Crect width='96' height='96' fill='%23d9c9a8'/%3E%3Ccircle cx='48' cy='48' r='26' fill='%23a98b52'/%3E%3Ccircle cx='48' cy='48' r='5' fill='%23f3ead6'/%3E%3C/svg%3E" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></div>
+          <div class="main">
+            <div class="head"><span class="title">旧怀表</span><span class="b b-outline">v2</span><span class="b b-warning"><span class="d"></span>待确认</span></div>
+            <div class="ident"><span class="hash">a1f3c9d2</span></div>
+            <div class="meta">来源事件：第 1 集开场 · 持有者：老周 · 出现集：1 · brass pocket watch, worn enamel…</div>
+            <div class="acts"><button class="btn pri sm">✓ 采纳</button><button class="btn out sm">✕ 退回</button><span class="right"><button class="btn out sm">标记全局</button></span></div>
+          </div>
+        </div>
+
+        <div class="cand">
+          <div class="thumb r11" style="color:var(--muted-fg)">未出图</div>
+          <div class="main">
+            <div class="head"><span class="title">黄铜钥匙</span><span class="b b-muted">未落版本</span><span class="b b-warning"><span class="d"></span>待确认</span></div>
+            <div class="ident"><span class="warnline">⚠ 未绑定哈希：提交前会被拦下</span></div>
+            <div class="meta">来源事件：第 2 集线索 · 持有者：— · 出现集：2</div>
+            <div class="acts"><button class="btn out sm">生成</button><span class="note">尚未出图：先出图，再评审这一版</span><span class="right"><button class="btn out sm">标记全局</button></span></div>
+          </div>
+        </div>
+
+        <div class="cand">
+          <div class="thumb r11"><img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Crect width='96' height='96' fill='%23cfc6b4'/%3E%3Crect x='18' y='30' width='60' height='40' rx='4' fill='%2380663f'/%3E%3C/svg%3E" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></div>
+          <div class="main">
+            <div class="head"><span class="title">旧怀表</span><span class="b b-outline">v2</span><span class="b b-success"><span class="d"></span>已采纳</span></div>
+            <div class="ident"><span class="hash">a1f3c9d2</span></div>
+            <div class="meta">已绑定该版本：单元 3、单元 5 的 Prompt 按 v2 编译。</div>
+            <div class="acts"><span class="note">已绑定该版本，后续阶段按这一版引用</span><span class="right"><button class="btn out sm">重新生成</button></span></div>
+          </div>
+        </div>
+
+        <div class="cand">
+          <div class="thumb r11"><img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Crect width='96' height='96' fill='%23cbb8b0'/%3E%3C/svg%3E" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></div>
+          <div class="main">
+            <div class="head"><span class="title">旧怀表</span><span class="b b-outline">v1</span><span class="b b-muted"><span class="d"></span>已退回</span></div>
+            <div class="ident"><span class="hash">7c21b84e</span></div>
+            <div class="warn">⚠ STALE：上游变化导致该版本失效，需重新确认</div>
+            <div class="acts"><span class="note">已退回，可调整后重新生成</span><span class="right"><button class="btn out sm">重新生成</button></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:12px;padding:10px 12px">
+        <div class="k">状态与动作矩阵（代码里就是这一张，不用担心「看起来有、实际没有」）</div>
+        <table class="tbl" style="margin-top:6px">
+          <thead><tr><th style="width:120px">status</th><th style="width:120px">徽标</th><th>动作</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">candidate + onAccept</td><td class="tiny">待确认 · 琥珀</td><td class="tiny">采纳（主）／退回（次）／重新生成／额外动作</td></tr>
+            <tr><td class="mono">candidate 无 onAccept</td><td class="tiny">待确认 · 琥珀</td><td class="tiny">只给「生成」，并写明「先出图，再评审这一版」</td></tr>
+            <tr><td class="mono">approved</td><td class="tiny">已采纳 · 绿</td><td class="tiny">说明「后续按这一版引用」＋ 重新生成</td></tr>
+            <tr><td class="mono">rejected</td><td class="tiny">已退回 · 灰</td><td class="tiny">说明「可调整后重新生成」＋ 重新生成</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="font-size:var(--t4);margin:24px 0 8px">⑥ 任务表（行高 32，每行一个主动作）</h3>
+      <div class="panel flat" style="border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;background:var(--card)">
+        <table class="jt">
+          <thead><tr><th style="width:150px">任务号</th><th>目标</th><th style="width:130px">状态</th><th style="width:96px">耗时</th><th style="width:80px;text-align:right">操作</th></tr></thead>
+          <tbody>
+            <tr><td class="num">JOB-8841</td><td class="obj">拍摄单元 3（对话近景）</td><td><span class="b b-muted"><span class="d"></span>排队 · 第 2 位</span></td><td class="num">—</td><td class="op"><button class="btn ghost sm">取消</button></td></tr>
+            <tr><td class="num">JOB-8839</td><td class="obj">道具图 旧怀表 v2</td><td><span class="b b-primary"><span class="d"></span>运行 · 42%</span></td><td class="num">00:41</td><td class="op"><button class="btn ghost sm">取消</button></td></tr>
+            <tr><td class="num">JOB-8836</td><td class="obj">解读 第 1 集</td><td><span class="b b-success"><span class="d"></span>成功</span></td><td class="num">03:12</td><td class="op"><button class="btn out sm">查看</button></td></tr>
+            <tr><td class="num">JOB-8830</td><td class="obj">拍摄单元 2（跟拍）</td><td><span class="b b-info"><span class="d"></span>结果确认中</span></td><td class="num">12:07</td><td class="op"><button class="btn out sm">核实</button></td></tr>
+            <tr><td class="num">JOB-8827</td><td class="obj">场景母版 废弃仓库</td><td><span class="b b-danger"><span class="d"></span>失败 · 下载中断</span></td><td class="num">00:23</td><td class="op"><button class="btn pri sm">重试</button></td></tr>
+            <tr><td class="num">JOB-8821</td><td class="obj">分镜 第 2 集</td><td><span class="b b-muted"><span class="d"></span>已取消</span></td><td class="num">00:04</td><td class="op"><button class="btn ghost sm">查看</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">「结果确认中」只给核实、永不给重试——重试就是重复计费；「失败」才给重试；「已取消」不给重试。耗时口径 = 创建 → 终态，未结束显示 —，不声称是上游生成时长。</p>
+
+      <h3 style="font-size:var(--t4);margin:24px 0 8px"><span class="tag-new">新增</span> ⑦ 资产版本项（v2）</h3>
+      <div class="panel">
+        <div class="ver cur"><span class="vn">v3</span><span class="vh">9d02ae14</span><span class="vp">手工编辑保存新版：增加裂痕与表盘氧化</span><span class="b b-outline" style="border-color:hsl(from var(--primary) h s l/.4);color:var(--primary)"><span class="d"></span>当前</span><span class="vt">09-27 03:30</span></div>
+        <div class="ver"><span class="vn">v2</span><span class="vh">a1f3c9d2</span><span class="vp">按导演规则重新解读 · 已采纳为拍摄用版本</span><span class="b b-success"><span class="d"></span>已批准</span><span class="vt">09-26 22:10</span></div>
+        <div class="ver"><span class="vn">v1</span><span class="vh">7c21b84e</span><span class="vp">首版草案</span><span class="b b-muted"><span class="d"></span>被取代</span><span class="vt">09-26 20:04</span></div>
+        <div class="ver"><span class="vn" style="color:var(--muted-fg)">—</span><span class="vh" style="color:var(--warning)">无哈希</span><span class="vp">服务端上传的原始文件：没有本地版本日志，哈希在资产头信息里</span><span class="b b-warning"><span class="d"></span>未纳入版本</span><span class="vt">—</span></div>
+        <div class="ver"><span class="vn">v2</span><span class="vh">4b7e01ca</span><span class="vp">上游资产变化后重新生成</span><span class="b b-danger"><span class="d"></span>已失效</span><span class="vt">09-27 01:22</span></div>
+        <p class="note">「当前」用橙字 vN + 半档橙底，但徽标是描边而不是实心橙——橙只标位置，不标面积；历史版本只降信息层级，不用红黄吓人。</p>
+      </div>
+
+      <h3 style="font-size:var(--t4);margin:24px 0 8px"><span class="tag-new">新增</span> ⑧ 引用 chip（v2）</h3>
+      <div class="panel">
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          <span class="chip ok"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;flex:none"></span><span class="nm">@角色:林默</span><span class="vs">v3</span></span>
+          <span class="chip ok"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;flex:none"></span><span class="nm">@道具:旧怀表</span><span class="vs">v2</span></span>
+          <span class="chip ok"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;flex:none"></span><span class="nm">@场景:废弃仓库 · 夜</span><span class="vs">v2</span></span>
+          <span class="chip unb"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;flex:none"></span><span class="nm">@道具:黄铜钥匙</span><span class="vs">未选版本</span><span class="x">✕</span></span>
+          <span class="chip mis"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;flex:none"></span><span class="nm">@角色:老周</span><span class="vs">已不存在</span><span class="x">✕</span></span>
+          <span class="chip ok"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;flex:none"></span><span class="nm">@角色:一个名字特别长到会截断的配角名字</span><span class="vs">v1</span><span class="x">✕</span></span>
+        </div>
+        <div class="hr"></div>
+        <table class="tbl">
+          <thead><tr><th style="width:110px">state</th><th style="width:150px">外观</th><th>含义与处理</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">resolved</td><td class="tiny">中性底 + 描边 + 版本号</td><td class="tiny">已绑定具体版本，可提交</td></tr>
+            <tr><td class="mono">unbound</td><td class="tiny">琥珀底 + 描边 + 「未选版本」</td><td class="tiny">引用没选版本 → 提交前拦下，不许默认取最新版蒙混过关</td></tr>
+            <tr><td class="mono">missing</td><td class="tiny">红底弱化 + 「已不存在」</td><td class="tiny">引用目标被删 → 必须重新选资产，不做静默丢弃</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="font-size:var(--t4);margin:24px 0 8px"><span class="tag-new">新增</span> ⑨ 结果对照（v2）</h3>
+      <div class="grid2">
+        <div class="rc">
+          <div class="cols">
+            <div class="side">
+              <div class="lbls"><b>输入 · 上一版 v2</b><i>a1f3c9d2</i></div>
+              <div class="frame r11"><img alt="" style="width:100%;height:100%;object-fit:contain;display:block" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Crect width='120' height='120' fill='%23ded3bd'/%3E%3Ccircle cx='60' cy='60' r='32' fill='%23a98b52'/%3E%3C/svg%3E"></div>
+            </div>
+            <div class="side">
+              <div class="lbls"><b>结果 · 当前版 v3</b><i>9d02ae14</i></div>
+              <div class="frame r11"><img alt="" style="width:100%;height:100%;object-fit:contain;display:block" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Crect width='120' height='120' fill='%23ded3bd'/%3E%3Ccircle cx='60' cy='60' r='32' fill='%23a98b52'/%3E%3Cpath d='M40 40 L80 80' stroke='%236b5432' stroke-width='2'/%3E%3C/svg%3E"></div>
+            </div>
+          </div>
+          <div class="cap">两栏等宽等比、object-contain，不合裁不拉伸：看的是构图与一致性的变化。</div>
+        </div>
+
+        <div class="rc">
+          <div class="cols">
+            <div class="side">
+              <div class="lbls"><b>上一版 v1</b><i>—</i></div>
+              <div class="frame r11"><div class="ph"><span>▢</span><span>本版未留存</span></div></div>
+            </div>
+            <div class="side">
+              <div class="lbls"><b>当前版 v2</b><i>4b7e01ca</i></div>
+              <div class="frame r11"><img alt="" style="width:100%;height:100%;object-fit:contain;display:block" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Crect width='120' height='120' fill='%23cdd4de'/%3E%3Crect x='30' y='40' width='60' height='44' fill='%235e6f86'/%3E%3C/svg%3E"></div>
+            </div>
+          </div>
+          <div class="cap">缺图就写「本版未留存」，不用占位图冒充结果。</div>
+        </div>
+      </div>
+      <div style="max-width:420px;margin-top:12px">
+        <div class="rc">
+          <div class="cols">
+            <div class="side"><div class="lbls"><b>首帧 / 参考</b><i>v2</i></div><div class="frame r169"><img alt="" style="width:100%;height:100%;object-fit:contain;display:block" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='108'%3E%3Crect width='192' height='108' fill='%23262b33'/%3E%3Crect x='24' y='44' width='144' height='40' fill='%234b5563'/%3E%3C/svg%3E"></div></div>
+            <div class="side"><div class="lbls"><b>Take 结果</b><i>—</i></div><div class="frame r169"><div class="ph"><span>▢</span><span>未生成</span></div></div></div>
+          </div>
+          <div class="cap">16:9 版本给单元 / 镜头用，比例跟资产类型走。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════ 07 ══════ -->
+    <section class="sec" id="s07">
+      <div class="sec-h"><span class="idx">07</span><h2>空态三件套</h2><span class="tagline">一句事实 + 一句下一步 + 一个主动作</span></div>
+      <p class="sec-lead">不再写「暂无数据」，不做大圆图标和插画。空态是引导，不是装饰。</p>
+      <div class="grid2">
+        <div class="empty">
+          <div class="h">📁 还没有项目</div>
+          <div class="p">粘贴一份剧本就能开始：系统会拆集、提取角色与道具，再逐集进入制作。</div>
+          <button class="btn pri lg" style="margin-top:4px">新建剧本项目</button>
+        </div>
+        <div class="empty">
+          <div class="h">🗂 本集没有道具（可选资产）</div>
+          <div class="p">本集解读未提取到道具，可直接进入场景阶段；后续新增道具再回来确认。</div>
+          <button class="btn out" style="margin-top:4px">去场景阶段</button>
+        </div>
+      </div>
+      <div class="grid2" style="margin-top:12px">
+        <div class="empty compact">
+          <div class="h">📋 这个筛选下没有任务</div>
+          <div class="p">当前条件：状态=失败。清掉筛选可看到 12 条历史任务。</div>
+          <button class="btn out sm">清除筛选</button>
+        </div>
+        <div class="empty compact err">
+          <div class="h" style="color:var(--destructive)">⚠ 引用的资产已不存在</div>
+          <div class="p">「@角色:老周」已被删除（可能来自另一个项目）。请重新选择资产，或移除这条引用。</div>
+          <button class="btn out sm">重新选择</button>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:12px;padding:10px 12px">
+        <div class="k">写法对照：<span class="code">暂无数据</span> ✗ ／ <span class="code">还没有项目</span> + 下一步 + 动作 ✓</div>
+      </div>
+    </section>
+
+    <!-- ══════ 08 ══════ -->
+    <section class="sec" id="s08">
+      <div class="sec-h"><span class="idx">08</span><h2>三屏骨架</h2><span class="tagline">组件拼起来长什么样——这是评审的重点</span></div>
+
+      <h3 style="font-size:var(--t4);margin:8px 0 8px">A · 项目列表</h3>
+      <div class="screen">
+        <div class="bar"><span class="ttl">漫剧导演工坊</span><span class="b b-outline">3</span><span class="sp"></span><button class="btn out sm">全选</button><button class="btn pri">＋ 新建剧本项目</button></div>
+        <div class="toolbar"><input class="inp" style="max-width:220px" placeholder="搜索项目…"><select class="inp" style="max-width:130px"><option>全部状态</option></select><span class="sp" style="flex:1"></span><select class="inp" style="max-width:130px"><option>最近编辑</option></select><div class="seg"><button aria-pressed="true">▦</button><button>≡</button></div></div>
+        <div class="content">
+          <div class="grid3">
+            <button class="pcard"><div class="cover"><img class="art" alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%233f5b4a'/%3E%3C/svg%3E"><span class="badge-slot"><span class="b b-primary"><span class="d"></span>制作中</span></span></div><div class="body"><div class="row1"><span class="name">星海拾遗</span></div><div class="stat num">3 集 · 已完成 1 · 09-27 03:30</div><div class="prog"><div class="track"><i style="width:33%"></i></div><span class="num">1/3</span></div><div class="next">2 个产物待确认</div></div></button>
+            <button class="pcard"><div class="cover"><img class="art" alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%23b9b3a8'/%3E%3Crect x='40' y='60' width='90' height='110' fill='%23786f63'/%3E%3C/svg%3E"><span class="badge-slot"><span class="b b-warning"><span class="d"></span>待审核</span></span></div><div class="body"><div class="row1"><span class="name">雾都侦探社</span></div><div class="stat num">3 集 · 已完成 1 · 09-27 02:30</div><div class="prog"><div class="track"><i style="width:33%"></i></div><span class="num">1/3</span></div><div class="next">2 个产物待确认</div></div></button>
+            <button class="pcard"><div class="cover"><img class="art" alt="" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%231b2430'/%3E%3C/svg%3E"><span class="badge-slot"><span class="b b-muted"><span class="d"></span>草稿</span></span></div><div class="body"><div class="row1"><span class="name">外卖骑士奇谭</span></div><div class="stat num">3 集 · 已完成 0 · 09-26 21:00</div><div class="prog"><div class="track"><i style="width:0%"></i></div><span class="num">0/3</span></div><div class="next">核对 3 个分集候选</div></div></button>
+          </div>
+        </div>
+      </div>
+
+      <h3 style="font-size:var(--t4);margin:20px 0 8px">B · 单集工坊（阶段条固定在顶 + 左侧剧集）</h3>
+      <div class="screen">
+        <div class="bar"><span class="ttl">雾都侦探社 / 第 1 集</span><span class="b b-warning"><span class="d"></span>道具 · 待确认 2</span><span class="sp"></span><button class="btn out sm">本集设置</button><button class="btn pri sm">提交评审</button></div>
+        <div style="padding:8px 12px;border-bottom:1px solid var(--border);background:var(--card)">
+          <div class="rail7">
+            <span class="st done"><span class="ico">✓</span>解读</span>
+            <span class="st done"><span class="ico">✓</span>分镜</span>
+            <span class="st done"><span class="ico">✓</span>角色</span>
+            <span class="st cur">道具</span>
+            <span class="st">场景</span>
+            <span class="st">单元</span>
+            <span class="st blocked"><span class="ico">!</span>生产</span>
+          </div>
+          <div class="note" style="margin-top:6px;color:var(--destructive)">生产阶段被阻塞：单元 3 还有 2 个资产待确认。</div>
+        </div>
+        <div class="ws">
+          <div class="left"><div class="eps"><button aria-current="true"><span class="dotx" style="background:var(--warning)"></span>第 1 集</button><button><span class="dotx" style="background:var(--success)"></span>第 2 集</button><button><span class="dotx" style="background:var(--muted-fg)"></span>第 3 集</button></div><div class="note" style="padding:6px">换集不退回项目页；阶段条跟着剧集走。</div></div>
+          <div class="main">
+            <div class="cand">
+              <div class="thumb r11"><img alt="" style="width:100%;height:100%;object-fit:cover;display:block" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Crect width='96' height='96' fill='%23ded3bd'/%3E%3Ccircle cx='48' cy='48' r='26' fill='%23a98b52'/%3E%3C/svg%3E"></div>
+              <div class="main"><div class="head"><span class="title">旧怀表</span><span class="b b-outline">v2</span><span class="b b-warning"><span class="d"></span>待确认</span></div><div class="ident"><span class="hash">a1f3c9d2</span></div><div class="meta">来源事件：第 1 集开场 · 持有者：老周 · 出现集：1</div><div class="acts"><button class="btn pri sm">✓ 采纳</button><button class="btn out sm">✕ 退回</button><span class="right"><button class="btn out sm">标记全局</button></span></div></div>
+            </div>
+            <div class="cand">
+              <div class="thumb r11" style="color:var(--muted-fg)">未出图</div>
+              <div class="main"><div class="head"><span class="title">黄铜钥匙</span><span class="b b-muted">未落版本</span><span class="b b-warning"><span class="d"></span>待确认</span></div><div class="ident"><span class="warnline">⚠ 未绑定哈希：提交前会被拦下</span></div><div class="acts"><button class="btn out sm">生成</button><span class="note">先出图，再评审这一版</span></div></div>
+            </div>
+            <div class="panel" style="padding:10px 12px">
+              <div style="display:flex;align-items:center;gap:6px;font-size:var(--t5);color:var(--muted-fg)"><b style="color:var(--fg)">本集引用</b><span>未选版本的引用会在提交时被拦下</span></div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+                <span class="chip ok"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;flex:none"></span><span class="nm">@角色:林默</span><span class="vs">v3</span></span>
+                <span class="chip ok"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;flex:none"></span><span class="nm">@道具:旧怀表</span><span class="vs">v2</span></span>
+                <span class="chip unb"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;flex:none"></span><span class="nm">@道具:黄铜钥匙</span><span class="vs">未选版本</span><span class="x">✕</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h3 style="font-size:var(--t4);margin:20px 0 8px">C · 任务中心</h3>
+      <div class="screen">
+        <div class="bar"><span class="ttl">任务中心</span><span class="sp"></span><span class="mono" style="font-size:var(--t5);color:var(--muted-fg)">自动刷新 5s</span><button class="btn out sm">⌕ 筛选</button></div>
+        <div class="toolbar"><select class="inp" style="max-width:120px"><option>全部状态</option></select><select class="inp" style="max-width:140px"><option>全部项目</option></select><input class="inp" style="max-width:200px" placeholder="任务号 / 目标…"></div>
+        <div class="content" style="padding:0">
+          <table class="jt" style="background:var(--card)">
+            <thead><tr><th style="width:150px">任务号</th><th>目标</th><th style="width:130px">状态</th><th style="width:96px">耗时</th><th style="width:80px;text-align:right">操作</th></tr></thead>
+            <tbody>
+              <tr><td class="num">JOB-8841</td><td class="obj">拍摄单元 3（对话近景）</td><td><span class="b b-muted"><span class="d"></span>排队 · 第 2 位</span></td><td class="num">—</td><td class="op"><button class="btn ghost sm">取消</button></td></tr>
+              <tr><td class="num">JOB-8839</td><td class="obj">道具图 旧怀表 v2</td><td><span class="b b-primary"><span class="d"></span>运行 · 42%</span></td><td class="num">00:41</td><td class="op"><button class="btn ghost sm">取消</button></td></tr>
+              <tr><td class="num">JOB-8830</td><td class="obj">拍摄单元 2（跟拍）</td><td><span class="b b-info"><span class="d"></span>结果确认中</span></td><td class="num">12:07</td><td class="op"><button class="btn out sm">核实</button></td></tr>
+              <tr><td class="num">JOB-8827</td><td class="obj">场景母版 废弃仓库</td><td><span class="b b-danger"><span class="d"></span>失败 · 下载中断</span></td><td class="num">00:23</td><td class="op"><button class="btn pri sm">重试</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <h3 style="font-size:var(--t4);margin:20px 0 8px">D · 资产追溯（版本 + 对照，v2 落地的位置）</h3>
+      <div class="screen" style="max-width:560px">
+        <div class="bar"><span class="ttl">资产追溯 · 旧怀表</span><span class="sp"></span><button class="btn ghost sm">✕</button></div>
+        <div class="content" style="display:grid;gap:12px">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px"><span style="font-size:var(--t3);font-weight:600">旧怀表</span><span class="b b-outline">v3</span><span class="mono" style="font-size:var(--t5);color:var(--muted-fg)">asset-0f1a…</span></div>
+          <div class="mono" style="font-size:var(--t5);color:var(--muted-fg);background:var(--muted);border-radius:var(--r-lg);padding:10px;display:grid;gap:2px">
+            <div>类型：道具 · 范围：本集</div>
+            <div>来源项目：雾都侦探社 · 剧集：第 1 集</div>
+            <div>当前哈希：9d02ae14c3…</div>
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;font-size:var(--t4);font-weight:600;margin-bottom:6px">版本历史<span style="font-weight:400;font-size:var(--t5);color:var(--muted-fg)">一行一版：v + 短哈希是这一版的身份</span></div>
+            <div class="ver cur"><span class="vn">v3</span><span class="vh">9d02ae14</span><span class="vp">手工编辑保存新版：增加裂痕与表盘氧化</span><span class="b b-outline" style="border-color:hsl(from var(--primary) h s l/.4);color:var(--primary)">当前</span><span class="vt">09-27 03:30</span></div>
+            <div class="ver"><span class="vn">v2</span><span class="vh">a1f3c9d2</span><span class="vp">按导演规则重新解读 · 已采纳为拍摄用版本</span><span class="b b-success">已批准</span><span class="vt">09-26 22:10</span></div>
+            <div class="ver"><span class="vn">v1</span><span class="vh">7c21b84e</span><span class="vp">首版草案</span><span class="b b-muted">被取代</span><span class="vt">09-26 20:04</span></div>
+          </div>
+          <div class="rc">
+            <div class="cols">
+              <div class="side"><div class="lbls"><b>上一版 v2</b><i>a1f3c9d2</i></div><div class="frame r11"><img alt="" style="width:100%;height:100%;object-fit:contain;display:block" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Crect width='120' height='120' fill='%23ded3bd'/%3E%3Ccircle cx='60' cy='60' r='32' fill='%23a98b52'/%3E%3C/svg%3E"></div></div>
+              <div class="side"><div class="lbls"><b>当前版 v3</b><i>9d02ae14</i></div><div class="frame r11"><img alt="" style="width:100%;height:100%;object-fit:contain;display:block" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Crect width='120' height='120' fill='%23ded3bd'/%3E%3Ccircle cx='60' cy='60' r='32' fill='%23a98b52'/%3E%3Cpath d='M40 40L80 80' stroke='%236b5432' stroke-width='2'/%3E%3C/svg%3E"></div></div>
+            </div>
+            <div class="cap">左上一版、右当前版：两栏等宽等比，看的是构图与一致性的变化。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════ 09 ══════ -->
+    <section class="sec" id="s09">
+      <div class="sec-h"><span class="idx">09</span><h2>v1 → v2 变更</h2><span class="tagline">这一版真正动了什么、接到哪</span></div>
+      <div class="panel">
+        <table class="tbl">
+          <thead><tr><th style="width:170px">变更</th><th style="width:230px">位置</th><th>接到哪个真实页面</th></tr></thead>
+          <tbody>
+            <tr><td>候选卡（新增）</td><td class="tiny">features/comic/asset/CandidateCard.tsx</td><td class="tiny">道具阶段：采纳 / 退回 / 重新生成 / 标记全局；无哈希时显示警告并拦提交</td></tr>
+            <tr><td>资产版本项（新增）</td><td class="tiny">features/comic/asset/AssetVersionItem.tsx</td><td class="tiny">资产库「资产追溯」弹窗的版本历史</td></tr>
+            <tr><td>引用 chip（新增）</td><td class="tiny">features/comic/asset/RefChip.tsx</td><td class="tiny">生产阶段每个单元卡：引用资产解析成具体版本，未解析到就显示「未选版本」</td></tr>
+            <tr><td>结果对照（新增）</td><td class="tiny">features/comic/asset/ResultCompare.tsx</td><td class="tiny">资产追溯弹窗：上一版 vs 当前版；没有上一版就退回单图</td></tr>
+            <tr><td>空态三件套（改版）</td><td class="tiny">components/common/EmptyState.tsx</td><td class="tiny">全部列表页复用一个组件：去掉大圆图标、加 compact 变体，动作统一 28</td></tr>
+            <tr><td>默认主题跟随系统</td><td class="tiny">layouts/AppShell.tsx · stores/useSettingsStore.ts</td><td class="tiny">本页顶部的「浅色 / 深色 / 跟随系统」就是同一套令牌；persist v5 迁移把旧 dark 归到 system</td></tr>
+          </tbody>
+        </table>
+        <div class="hr"></div>
+        <div class="k">门禁：<span class="code">npm run gate</span> 0 错误 0 警告 · <span class="code">npm test</span> 51 通过 · 组件测试 50 通过 · <span class="code">build</span> 通过 · <span class="code">api:check</span>、<span class="code">ui:check</span> 一致。</div>
+      </div>
+    </section>
+
+    <!-- ══════ 10 ══════ -->
+    <section class="sec" id="s10">
+      <div class="sec-h"><span class="idx">10</span><h2>待你拍板</h2><span class="tagline">只有三件事，其余都已落地</span></div>
+      <div class="grid3">
+        <div class="decision">
+          <h3>A · 阶段级「模型选择器」是否直接下线</h3>
+          <div class="ask">当前道具 / 场景 / 角色 / 生产阶段顶部还有「道具图模型」「视频模型」选择器，项目设置里也有「默认文本 / 图片 / 视频模型」。按「工作台不感知模型」的边界，这些都不该出现。</div>
+          <div class="ops"><button class="btn pri sm">下线，改由网关注入</button><button class="btn out sm">暂留，标实验</button></div>
+          <div class="note">建议下线。理由：留着会把「选模型」重新变成用户的日常动作，也必然带出模型名与单价。</div>
+        </div>
+        <div class="decision">
+          <h3>B · 字号 9 / 10px 是否本轮清理</h3>
+          <div class="ask">全站约 147 处仍是 9px / 10px。本页规范只认 5 档（20 / 16 / 13 / 12 / 11），9、10 不在其中。</div>
+          <div class="ops"><button class="btn pri sm">清理，单独一次提交</button><button class="btn out sm">先不动</button></div>
+          <div class="note">建议单独做：它是纯替换，和组件改造混在一起会让 review 看不清组件改了什么。</div>
+        </div>
+        <div class="decision">
+          <h3>C · 结果对照是否推广到角色 / 场景阶段</h3>
+          <div class="ask">现在只有资产追溯弹窗用了对照。角色四视图、场景母版其实更适合「输入 vs 结果」并排看。</div>
+          <div class="ops"><button class="btn pri sm">推广到角色 / 场景</button><button class="btn out sm">先只看资产追溯</button></div>
+          <div class="note">建议先只看资产追溯，等角色 / 场景阶段的资产状态收敛后再搬。</div>
+        </div>
+      </div>
+      <p class="note" style="margin-top:12px">这一版没有新增依赖、没有改 token 数值、没有动数据契约；四个新组件都已在真实页面被引用（不是死代码）。</p>
+    </section>
+
+  </main>
+</div>
+
+<script>
+  // 主题：跟随系统 + 手动覆盖（与产品里的 ThemeProvider defaultTheme="system" 一致）
+  var root = document.documentElement;
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  var pref = 'system';
+  function resolve() {
+    if (pref === 'light' || pref === 'dark') return pref;
+    return mq.matches ? 'dark' : 'light';
+  }
+  function paint() {
+    root.setAttribute('data-theme', resolve());
+    Array.prototype.forEach.call(document.querySelectorAll('[data-theme-btn]'), function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-theme-btn') === pref));
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-theme-btn]'), function (b) {
+    b.addEventListener('click', function () {
+      pref = b.getAttribute('data-theme-btn');
+      paint();
+    });
+  });
+  mq.addEventListener('change', function () { if (pref === 'system') paint(); });
+  paint();
+
+  // 只看 v2 新增：把 v1 区块压暗隐藏，方便对比本轮到底加了什么
+  var btn = document.getElementById('onlyNew');
+  btn.addEventListener('click', function () {
+    var on = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(on));
+    document.body.classList.toggle('onlynew', on);
+    if (on) {
+      // 隐藏 v1 组件的样张段（① 项目卡、② 项目行、③ 阶段条、④ 剧集切换、⑥ 任务表）
+      var v1 = document.querySelectorAll('#s06 h3');
+      Array.prototype.forEach.call(v1, function (h) {
+        var t = h.textContent || '';
+        if (t.indexOf('①') === 0 || t.indexOf('②') === 0 || t.indexOf('③') === 0 || t.indexOf('④') === 0 || t.indexOf('⑥') === 0) {
+          var n = h.nextElementSibling;
+          h.classList.add('old-hide');
+          while (n && n.tagName !== 'H3') { n.classList.add('old-hide'); n = n.nextElementSibling; }
+        }
+      });
+    } else {
+      Array.prototype.forEach.call(document.querySelectorAll('.old-hide'), function (el) { el.classList.remove('old-hide'); });
+    }
+  });
+</script>
+</body>
+</html>
+
+

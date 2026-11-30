@@ -99,7 +99,7 @@ export default function TaskDetailSheet({ taskId, open, onOpenChange }: TaskDeta
           <>
             <SheetHeader>
               <SheetTitle className="pr-6 text-sm">{task.label}</SheetTitle>
-              <SheetDescription className="font-mono text-3xs">任务 {task.id}</SheetDescription>
+              <SheetDescription className="font-mono text-2xs">任务 {task.id}</SheetDescription>
             </SheetHeader>
             <div className="mt-4 space-y-4 px-4 pb-6">
               <div className="grid grid-cols-2 gap-2 text-2xs">
@@ -124,7 +124,7 @@ export default function TaskDetailSheet({ taskId, open, onOpenChange }: TaskDeta
                     href={resultUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="block truncate font-mono text-3xs text-primary underline"
+                    className="block truncate font-mono text-2xs text-primary underline"
                   >
                     {resultUrl}
                   </a>
@@ -134,11 +134,11 @@ export default function TaskDetailSheet({ taskId, open, onOpenChange }: TaskDeta
               <div className="space-y-1">
                 <div className="text-2xs font-medium">提交时的参数快照</div>
                 {parameters.length === 0 ? (
-                  <p className="text-3xs text-muted-foreground">该任务没有记录参数快照。</p>
+                  <p className="text-2xs text-muted-foreground">该任务没有记录参数快照。</p>
                 ) : (
                   <div className="overflow-hidden rounded-lg border border-border">
                     {parameters.map((row) => (
-                      <div key={row.key} className="flex gap-2 border-b border-border px-2 py-1 text-3xs last:border-b-0">
+                      <div key={row.key} className="flex gap-2 border-b border-border px-2 py-1 text-2xs last:border-b-0">
                         <span className="w-24 shrink-0 truncate font-mono text-muted-foreground">{row.key}</span>
                         <span className="min-w-0 flex-1 break-words">{row.value}</span>
                       </div>
@@ -157,7 +157,7 @@ export default function TaskDetailSheet({ taskId, open, onOpenChange }: TaskDeta
                       // 故用「标签 + 序号」复合 key（重复标签下仍唯一），不用裸 index 作 key
                       <div
                         key={`${step.label}-${index}`}
-                        className="flex items-center gap-2 border-b border-border px-2 py-1 text-3xs last:border-b-0"
+                        className="flex items-center gap-2 border-b border-border px-2 py-1 text-2xs last:border-b-0"
                       >
                         {step.done ? (
                           <CheckCircle2 className="h-3 w-3 shrink-0 text-success" />

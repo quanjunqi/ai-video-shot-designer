@@ -11,7 +11,6 @@ import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useTaskStore } from '@/stores/useTaskStore';
 import { useProjectStore } from '@/stores/useProjectStore';
 import { useAssetStore } from '@/stores/useAssetStore';
-import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useRuleTemplateStore } from '@/stores/useRuleTemplateStore';
 import { usePromptRuleStore } from '@/stores/usePromptRuleStore';
 import { maxUnitSecondsForModel } from '@/config/models/model-catalog';
@@ -21,10 +20,15 @@ import { buildCoverageRemap } from '@/mocks/assets';
 import { buildDirecting, buildExecutableUnits } from '@/mocks/directing';
 import { cn } from '@/lib/utils';
 import StageModelPicker from '@/features/comic/StageModelPicker';
+import { useStageModel } from '@/features/comic/useGatewayModels';
+import RefChip from '@/features/comic/asset/RefChip';
+import { useShallow } from 'zustand/react/shallow';
 import { buildShots } from '@/mocks/shots';
 import { placeholderUrl } from '@/lib/placeholder';
 import { registerJobHandler } from '@/lib/jobRegistry';
 import type { Episode, ExecutionTarget, Shot } from '@/types';
+
+const KIND_LABEL = { character: '角色', prop: '道具', scene: '场景', other: '其他' } as const;
 
 const TAKE_LABEL: Record<Shot['takeStatus'], string> = {
   none: '未生成',
@@ -53,6 +57,8 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
   const enqueue = useTaskStore((s) => s.enqueue);
   const updateJob = useTaskStore((s) => s.updateJob);
   const staleCount = useAssetStore((s) => s.assets.filter((a) => a.episodeId === episode.id && a.stale).length);
+  // 本集资产：用于把单元里声明的资产引用解析成「哪一版」（未绑定的走琥珀警告）
+  const episodeAssets = useAssetStore(useShallow((s) => s.assets.filter((a) => a.episodeId === episode.id)));
 
   // 首次进入从已确认的执行单元初始化生产清单
   useEffect(() => {
@@ -113,18 +119,9 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
     toast.success('本集已完成，项目进度已更新');
   };
 
-  // 执行目标锁定（视频生产阶段）：生效视频模型 + 衔接模式 → 写入 executionTarget 并按容量重映射
+  // 生效视频模型：阶段覆盖 → 项目默认 → 网关视频能力首项（A：选项只来自网关清单）
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
-  const catalogModels = useSettingsStore((s) => s.models);
-  const videoModelId = (() => {
-    const slot = episode.stageModels?.production as { video?: string } | undefined;
-    if (slot?.video) return slot.video;
-    return project?.defaultVideoModel ?? catalogModels.find((m) => m.type === 'video' && m.status === 'enabled')?.name ?? '';
-  })();
-  const videoModelName =
-    catalogModels.find((m) => m.id === videoModelId)?.name ??
-    catalogModels.find((m) => m.name === videoModelId)?.name ??
-    videoModelId;
+  const { name: videoModelName } = useStageModel('production', 'video', episode.id);
 
   // 提示词契约：根据视频模型自动匹配（MiniMax H3 / Seedance 2.5 / 平台默认）
   const promptRules = usePromptRuleStore((s) => s.templates);
@@ -186,7 +183,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
         <div className="flex items-center gap-2 text-xs font-medium">
           <Target className="h-3.5 w-3.5 text-primary" />
           执行目标
-          <Badge variant="outline" className="ml-auto font-mono text-4xs">
+          <Badge variant="outline" className="ml-auto font-mono text-2xs">
             {episode.executionTarget?.confirmed ? episode.executionTarget.model : '待确认'}
           </Badge>
         </div>
@@ -221,7 +218,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                   />
                   {m.label}
                 </div>
-                <div className="mt-1 text-3xs leading-relaxed text-muted-foreground">{m.desc}</div>
+                <div className="mt-1 text-2xs leading-relaxed text-muted-foreground">{m.desc}</div>
               </button>
             ))}
           </div>
@@ -238,22 +235,22 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
           <div className="flex items-center gap-2">
             <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
             <span className="text-2xs font-medium text-primary">提示词契约</span>
-            <Badge variant="secondary" className="ml-auto font-mono text-4xs">
+            <Badge variant="secondary" className="ml-auto font-mono text-2xs">
               {promptContract?.name ?? '平台默认'}
             </Badge>
           </div>
-          <p className="mt-1.5 text-3xs leading-relaxed text-muted-foreground">
+          <p className="mt-1.5 text-2xs leading-relaxed text-muted-foreground">
             {promptContract?.desc ?? '根据选择的视频模型自动匹配对应的提示词结构与输出规范'}
           </p>
           {promptContract && (
             <div className="mt-2 max-h-24 overflow-y-auto rounded bg-muted/40 p-2">
-              <pre className="whitespace-pre-wrap font-mono text-4xs leading-relaxed text-muted-foreground">
+              <pre className="whitespace-pre-wrap font-mono text-2xs leading-relaxed text-muted-foreground">
                 {promptContract.content.slice(0, 300)}
                 {promptContract.content.length > 300 ? '...' : ''}
               </pre>
             </div>
           )}
-          <p className="mt-1.5 text-4xs text-muted-foreground">
+          <p className="mt-1.5 text-2xs text-muted-foreground">
             完整规则请前往 <span className="text-primary">规则中心 → 环节提示词规则 → 视频提示词</span> 查看
           </p>
         </div>
@@ -282,21 +279,31 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
           const meta = TAKE_LABEL[shot.takeStatus];
           const prevAccepted = acceptedBefore.find((s) => s.index === shot.index - 1);
           const waitingForPrevious = shots.some((s) => s.index < shot.index && s.takeStatus !== 'accepted');
+          // 单元里声明的资产引用 → 解析成本集资产的「哪一版」；解析不到版本就如实显示未选版本
+          const refChips = (episode.executableUnits?.find((u) => u.id === shot.id)?.assets ?? []).map((a) => {
+            const bound = episodeAssets.find((x) => a.label.includes(x.name) || x.name.includes(a.label));
+            return {
+              id: a.id,
+              kind: bound ? KIND_LABEL[bound.kind] : '资产',
+              name: bound?.name ?? a.label,
+              version: bound?.currentVersion,
+            };
+          });
           return (
             <div key={shot.id} className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:flex-row">
               <div className="relative h-20 w-32 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
                 {shot.takeImageUrl ? (
                   <img src={shot.takeImageUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-3xs text-muted-foreground">
+                  <div className="flex h-full items-center justify-center text-2xs text-muted-foreground">
                     {shot.takeStatus === 'running' ? <Loader2 className="h-5 w-5 animate-spin text-primary" /> : 'Take 预览'}
                   </div>
                 )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="font-mono text-4xs">Unit {shot.index}</Badge>
-                  <span className="rounded bg-accent px-1.5 py-0.5 text-3xs font-medium text-accent-foreground">
+                  <Badge variant="outline" className="font-mono text-2xs">Unit {shot.index}</Badge>
+                  <span className="rounded bg-accent px-1.5 py-0.5 text-2xs font-medium text-accent-foreground">
                     {shot.shotType}
                   </span>
                   <span className="text-2xs text-muted-foreground">{shot.sceneLabel}</span>
@@ -304,7 +311,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                     variant={
                       shot.takeStatus === 'accepted' ? 'default' : shot.takeStatus === 'candidate' ? 'outline' : 'secondary'
                     }
-                    className="ml-auto font-mono text-4xs"
+                    className="ml-auto font-mono text-2xs"
                   >
                     {meta}
                   </Badge>
@@ -313,21 +320,21 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
 
                 {/* 评审上下文（系统组织材料，判断权在用户） */}
                 <div className="mt-2 grid grid-cols-1 gap-1 rounded-lg border border-border bg-muted/30 p-2 md:grid-cols-3">
-                  <div className="flex items-start gap-1.5 text-3xs text-muted-foreground">
+                  <div className="flex items-start gap-1.5 text-2xs text-muted-foreground">
                     <FileText className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
                     <span className="min-w-0">
                       <span className="font-medium text-foreground">剧本引用：</span>
                       <span className="break-words">{shot.content.slice(0, 40)}…（演示草稿，非原文引用）</span>
                     </span>
                   </div>
-                  <div className="flex items-start gap-1.5 text-3xs text-muted-foreground">
+                  <div className="flex items-start gap-1.5 text-2xs text-muted-foreground">
                     <GitBranch className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
                     <span className="min-w-0">
                       <span className="font-medium text-foreground">连续性：</span>
                       {prevAccepted ? `承接单元 ${prevAccepted.index} 的计划尾态；真实尾帧未校验` : shot.index === 1 ? '首单元：计划首态进入' : '等待上一单元 Take 采纳'}
                     </span>
                   </div>
-                  <div className="flex items-start gap-1.5 text-3xs text-muted-foreground">
+                  <div className="flex items-start gap-1.5 text-2xs text-muted-foreground">
                     <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
                     <span className="min-w-0">
                       <span className="font-medium text-foreground">方案：</span>
@@ -335,6 +342,15 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                     </span>
                   </div>
                 </div>
+
+                {refChips.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="text-2xs text-muted-foreground">引用资产</span>
+                    {refChips.map((c) => (
+                      <RefChip key={c.id} kind={c.kind} name={c.name} version={c.version} />
+                    ))}
+                  </div>
+                )}
 
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Button
@@ -357,7 +373,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                         <X className="h-3.5 w-3.5" />
                         退回
                       </Button>
-                      <span className="text-3xs text-muted-foreground">由你评审：表演/情绪/落点/视线/声音，系统不代替判断</span>
+                      <span className="text-2xs text-muted-foreground">由你评审：表演/情绪/落点/视线/声音，系统不代替判断</span>
                     </>
                   )}
                 </div>
@@ -387,7 +403,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-3xs text-muted-foreground">
+            <p className="mt-2 text-2xs text-muted-foreground">
               未验证真实视频尾帧、原文 EV/DLG 覆盖、资产文件哈希与上传绑定。此处完成仅表示演示工作流结束。
             </p>
           </div>

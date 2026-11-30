@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useProjectCharacterStore, buildCharacterReferencePrompt, IMAGE_SIZE_MAP } from '@/stores/useProjectCharacterStore';
 import { useProjectStore } from '@/stores/useProjectStore';
-import { useSettingsStore } from '@/stores/useSettingsStore';
+import { filterByKind, useGatewayModels } from '@/features/comic/useGatewayModels';
 import { useStyleStore } from '@/stores/useStyleStore';
 import { DEFAULT_STYLE_OPTIONS } from '@/mocks/styles';
 import { useShallow } from 'zustand/react/shallow';
@@ -73,13 +73,17 @@ export default function ProjectCharacterLibrary({ projectId }: { projectId: stri
   }, [projectId, loadFromBackend]);
 
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
-  const catalogModels = useSettingsStore(useShallow((s) => s.models));
+  // 网关图片模型清单（A）：项目默认图片模型存的是 model_code
+  const gateway = useGatewayModels();
+  const imageModels = filterByKind(gateway.models, 'image');
+  const textModels = filterByKind(gateway.models, 'text');
 
-  // 获取项目默认图片模型
+  // 获取项目默认图片模型（未设置则取网关图片能力首项，与阶段解析同一条回退链）
   const defaultImageModel = useMemo(() => {
-    if (!project?.defaultImageModel) return null;
-    return catalogModels.find((m) => m.name === project.defaultImageModel) || null;
-  }, [project, catalogModels]);
+    const code = project?.defaultImageModel;
+    const hit = code ? imageModels.find((m) => m.model_code === code) : undefined;
+    return hit ?? imageModels[0] ?? null;
+  }, [project, imageModels]);
 
   // 获取项目视觉风格（响应式，风格库更新时自动同步）
   const styles = useStyleStore((s) => s.styles);
@@ -185,7 +189,7 @@ export default function ProjectCharacterLibrary({ projectId }: { projectId: stri
     const { prompt: autoPrompt, negativePrompt } = buildCharacterReferencePrompt(char, stylePrompt, aspectRatio);
     const prompt = customPrompt || char.imagePrompt || autoPrompt;
 
-    setGenerating(char.id, jobId, defaultImageModel.name, prompt, negativePrompt);
+    setGenerating(char.id, jobId, defaultImageModel.display_name, prompt, negativePrompt);
     // 同步更新 viewing 本地状态
     const genUpdated = useProjectCharacterStore.getState().getById(char.id);
     if (genUpdated) setViewing(genUpdated);
@@ -197,7 +201,7 @@ export default function ProjectCharacterLibrary({ projectId }: { projectId: stri
         label: `角色立绘 - ${char.name}`,
         project_id: project?.id,
         payload: {
-          modelId: defaultImageModel.id,
+          modelId: defaultImageModel.model_code,
           runtime: { prompt, negative_prompt: negativePrompt, aspect_ratio: aspectRatio, n: 1 },
         },
       });
@@ -284,7 +288,7 @@ export default function ProjectCharacterLibrary({ projectId }: { projectId: stri
           image_url: url,
           image_status: 'generated',
           image_prompt: prompt,
-          image_model: defaultImageModel?.name,
+          image_model: defaultImageModel?.display_name,
         }).catch((syncErr) => {
           console.warn('同步图片URL到后端失败:', syncErr);
         });
@@ -334,10 +338,8 @@ export default function ProjectCharacterLibrary({ projectId }: { projectId: stri
     return source?.text ?? '';
   }, [project]);
 
-  // 获取默认文本模型
-  const textModelId = useMemo(() => {
-    return catalogModels.find((m) => m.type === 'text' && m.status === 'enabled')?.id ?? '';
-  }, [catalogModels]);
+  // 获取默认文本模型（网关文本能力首项）
+  const textModelId = textModels[0]?.model_code ?? '';
 
   // 从剧本提取角色设定
   const handleExtractFromScript = async () => {
@@ -656,7 +658,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                 ) : char.imageStatus === 'generated' && cardImageErrors.has(char.id) ? (
                   <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-stone-100 to-stone-200/50 p-4 text-center">
                     <ImageIcon className="h-8 w-8 text-stone-400" />
-                    <span className="text-3xs text-stone-400">图片加载失败</span>
+                    <span className="text-2xs text-stone-400">图片加载失败</span>
                   </div>
                 ) : char.imageStatus === 'generating' ? (
                   <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-amber-50 to-orange-100/50">
@@ -678,7 +680,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                       <ImageIcon className="h-6 w-6 text-red-400" />
                     </div>
                     <span className="text-xs font-medium text-red-500">生成失败</span>
-                    <span className="line-clamp-2 max-w-[80%] text-3xs text-red-400">{char.imageError}</span>
+                    <span className="line-clamp-2 max-w-[80%] text-2xs text-red-400">{char.imageError}</span>
                   </div>
                 ) : (
                   <div className="flex h-full w-full flex-col items-center justify-center gap-3">
@@ -687,14 +689,14 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                     </div>
                     <div className="text-center">
                       <span className="block text-xs font-medium text-stone-400">未生成标准立绘</span>
-                      <span className="mt-0.5 block text-3xs text-stone-300">点击下方按钮生成</span>
+                      <span className="mt-0.5 block text-2xs text-stone-300">点击下方按钮生成</span>
                     </div>
                   </div>
                 )}
 
                 {/* 左上角 - 标准立绘徽章 */}
                 {char.imageStatus === 'generated' && (
-                  <div className="absolute left-3 top-3 flex items-center gap-1 rounded-lg bg-amber-500/90 px-2.5 py-1 text-3xs font-semibold text-white shadow-lg backdrop-blur-sm">
+                  <div className="absolute left-3 top-3 flex items-center gap-1 rounded-lg bg-amber-500/90 px-2.5 py-1 text-2xs font-semibold text-white shadow-lg backdrop-blur-sm">
                     <Sparkles className="h-3 w-3" />
                     标准立绘
                   </div>
@@ -703,22 +705,22 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                 {/* 右上角 - 状态标签 */}
                 <div className="absolute right-3 top-3">
                   {char.imageStatus === 'generated' && (
-                    <span className="rounded-lg bg-green-500/90 px-2 py-1 text-3xs font-semibold text-white shadow-md backdrop-blur-sm">
+                    <span className="rounded-lg bg-green-500/90 px-2 py-1 text-2xs font-semibold text-white shadow-md backdrop-blur-sm">
                       ✓ 已生成
                     </span>
                   )}
                   {char.imageStatus === 'generating' && (
-                    <span className="rounded-lg bg-amber-500/90 px-2 py-1 text-3xs font-semibold text-white shadow-md backdrop-blur-sm">
+                    <span className="rounded-lg bg-amber-500/90 px-2 py-1 text-2xs font-semibold text-white shadow-md backdrop-blur-sm">
                       生成中
                     </span>
                   )}
                   {char.imageStatus === 'loading' && (
-                    <span className="rounded-lg bg-cyan-500/90 px-2 py-1 text-3xs font-semibold text-white shadow-md backdrop-blur-sm">
+                    <span className="rounded-lg bg-cyan-500/90 px-2 py-1 text-2xs font-semibold text-white shadow-md backdrop-blur-sm">
                       加载中
                     </span>
                   )}
                   {char.imageStatus === 'failed' && (
-                    <span className="rounded-lg bg-red-500/90 px-2 py-1 text-3xs font-semibold text-white shadow-md backdrop-blur-sm">
+                    <span className="rounded-lg bg-red-500/90 px-2 py-1 text-2xs font-semibold text-white shadow-md backdrop-blur-sm">
                       失败
                     </span>
                   )}
@@ -732,7 +734,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                     <div className="flex items-center gap-2">
                       <h3 className="truncate text-base font-bold text-foreground">{char.name}</h3>
                       {char.gender && (
-                        <Badge variant="outline" className="shrink-0 border-amber-500/20 bg-amber-500/5 text-4xs font-medium text-amber-600">
+                        <Badge variant="outline" className="shrink-0 border-amber-500/20 bg-amber-500/5 text-2xs font-medium text-amber-600">
                           {char.gender}
                         </Badge>
                       )}
@@ -746,13 +748,13 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
 
                 {/* 设定摘要 */}
                 <div className="mt-3 space-y-1.5">
-                  <div className="flex items-center gap-2 text-3xs">
+                  <div className="flex items-center gap-2 text-2xs">
                     <span className="shrink-0 rounded bg-stone-100 px-1.5 py-0.5 font-medium text-stone-500">外貌</span>
                     <span className="truncate text-muted-foreground">
                       {[char.hairColor, char.hairstyle, char.eyeColor && `${char.eyeColor}瞳`].filter(Boolean).join(' · ') || '未设置'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-3xs">
+                  <div className="flex items-center gap-2 text-2xs">
                     <span className="shrink-0 rounded bg-stone-100 px-1.5 py-0.5 font-medium text-stone-500">服装</span>
                     <span className="truncate text-muted-foreground">
                       {[char.top, char.bottom, char.clothingStyle].filter(Boolean).join(' · ') || '未设置'}
@@ -830,7 +832,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                   />
                   <div className="mt-1.5 flex gap-1">
                     {['男', '女'].map(tag => (
-                      <button key={tag} type="button" onClick={() => updateField('gender', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-3xs text-muted-foreground hover:border-amber-400/50 hover:text-amber-600 transition-colors">{tag}</button>
+                      <button key={tag} type="button" onClick={() => updateField('gender', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-2xs text-muted-foreground hover:border-amber-400/50 hover:text-amber-600 transition-colors">{tag}</button>
                     ))}
                   </div>
                 </div>
@@ -844,7 +846,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                   />
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {['少年', '青年', '中年', '老年'].map(tag => (
-                      <button key={tag} type="button" onClick={() => updateField('age', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-3xs text-muted-foreground hover:border-amber-400/50 hover:text-amber-600 transition-colors">{tag}</button>
+                      <button key={tag} type="button" onClick={() => updateField('age', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-2xs text-muted-foreground hover:border-amber-400/50 hover:text-amber-600 transition-colors">{tag}</button>
                     ))}
                   </div>
                 </div>
@@ -871,7 +873,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                       type="button"
                       onClick={() => handleAIAugment('hairstyle')}
                       disabled={completingField === 'hairstyle'}
-                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-3xs text-violet-500 hover:bg-violet-500/10 disabled:opacity-50"
+                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-violet-500 hover:bg-violet-500/10 disabled:opacity-50"
                     >
                       {completingField === 'hairstyle' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                       AI补全
@@ -894,7 +896,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                   />
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {['黑色', '棕色', '蓝色', '琥珀色'].map(tag => (
-                      <button key={tag} type="button" onClick={() => updateField('eyeColor', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-3xs text-muted-foreground hover:border-violet-400/50 hover:text-violet-600 transition-colors">{tag}</button>
+                      <button key={tag} type="button" onClick={() => updateField('eyeColor', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-2xs text-muted-foreground hover:border-violet-400/50 hover:text-violet-600 transition-colors">{tag}</button>
                     ))}
                   </div>
                 </div>
@@ -908,7 +910,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                   />
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {['瘦弱', '标准', '健壮', '肥胖'].map(tag => (
-                      <button key={tag} type="button" onClick={() => updateField('bodyType', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-3xs text-muted-foreground hover:border-violet-400/50 hover:text-violet-600 transition-colors">{tag}</button>
+                      <button key={tag} type="button" onClick={() => updateField('bodyType', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-2xs text-muted-foreground hover:border-violet-400/50 hover:text-violet-600 transition-colors">{tag}</button>
                     ))}
                   </div>
                 </div>
@@ -919,7 +921,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                       type="button"
                       onClick={() => handleAIAugment('facialFeatures')}
                       disabled={completingField === 'facialFeatures'}
-                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-3xs text-violet-500 hover:bg-violet-500/10 disabled:opacity-50"
+                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-violet-500 hover:bg-violet-500/10 disabled:opacity-50"
                     >
                       {completingField === 'facialFeatures' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                       AI补全
@@ -939,7 +941,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                       type="button"
                       onClick={() => handleAIAugment('skinTexture')}
                       disabled={completingField === 'skinTexture'}
-                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-3xs text-violet-500 hover:bg-violet-500/10 disabled:opacity-50"
+                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-violet-500 hover:bg-violet-500/10 disabled:opacity-50"
                     >
                       {completingField === 'skinTexture' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                       AI补全
@@ -953,7 +955,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                   />
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {['白皙细腻', '小麦色', '黝黑粗糙', '苍老皱纹'].map(tag => (
-                      <button key={tag} type="button" onClick={() => updateField('skinTexture', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-3xs text-muted-foreground hover:border-violet-400/50 hover:text-violet-600 transition-colors">{tag}</button>
+                      <button key={tag} type="button" onClick={() => updateField('skinTexture', tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-2xs text-muted-foreground hover:border-violet-400/50 hover:text-violet-600 transition-colors">{tag}</button>
                     ))}
                   </div>
                 </div>
@@ -1007,7 +1009,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                       type="button"
                       onClick={() => handleAIAugment('clothingStyle')}
                       disabled={completingField === 'clothingStyle'}
-                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-3xs text-amber-600 hover:bg-amber-500/10 disabled:opacity-50"
+                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-amber-600 hover:bg-amber-500/10 disabled:opacity-50"
                     >
                       {completingField === 'clothingStyle' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                       AI补全
@@ -1033,7 +1035,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                     type="button"
                     onClick={() => handleAIAugment('performance')}
                     disabled={completingField === 'performance'}
-                    className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-3xs text-emerald-600 hover:bg-emerald-500/10 disabled:opacity-50"
+                    className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-emerald-600 hover:bg-emerald-500/10 disabled:opacity-50"
                   >
                     {completingField === 'performance' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                     AI补全
@@ -1047,7 +1049,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                 />
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {['冷静果断', '温柔善良', '活泼开朗', '阴郁腹黑'].map(tag => (
-                    <button key={tag} type="button" onClick={() => updateField('performance', form.performance ? form.performance + '，' + tag : tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-3xs text-muted-foreground hover:border-emerald-400/50 hover:text-emerald-600 transition-colors">{tag}</button>
+                    <button key={tag} type="button" onClick={() => updateField('performance', form.performance ? form.performance + '，' + tag : tag)} className="rounded-md border border-border/50 bg-muted/30 px-2 py-0.5 text-2xs text-muted-foreground hover:border-emerald-400/50 hover:text-emerald-600 transition-colors">{tag}</button>
                   ))}
                 </div>
               </div>
@@ -1064,7 +1066,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
               <div className="flex items-center gap-2">
                 <Sparkles className="h-3.5 w-3.5 text-amber-500" />
                 <span className="text-xs font-bold text-foreground">生成提示词预览</span>
-                <span className="text-3xs text-muted-foreground">实时更新，跟随项目风格</span>
+                <span className="text-2xs text-muted-foreground">实时更新，跟随项目风格</span>
               </div>
               <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${showPromptPreview ? 'rotate-180' : ''}`} />
             </button>
@@ -1102,30 +1104,30 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
               <User className="h-5 w-5 text-amber-500" />
               角色档案详情 · {viewing?.name}
               {viewing?.gender && (
-                <Badge variant="outline" className="text-3xs">{viewing.gender}</Badge>
+                <Badge variant="outline" className="text-2xs">{viewing.gender}</Badge>
               )}
               {viewing?.imageStatus === 'generated' && (
-                <Badge className="border-green-500/30 bg-green-500/10 text-3xs font-medium text-green-600">
+                <Badge className="border-green-500/30 bg-green-500/10 text-2xs font-medium text-green-600">
                   ✓ 已生成
                 </Badge>
               )}
               {viewing?.imageStatus === 'generating' && (
-                <Badge className="border-amber-500/30 bg-amber-500/10 text-3xs font-medium text-amber-600">
+                <Badge className="border-amber-500/30 bg-amber-500/10 text-2xs font-medium text-amber-600">
                   生成中
                 </Badge>
               )}
               {viewing?.imageStatus === 'loading' && (
-                <Badge className="border-blue-500/30 bg-blue-500/10 text-3xs font-medium text-blue-600">
+                <Badge className="border-blue-500/30 bg-blue-500/10 text-2xs font-medium text-blue-600">
                   加载中
                 </Badge>
               )}
               {viewing?.imageStatus === 'failed' && (
-                <Badge className="border-red-500/30 bg-red-500/10 text-3xs font-medium text-red-600">
+                <Badge className="border-red-500/30 bg-red-500/10 text-2xs font-medium text-red-600">
                   生成失败
                 </Badge>
               )}
               {(!viewing?.imageStatus || viewing.imageStatus === 'not_generated') && (
-                <Badge variant="outline" className="text-3xs text-muted-foreground">
+                <Badge variant="outline" className="text-2xs text-muted-foreground">
                   未生成
                 </Badge>
               )}
@@ -1155,7 +1157,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                         </div>
                         <div>
                           <span className="block text-xs font-medium text-stone-500">图片加载失败</span>
-                          <span className="mt-0.5 block text-3xs text-stone-400">URL 无效或网络异常</span>
+                          <span className="mt-0.5 block text-2xs text-stone-400">URL 无效或网络异常</span>
                         </div>
                         <Button
                           type="button"
@@ -1176,7 +1178,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                           </div>
                         </div>
                         <span className="text-sm font-medium text-amber-600">标准立绘生成中</span>
-                        <span className="text-3xs text-amber-400">AI 正在绘制角色形象...</span>
+                        <span className="text-2xs text-amber-400">AI 正在绘制角色形象...</span>
                       </div>
                     ) : viewing.imageStatus === 'loading' ? (
                       <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-blue-50 to-cyan-100/50">
@@ -1187,7 +1189,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                           </div>
                         </div>
                         <span className="text-sm font-medium text-blue-600">加载图片中</span>
-                        <span className="text-3xs text-blue-400">正在获取生成结果...</span>
+                        <span className="text-2xs text-blue-400">正在获取生成结果...</span>
                       </div>
                     ) : viewing.imageStatus === 'failed' ? (
                       <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-red-50 to-red-100/50 p-6 text-center">
@@ -1264,7 +1266,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
 
                   {/* 生成信息 */}
                   {viewing.imageStatus === 'generated' && (
-                    <p className="text-center text-3xs text-muted-foreground">
+                    <p className="text-center text-2xs text-muted-foreground">
                       {viewing.imageModel || '未知模型'} · {viewing.imageGeneratedAt ? new Date(viewing.imageGeneratedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '未知时间'}
                     </p>
                   )}
@@ -1354,7 +1356,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-foreground">生成提示词</span>
-                    <span className="text-3xs text-muted-foreground">自动生成，可编辑，跟随项目风格</span>
+                    <span className="text-2xs text-muted-foreground">自动生成，可编辑，跟随项目风格</span>
                   </div>
                   <div className="flex items-center gap-1">
                     <Button
@@ -1445,7 +1447,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                   </div>
                 )}
                 {!viewing.imagePrompt && !editingPrompt && (
-                  <p className="mt-2 text-3xs text-muted-foreground/70">
+                  <p className="mt-2 text-2xs text-muted-foreground/70">
                     提示词基于当前角色设定 + 项目视觉风格「{projectStyle?.name || '默认'}」自动生成，更换项目风格后自动同步
                   </p>
                 )}
@@ -1528,7 +1530,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
               <DialogTitle className="flex items-center gap-2">
                 <Sparkles className="h-5 w-5 text-violet-500" />
                 从剧本提取的角色设定
-                <Badge variant="outline" className="text-3xs">{extractedCharacters.length} 个</Badge>
+                <Badge variant="outline" className="text-2xs">{extractedCharacters.length} 个</Badge>
               </DialogTitle>
             </div>
             <p className="text-2xs text-muted-foreground">
@@ -1574,14 +1576,14 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                           <div className="flex items-center gap-2">
                             <h4 className="text-sm font-semibold text-foreground">{char.name}</h4>
                             {char.gender && (
-                              <Badge variant="outline" className="text-4xs">{char.gender}</Badge>
+                              <Badge variant="outline" className="text-2xs">{char.gender}</Badge>
                             )}
                             {exists && (
-                              <Badge variant="outline" className="border-muted text-muted-foreground text-4xs">已存在</Badge>
+                              <Badge variant="outline" className="border-muted text-muted-foreground text-2xs">已存在</Badge>
                             )}
                           </div>
-                          <p className="mt-0.5 text-3xs text-muted-foreground">{char.identity || '未设置身份'}</p>
-                          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-3xs text-muted-foreground">
+                          <p className="mt-0.5 text-2xs text-muted-foreground">{char.identity || '未设置身份'}</p>
+                          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-2xs text-muted-foreground">
                             <div className="flex gap-1">
                               <span className="shrink-0 text-muted-foreground/60">外貌：</span>
                               <span className="truncate">
@@ -1614,7 +1616,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
 
           <DialogFooter className="border-t border-border/60 pt-4">
             <div className="flex w-full items-center justify-between">
-              <p className="text-3xs text-muted-foreground">
+              <p className="text-2xs text-muted-foreground">
                 已选 {selectedExtractIds.size} 个 · 入库后可在角色库中编辑完善
               </p>
               <div className="flex gap-2">

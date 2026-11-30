@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>漫剧导演工坊 · UI 原型 v3（阶段选网关模型）</title>
+<style>
+/* ── 令牌：与 apps/web/src/tailwind-theme.css 同值（显式色值，不用 hsl(from …) 以免某些内核失效） ── */
+:root[data-theme="light"]{
+  --bg:#f8f6f2; --fg:#221f1c; --card:#ffffff;
+  --card-border:#e6e1d9; --border:#e6e1d9;
+  --primary:#ef7c0f; --primary-fg:#fffaf3; --primary-border:#d96b06; --primary-hover:#e0730b; --primary-active:#cc6606;
+  --secondary:#f0ece7; --secondary-fg:#2b2620;
+  --muted:#f3f1ee; --muted-fg:#7c766f;
+  --accent:#fcecd2; --accent-fg:#6b3f10;
+  --info:#2f6fe0; --danger:#e2513f; --success:#2f8f4e; --warning:#e08307;
+  --sidebar:#f6f2ec; --elevate:rgba(0,0,0,.032);
+  --chip-border:rgba(0,0,0,.08);
+}
+:root[data-theme="dark"]{
+  --bg:#0f1216; --fg:#e3e6ea; --card:#161a1f;
+  --card-border:#2a2f36; --border:#2a2f36;
+  --primary:#fb9a1f; --primary-fg:#14100a; --primary-border:#e2891a; --primary-hover:#ffa833; --primary-active:#e28d0f;
+  --secondary:#1e232a; --secondary-fg:#e9ecf0;
+  --muted:#1c2127; --muted-fg:#9098a2;
+  --accent:#242a31; --accent-fg:#f5b45a;
+  --info:#4a86e8; --danger:#e2604f; --success:#45a763; --warning:#f0991f;
+  --sidebar:#12161a; --elevate:rgba(255,255,255,.05);
+  --chip-border:rgba(255,255,255,.1);
+}
+:root{
+  --t1:20px; --t2:16px; --t3:13px; --t4:12px; --t5:11px;
+  --r-sm:4px; --r-md:6px; --r-lg:8px; --r-xl:12px;
+  --sh1:0 2px 12px 0 rgba(0,0,0,.03), 0 1px 2px -1px rgba(0,0,0,.03);
+  --sh2:0 8px 24px -8px rgba(0,0,0,.16), 0 2px 6px -2px rgba(0,0,0,.08);
+  --dur:150ms; --ease:cubic-bezier(.2,0,0,1);
+  --sans:-apple-system,'BlinkMacSystemFont','Helvetica Neue','PingFang SC','Microsoft Yahei',Arial,sans-serif;
+  --mono:'IBM Plex Mono','Source Code Pro',ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:var(--t4);line-height:1.55;-webkit-font-smoothing:antialiased}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+
+/* 外壳 */
+.top{position:sticky;top:0;z-index:30;background:var(--bg);border-bottom:1px solid var(--border)}
+.top-in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:10px 24px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:var(--t3)}
+.brand-dot{width:20px;height:20px;border-radius:var(--r-md);background:var(--primary);display:grid;place-items:center;color:var(--primary-fg);font-size:10px;font-weight:700}
+.top .spacer{flex:1}
+.seg{display:inline-flex;background:var(--muted);border:1px solid var(--border);border-radius:var(--r-md);padding:2px}
+.seg button{border:0;background:transparent;color:var(--muted-fg);height:24px;padding:0 10px;border-radius:var(--r-sm);font-size:var(--t5);font-weight:500;cursor:pointer;font-family:inherit}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--fg);box-shadow:var(--sh1)}
+
+.wrap{max-width:1240px;margin:0 auto;padding:0 24px 72px;display:grid;grid-template-columns:184px minmax(0,1fr);gap:28px}
+.rail{position:sticky;top:56px;align-self:start;padding-top:24px}
+.rail h4{margin:0 0 8px;font-size:var(--t5);letter-spacing:.06em;text-transform:uppercase;color:var(--muted-fg);font-weight:600}
+.rail a{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:var(--r-sm);text-decoration:none;font-size:var(--t4);color:var(--muted-fg)}
+.rail a:hover{background:var(--elevate);color:var(--fg)}
+.rail a b{width:18px;font-family:var(--mono);font-size:var(--t5);font-weight:500;color:var(--muted-fg)}
+@media (max-width:960px){.wrap{grid-template-columns:1fr}.rail{display:none}}
+
+main{min-width:0;padding-top:24px}
+.hero{margin-bottom:26px}
+.hero h1{margin:0;font-size:26px;line-height:1.25;letter-spacing:-.01em}
+.hero p{margin:6px 0 0;color:var(--muted-fg);max-width:800px}
+.hero .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+
+.sec{margin:0 0 38px;scroll-margin-top:72px}
+.sec-h{display:flex;align-items:baseline;gap:10px;margin:0 0 4px}
+.sec-h .idx{font-family:var(--mono);font-size:var(--t5);color:var(--primary);font-weight:600}
+.sec-h h2{margin:0;font-size:var(--t2);letter-spacing:-.01em}
+.sec-h .tagline{font-size:var(--t5);color:var(--muted-fg)}
+.sec-lead{margin:0 0 14px;color:var(--muted-fg);max-width:840px}
+.panel{background:var(--card);border:1px solid var(--card-border);border-radius:var(--r-xl);box-shadow:var(--sh1);padding:16px}
+.panel-tight{padding:12px}
+.soft{background:var(--muted);border:1px solid var(--border);border-radius:var(--r-lg);padding:10px 12px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:960px){.grid2,.grid3{grid-template-columns:1fr}}
+
+/* 徽标 / 按钮 / 输入 —— 与 v2 同规格 */
+.b{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 6px;border-radius:var(--r-sm);font-size:var(--t5);font-weight:600;border:1px solid transparent;white-space:nowrap}
+.b .d{width:5px;height:5px;border-radius:50%;background:currentColor}
+.b-muted{background:var(--muted);color:var(--muted-fg);border-color:var(--border)}
+.b-primary{background:var(--primary);color:var(--primary-fg);border-color:var(--primary-border)}
+.b-accent{background:var(--accent);color:var(--accent-fg);border-color:var(--chip-border)}
+.b-outline{border-color:var(--border);color:var(--muted-fg);font-family:var(--mono);font-weight:500}
+.b-success{color:var(--success);border-color:var(--success);background:transparent}
+.b-warning{color:var(--warning);border-color:var(--warning);background:transparent}
+.b-danger{color:var(--danger);border-color:var(--danger);background:transparent}
+.b-info{color:var(--info);border-color:var(--info);background:transparent}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--r-md);border:1px solid transparent;font-size:var(--t4);font-weight:500;font-family:inherit;cursor:pointer;white-space:nowrap}
+.btn.sm{height:28px;padding:0 10px;font-size:var(--t5)}
+.btn.ghost{height:28px;padding:0 8px;font-size:var(--t5);background:transparent;color:var(--muted-fg);border-color:transparent}
+.btn.pri{background:var(--primary);color:var(--primary-fg);border-color:var(--primary-border)}
+.btn.out{background:var(--card);color:var(--fg);border-color:var(--border)}
+.btn.sec{background:var(--secondary);color:var(--secondary-fg);border-color:var(--border)}
+.btn.dis,.btn:disabled{opacity:.45;cursor:not-allowed}
+
+.inp{height:32px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--card);color:var(--fg);padding:0 10px;font-size:var(--t4);font-family:inherit;width:100%}
+
+/* 下拉（静态样张） */
+.selbox{position:relative;display:flex;align-items:center;justify-content:space-between;gap:6px;height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--card);font-size:var(--t4);cursor:pointer}
+.selbox>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.selbox.sm{height:28px;font-size:var(--t5)}
+.selbox.is-disabled{opacity:.5;cursor:not-allowed}
+.selbox .ph{color:var(--muted-fg)}
+.selbox .caret{width:12px;height:12px;color:var(--muted-fg);flex:none}
+.menu{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;background:var(--card);border:1px solid var(--card-border);border-radius:var(--r-lg);box-shadow:var(--sh2);padding:4px;min-width:220px}
+/* 样张里把菜单摊平展示（不遮挡下一块面板），真实组件仍是浮层 */
+.menu.inline{position:static;margin-top:6px;box-shadow:var(--sh1)}
+.menu .it{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 8px;height:28px;border-radius:var(--r-sm);font-size:var(--t4)}
+.menu .it.on{background:var(--accent);color:var(--accent-fg)}
+.menu .it .code{font-family:var(--mono);font-size:var(--t5);color:var(--muted-fg)}
+.menu .it.off{color:var(--muted-fg)}
+.menu .hint{display:block;padding:8px 8px 4px;font-size:var(--t5);color:var(--muted-fg);border-top:1px solid var(--border);margin-top:4px;line-height:1.5}
+
+.label{display:block;font-size:var(--t5);letter-spacing:.06em;text-transform:uppercase;color:var(--muted-fg);font-weight:500;margin-bottom:6px}
+.note{font-size:var(--t5);color:var(--muted-fg)}
+.note.warn{color:var(--warning)}
+.note.bad{color:var(--danger)}
+
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--muted);display:grid;place-items:center;font-size:var(--t5);color:var(--muted-fg)}
+.stage{pill-row}
+.pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:var(--r-sm);font-size:var(--t5);border:1px solid var(--border);background:var(--card);color:var(--muted-fg)}
+.pill.on{background:var(--accent);color:var(--accent-fg);border-color:var(--chip-border);font-weight:600}
+.pill b{font-weight:600}
+.dotsep{color:var(--muted-fg);opacity:.5}
+
+.tag{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 5px;border-radius:var(--r-sm);background:var(--muted);color:var(--muted-fg);font-size:var(--t5)}
+.tag.pri{background:var(--accent);color:var(--accent-fg)}
+
+.codeblk{font-family:var(--mono);font-size:var(--t5);color:var(--muted-fg);background:var(--muted);border:1px solid var(--border);border-radius:var(--r-sm);padding:2px 6px}
+
+table.tb{width:100%;border-collapse:collapse;font-size:var(--t4)}
+table.tb th,table.tb td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+table.tb th{font-size:var(--t5);letter-spacing:.04em;text-transform:uppercase;color:var(--muted-fg);font-weight:600}
+table.tb tr:last-child td{border-bottom:0}
+table.tb td .mono{color:var(--muted-fg)}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <span class="brand"><span class="brand-dot">境</span>漫剧导演工坊 · UI 原型 v3</span>
+    <span class="spacer"></span>
+    <div class="seg" role="group" aria-label="主题">
+      <button data-theme-btn="light" aria-pressed="true">浅色</button>
+      <button data-theme-btn="dark" aria-pressed="false">深色</button>
+      <button data-theme-btn="system" aria-pressed="false">跟随系统</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <aside class="rail">
+    <h4>本页目录</h4>
+    <a href="#s00"><b>00</b>这版改了什么</a>
+    <a href="#s01"><b>01</b>阶段模型选择器</a>
+    <a href="#s02"><b>02</b>项目设置三个默认模型</a>
+    <a href="#s03"><b>03</b>新建项目对话框</a>
+    <a href="#s04"><b>04</b>资产提示词卡</a>
+    <a href="#s05"><b>05</b>项目库的文本模型</a>
+    <a href="#s06"><b>06</b>单集工坊整屏</a>
+    <a href="#s07"><b>07</b>失败状态矩阵</a>
+    <a href="#s08"><b>08</b>待你拍板</a>
+  </aside>
+
+  <main>
+    <div class="hero">
+      <h1>阶段上选「网关上的哪一个模型」</h1>
+      <p>这是 A 落地后的真实界面样张：模型选项只来自网关清单（<span class="mono">model_code</span> + 显示名），不再读本仓目录，也没有供应商 / 渠道 / 单价。下面每一节都是可直接对照代码的界面状态，右上角可切浅色 / 深色 / 跟随系统。</p>
+      <div class="meta">
+        <span class="b b-muted">2026-11-24</span>
+        <span class="b b-outline">A 已落地</span>
+        <span class="b b-muted">B / C 沿用 v2</span>
+        <span class="b b-warning"><span class="d"></span>3 项待拍板</span>
+      </div>
+    </div>
+
+    <!-- 00 -->
+    <section class="sec" id="s00">
+      <div class="sec-h"><span class="idx">00</span><h2>这版改了什么</h2><span class="tagline">同一处控件，数据来源整个换了</span></div>
+      <p class="sec-lead">对外看起来只多了一个「下拉」，实际是把工作台从「自带一份模型目录」改成「问网关要清单」。下表左边是改造前的真实写法，右边是现在的。</p>
+      <div class="panel">
+        <table class="tb">
+          <thead><tr><th style="width:22%">位置</th><th style="width:39%">改造前（本仓目录）</th><th>现在（网关清单）</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>阶段顶部选择器</td>
+              <td><span class="codeblk">useSettingsStore(s=&gt;s.models)</span> 按 <span class="mono">type/status</span> 过滤，值是目录 id</td>
+              <td><span class="codeblk">useStageModel(stage,kind,episodeId)</span>，值是 <span class="mono">model_code</span>，显示名来自网关</td>
+            </tr>
+            <tr>
+              <td>项目设置的三个默认模型</td>
+              <td>三个下拉各读目录，选完存的是模型<b>名字</b></td>
+              <td>三态下拉 + 底部一行「模型下拉来自网关：…」，存 <span class="mono">model_code</span></td>
+            </tr>
+            <tr>
+              <td>新建项目</td>
+              <td>同上，且拿应用偏好里的名字去比对</td>
+              <td>只在网关清单里命中才采用偏好，否则取该能力首项</td>
+            </tr>
+            <tr>
+              <td>资产提示词卡</td>
+              <td><b>写死</b> <span class="codeblk">['SDXL','Flux','MJ-V6','SDXL-Turbo']</span></td>
+              <td>网关图片能力列表；历史旧值单独标「（旧值）」保留，不静默替换</td>
+            </tr>
+            <tr>
+              <td>角色 / 道具 / 场景库</td>
+              <td>取目录首个可用文本模型 id 去跑抽取</td>
+              <td>取网关文本能力首项，文案不变</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="note" style="margin:10px 0 0">样张里的模型标识：图片 <span class="mono">gpt-image-2</span>、视频 <span class="mono">h3-video-ref</span> 是当前已启用的真实条目；文本条目为占位示意，以网关实际返回为准。</p>
+      </div>
+    </section>
+
+    <!-- 01 -->
+    <section class="sec" id="s01">
+      <div class="sec-h"><span class="idx">01</span><h2>阶段模型选择器</h2><span class="tagline">一行放下：图标 + 标签 + 下拉 + 来源标记</span></div>
+      <p class="sec-lead">每个阶段顶部一条。生效顺序仍是「阶段覆盖 → 项目默认 → 网关该能力首项」，右侧圆角标告诉你这一项是谁定的。</p>
+
+      <div class="grid2">
+        <div class="panel">
+          <p class="label">A · 正常（收起）</p>
+          <div class="soft">
+            <div class="pill-row" style="display:flex;align-items:center;gap:8px">
+              <span style="color:var(--muted-fg)">✦</span>
+              <span class="note">道具图片模型</span>
+              <div class="selbox sm" style="min-width:170px;width:auto">
+                <span>图片 · gpt-image-2</span>
+                <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+              </div>
+              <span class="tag pri">✓ 阶段覆盖</span>
+            </div>
+            <p class="note" style="margin:8px 0 0">来源标记三态：<span class="tag pri">阶段覆盖</span> <span class="tag">项目默认</span> <span class="tag">网关默认</span></p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <p class="label">B · 展开（列出网关清单）</p>
+          <div class="soft" style="min-height:206px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span style="color:var(--muted-fg)">✦</span>
+              <span class="note">道具图片模型</span>
+            </div>
+            <div style="width:240px;margin-top:8px">
+              <div class="selbox sm">
+                <span>图片 · gpt-image-2</span>
+                <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+              </div>
+              <div class="menu inline">
+                <div class="it on"><span>图片 · gpt-image-2</span><span class="code">gpt-image-2</span></div>
+                <div class="it"><span>图片编辑 · 参考图重绘</span><span class="code">image-edit-ref</span></div>
+                <div class="hint">第二行是 <span class="mono">image.image_to_image</span> 能力：选它等于换一类任务</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid2" style="margin-top:12px">
+        <div class="panel">
+          <p class="label">C · 未绑定访问 Key（409）</p>
+          <div class="soft">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="color:var(--muted-fg)">✦</span>
+              <span class="note">成片视频模型</span>
+              <div class="selbox sm is-disabled" style="min-width:150px;width:auto">
+                <span class="ph">网关模型不可用</span>
+                <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+              </div>
+            </div>
+            <p class="note" style="margin:8px 0 0">本工作区还没绑定模型中心访问 Key，先在项目设置里接入网关</p>
+          </div>
+        </div>
+        <div class="panel">
+          <p class="label">D · 网关不可用 / 其他错误（503 / 其他）</p>
+          <div class="soft">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="color:var(--muted-fg)">✦</span>
+              <span class="note">成片视频模型</span>
+              <div class="selbox sm is-disabled" style="min-width:150px;width:auto">
+                <span class="ph">网关模型不可用</span>
+                <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+              </div>
+            </div>
+            <p class="note" style="margin:8px 0 0">模型网关暂时不可用，稍后重试</p>
+          </div>
+        </div>
+      </div>
+      <p class="note" style="margin-top:8px">注意：C / D 两态<b>不会</b>退回内置假模型，也不会把空清单当成「已配置」——下拉直接禁用，旁边写清原因。</p>
+    </section>
+
+    <!-- 02 -->
+    <section class="sec" id="s02">
+      <div class="sec-h"><span class="idx">02</span><h2>项目设置里的三个默认模型</h2><span class="tagline">成功态 / 失败态并排，一眼看出差别</span></div>
+      <p class="sec-lead">右侧项目设置面板的底部区域。三个下拉都存 <span class="mono">model_code</span>，失败时整排禁用并在下方给一句原因。</p>
+
+      <div class="grid2">
+        <div class="panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+            <span style="font-weight:600;font-size:var(--t3)">项目设置</span>
+            <span class="note">赛璐璐动画 · 16:9</span>
+          </div>
+          <div style="border:1px solid var(--border);border-radius:var(--r-lg);padding:10px 12px;background:var(--accent)">
+            <div class="note" style="color:var(--accent-fg)">视觉风格 · 全局可切换</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px">
+              <span style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:16px;border-radius:3px;background:linear-gradient(90deg,#2b2f4a,#c8552f)"></span>赛璐璐动画</span>
+              <span class="mono note">vv2.3</span>
+            </div>
+          </div>
+          <div class="grid2" style="margin-top:12px">
+            <div><label class="label">画面比例</label><div class="selbox"><span>16:9 横屏</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+            <div><label class="label">默认文本模型</label><div class="selbox"><span>文本 · GPT 兼容</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+            <div><label class="label">默认图片模型</label><div class="selbox"><span>图片 · gpt-image-2</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+            <div><label class="label">默认视频模型</label><div class="selbox"><span>视频 · H3 参考生视频</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+          </div>
+          <p class="note" style="margin:10px 0 0">正常：三个下拉都能点，值就是网关的 model_code</p>
+        </div>
+
+        <div class="panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+            <span style="font-weight:600;font-size:var(--t3)">项目设置（网关拉不到时）</span>
+            <span class="b b-warning"><span class="d"></span>未接入</span>
+          </div>
+          <div class="grid2" style="margin-top:4px">
+            <div><label class="label">画面比例</label><div class="selbox"><span>16:9 横屏</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+            <div><label class="label">默认文本模型</label><div class="selbox is-disabled"><span class="ph">网关不可用</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+            <div><label class="label">默认图片模型</label><div class="selbox is-disabled"><span class="ph">网关不可用</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+            <div><label class="label">默认视频模型</label><div class="selbox is-disabled"><span class="ph">网关不可用</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div></div>
+          </div>
+          <p class="note" style="margin:10px 0 0">模型下拉来自网关：本工作区还没绑定模型中心访问 Key，先在项目设置里接入网关</p>
+          <p class="note" style="margin:6px 0 0">左列「画面比例」不受影响——网关挂了只挡模型选择，不挡别的设置。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 -->
+    <section class="sec" id="s03">
+      <div class="sec-h"><span class="idx">03</span><h2>新建项目对话框</span><span class="tagline">创建时就要定三个默认模型</span></div>
+      <p class="sec-lead">改动只有一处：选项来自网关，值是 <span class="mono">model_code</span>；应用偏好里的旧名字只在清单里命中才采用。</p>
+
+      <div class="grid2">
+        <div class="panel">
+          <p class="label">正常态</p>
+          <div class="grid3">
+            <div>
+              <label class="label">默认文本模型</label>
+              <div class="selbox"><span>文本 · GPT 兼容</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div>
+              <p class="note" style="margin:6px 0 0">用于导演解读和单元 Prompt</p>
+            </div>
+            <div>
+              <label class="label">默认图片模型</label>
+              <div class="selbox"><span>图片 · gpt-image-2</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div>
+              <p class="note" style="margin:6px 0 0">用于角色图、场景图和镜头出图</p>
+            </div>
+            <div>
+              <label class="label">默认视频模型</label>
+              <div class="selbox"><span>视频 · H3 参考生视频</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div>
+              <p class="note" style="margin:6px 0 0">本剧专属；单集工坊执行目标预选此值</p>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <p class="label">某类能力为空（例如网关还没接视频）</p>
+          <div class="grid3">
+            <div>
+              <label class="label">默认文本模型</label>
+              <div class="selbox"><span>文本 · GPT 兼容</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div>
+            </div>
+            <div>
+              <label class="label">默认图片模型</label>
+              <div class="selbox"><span>图片 · gpt-image-2</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div>
+            </div>
+            <div>
+              <label class="label">默认视频模型</label>
+              <div class="selbox is-disabled"><span class="ph">网关模型不可用</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div>
+            </div>
+          </div>
+          <p class="note" style="margin:10px 0 0">只有视频这一格禁用：按能力筛，不因为某一类缺失就整块锁死。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 -->
+    <section class="sec" id="s04">
+      <div class="sec-h"><span class="idx">04</span><h2>资产提示词卡</h2><span class="tagline">删掉写死的假模型；旧值不静默替换</span></div>
+      <p class="sec-lead">这是本轮唯一「删代码」的地方——原来的 <span class="mono">SDXL / Flux / MJ-V6 / SDXL-Turbo</span> 是纯装饰，点了也没人接。现在选项是真会发出去的模型标识；历史资产里存的是旧目录名，单独一行标「（旧值）」。</p>
+      <div class="grid2">
+        <div class="panel">
+          <p class="label">新资产（选网关模型）</p>
+          <label class="label" style="text-transform:none;letter-spacing:0;font-size:var(--t4);color:var(--muted-fg)">图片提示词（可编辑）</label>
+          <div class="inp" style="height:56px;padding:8px 10px;line-height:1.5">月光下的青瓷茶具，冷调侧光，桌面有细微纹理，背景留白</div>
+          <label class="label" style="margin-top:10px;text-transform:none;letter-spacing:0;font-size:var(--t4);color:var(--muted-fg)">生成模型（网关图片能力）</label>
+          <div class="selbox"><span>图片 · gpt-image-2</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div>
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button class="btn pri sm">保存为新版本</button>
+            <button class="btn out sm">按导演规则重出草案</button>
+          </div>
+        </div>
+        <div class="panel">
+          <p class="label">历史资产（旧目录名）</p>
+          <label class="label" style="text-transform:none;letter-spacing:0;font-size:var(--t4);color:var(--muted-fg)">图片提示词（可编辑）</label>
+          <div class="inp" style="height:56px;padding:8px 10px;line-height:1.5">主角侧面半身像，水墨线稿，宽松衣袖，表情克制</div>
+          <label class="label" style="margin-top:10px;text-transform:none;letter-spacing:0;font-size:var(--t4);color:var(--muted-fg)">生成模型（网关图片能力）</label>
+          <div>
+            <div class="selbox">
+              <span>SDXL（旧值）</span>
+              <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+            <div class="menu inline">
+              <div class="it"><span>图片 · gpt-image-2</span><span class="code">gpt-image-2</span></div>
+              <div class="it"><span>图片编辑 · 参考图重绘</span><span class="code">image-edit-ref</span></div>
+              <div class="it on"><span>SDXL（旧值）</span><span class="code">SDXL</span></div>
+              <div class="hint">旧值保留可见：不把你原来指定的模型换成别的</div>
+            </div>
+          </div>
+          <p class="note" style="margin:10px 0 0">保存时按新值写入；不改就继续用旧值——这一点要不要统一迁移，见第 08 节。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 -->
+    <section class="sec" id="s05">
+      <div class="sec-h"><span class="idx">05</span><h2>项目库里的文本模型</h2><span class="tagline">角色 / 道具 / 场景抽取走网关文本能力</span></div>
+      <p class="sec-lead">这三处不显示下拉（属于「系统自己选」），但取数同样换成网关文本能力首项，不再读目录。</p>
+      <div class="panel">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="b b-muted">项目库 · 角色</span>
+          <span class="note">从剧本提取角色设定</span>
+          <span class="dotsep">·</span>
+          <span class="note">当前文本模型</span>
+          <span class="b b-outline">text-chat-default</span>
+          <span class="spacer" style="flex:1"></span>
+          <button class="btn out sm">从剧本提取</button>
+        </div>
+        <p class="note" style="margin:10px 0 0">网关没有文本能力时：按钮点下去给一句「网关当前没有可用的文本模型」，而不是发一个注定失败的请求。</p>
+      </div>
+    </section>
+
+    <!-- 06 -->
+    <section class="sec" id="s06">
+      <div class="sec-h"><span class="idx">06</span><h2>单集工坊整屏</h2><span class="tagline">选择器放进真实页面里的观感</span></div>
+      <p class="sec-lead">只画骨架，方便你判断密度与层级：顶栏 → 阶段条 → 阶段工具条（含模型选择器）→ 内容。</p>
+      <div class="panel panel-tight">
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border);margin-bottom:12px">
+          <span class="b b-muted">←</span>
+          <span style="font-weight:600">星海拾遗 <span class="note">· 漫剧导演工坊</span></span>
+          <span class="b b-accent">制作中</span>
+          <span class="spacer" style="flex:1"></span>
+          <span class="note">源版本 v1 · 风格 v2.3</span>
+          <button class="btn out sm">修订原文</button>
+        </div>
+
+        <div class="pill-row" style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+          <span class="pill">解读</span><span class="pill">分镜</span><span class="pill">角色</span>
+          <span class="pill on"><b>道具</b> <span style="opacity:.7">进行中</span></span>
+          <span class="pill">场景</span><span class="pill">单元</span><span class="pill">生产</span>
+        </div>
+
+        <div class="soft" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span style="color:var(--muted-fg)">✦</span>
+          <span class="note">道具图片模型</span>
+          <div class="selbox sm" style="min-width:170px;width:auto">
+            <span>图片 · gpt-image-2</span>
+            <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </div>
+          <span class="tag pri">✓ 阶段覆盖</span>
+          <span class="spacer" style="flex:1"></span>
+          <button class="btn out sm">批量出图（3）</button>
+        </div>
+
+        <div class="grid3" style="margin-top:12px">
+          <div class="panel" style="padding:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span style="font-weight:600">青瓷茶盏</span><span class="b b-warning"><span class="d"></span>待确认</span>
+            </div>
+            <div style="height:76px;border-radius:var(--r-md);background:var(--muted);margin:8px 0;display:grid;place-items:center;color:var(--muted-fg);font-size:var(--t5)">候选图 v1</div>
+            <div class="note mono">v1 · 9f2c4a</div>
+            <div style="display:flex;gap:6px;margin-top:8px">
+              <button class="btn pri sm" style="flex:1">采纳</button>
+              <button class="btn out sm">退回</button>
+            </div>
+          </div>
+          <div class="panel" style="padding:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span style="font-weight:600">铜制灯架</span><span class="b b-success"><span class="d"></span>已采纳</span>
+            </div>
+            <div style="height:76px;border-radius:var(--r-md);background:var(--muted);margin:8px 0;display:grid;place-items:center;color:var(--muted-fg);font-size:var(--t5)">已批准 v2</div>
+            <div class="note mono">v2 · 3d81be</div>
+            <div style="display:flex;gap:6px;margin-top:8px">
+              <button class="btn out sm" style="flex:1">版本对照</button>
+            </div>
+          </div>
+          <div class="panel" style="padding:10px;opacity:.85">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span style="font-weight:600">旧木箱</span><span class="b b-warning"><span class="d"></span>未绑哈希</span>
+            </div>
+            <div style="height:76px;border-radius:var(--r-md);background:var(--muted);margin:8px 0"></div>
+            <div class="note mono">v1 · —</div>
+            <p class="note" style="margin:8px 0 0">未绑定哈希：提交前会被拦下</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 -->
+    <section class="sec" id="s07">
+      <div class="sec-h"><span class="idx">07</span><h2>失败状态矩阵</span><span class="tagline">五种状态，五种话，绝不装成「已配置」</span></div>
+      <p class="sec-lead">这一节是这次改动最需要你确认的地方：网关的每一种「拿不到清单」，界面都要说人话。</p>
+      <div class="panel">
+        <table class="tb">
+          <thead><tr><th style="width:16%">状态</th><th style="width:26%">触发</th><th style="width:30%">界面文案</th><th>下拉</th></tr></thead>
+          <tbody>
+            <tr><td><span class="b b-muted">加载中</span></td><td>首次进入页面</td><td>加载网关模型…</td><td>禁用，取回后自动可用</td></tr>
+            <tr><td><span class="b b-success"><span class="d"></span>正常</span></td><td>网关返回清单</td><td>（无文案）</td><td>可点，列出该能力的条目</td></tr>
+            <tr><td><span class="b b-warning"><span class="d"></span>未绑 Key</span></td><td><span class="mono">409 GATEWAY_KEY_MISSING</span></td><td>本工作区还没绑定模型中心访问 Key，先在项目设置里接入网关</td><td>禁用，不填假选项</td></tr>
+            <tr><td><span class="b b-danger"><span class="d"></span>网关不可用</span></td><td><span class="mono">503 GATEWAY_NOT_CONFIGURED</span> / <span class="mono">GATEWAY_UNAVAILABLE</span></td><td>模型网关暂时不可用，稍后重试</td><td>禁用</td></tr>
+            <tr><td><span class="b b-danger"><span class="d"></span>其他错误</span></td><td>网络失败、404 等</td><td>原样显示原因（例：请求失败（404））</td><td>禁用</td></tr>
+          </tbody>
+        </table>
+        <p class="note" style="margin:10px 0 0">「未绑 Key」是<b>未接入</b>，不是故障；「网关不可用」才是故障。两者文案分开，避免用户把配置问题当事故去查。</p>
+      </div>
+    </section>
+
+    <!-- 08 -->
+    <section class="sec" id="s08">
+      <div class="sec-h"><span class="idx">08</span><h2>待你拍板</h2><span class="tagline">三件，其余都已落地</span></div>
+      <div class="grid3">
+        <div class="panel">
+          <p class="label">A · 回退层级要不要保留</p>
+          <p style="margin:0 0 8px">现在是三层：<b>阶段覆盖 → 项目默认 → 网关该能力首项</b>。原来的第四层「个人创作默认」随广场页一起下线了。</p>
+          <p class="note">要更简单可以砍成两层（阶段 → 网关首项），代价是每个阶段都要单独选一次。</p>
+        </div>
+        <div class="panel">
+          <p class="label">B · 历史旧值怎么处理</p>
+          <p style="margin:0 0 8px">老资产的 <span class="mono">model</span> 存的是旧目录名（如 <span class="mono">SDXL</span>）。现在保留可见、标「（旧值）」，保存时才写新值。</p>
+          <p class="note">另一条路是给一张「旧→新」映射表统一迁移，需要你确认哪些名字对应网关哪条。</p>
+        </div>
+        <div class="panel">
+          <p class="label">C · 文本缺口什么时候补</p>
+          <p style="margin:0 0 8px">文本执行还走旧 <span class="mono">/internal/v1/tasks/run</span>，它按本仓目录 id 解析；阶段选出的 <span class="mono">model_code</span> 在那个端点解析不到。</p>
+          <p class="note">要么等单轨化（chat 走网关）一起收，要么先临时把文本阶段的选项继续按旧目录解析。</p>
+        </div>
+      </div>
+    </section>
+
+    <p class="note" style="margin-top:8px">样张与代码同源：令牌见 <span class="mono">apps/web/src/tailwind-theme.css</span>，组件见 <span class="mono">features/comic/StageModelPicker.tsx</span>、<span class="mono">ProjectParams.tsx</span>、<span class="mono">asset/AssetPromptCard.tsx</span>；实现说明见 <span class="mono">docs/design/ui-components-v3.md</span>。</p>
+  </main>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var btns = Array.prototype.slice.call(document.querySelectorAll('[data-theme-btn]'));
+  var media = window.matchMedia('(prefers-color-scheme: dark)');
+  var mode = 'light';
+  // 便于自查/截图：?theme=dark|system 直接切（不影响页面交互）
+  var q = (location.search.match(/theme=(light|dark|system)/) || [])[1];
+  if (q) mode = q;
+
+  function apply() {
+    var resolved = mode === 'system' ? (media.matches ? 'dark' : 'light') : mode;
+    root.setAttribute('data-theme', resolved);
+    btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.themeBtn === mode)); });
+  }
+
+  btns.forEach(function (b) {
+    b.addEventListener('click', function () { mode = b.dataset.themeBtn; apply(); });
+  });
+  if (media.addEventListener) media.addEventListener('change', function () { if (mode === 'system') apply(); });
+  apply();
+})();
+</script>
+</body>
+</html>

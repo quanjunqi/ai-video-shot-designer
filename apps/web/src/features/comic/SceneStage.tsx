@@ -17,8 +17,9 @@ import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useProjectSceneStore } from '@/stores/useProjectSceneStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useFakeGeneration } from '@/hooks/useFakeGeneration';
-import { useSettingsStore } from '@/stores/useSettingsStore';
 import StageModelPicker from '@/features/comic/StageModelPicker';
+import { useStageModel } from '@/features/comic/useGatewayModels';
+import VersionCompareButton from '@/features/comic/asset/VersionCompareButton';
 import type { ConfirmedItem, Episode } from '@/types';
 import { cn } from '@/lib/utils';
 
@@ -52,8 +53,8 @@ function VariantBlock({ episode }: { episode: Episode }) {
       <div className="mb-2 flex items-center gap-2 text-xs font-medium">
         <SunMoon className="h-3.5 w-3.5 text-primary" />
         场次状态变体
-        <span className="text-3xs font-normal text-muted-foreground">时间 · 天气 · 光线 · 氛围（用户评审）</span>
-        <Badge variant="outline" className="ml-auto font-mono text-4xs">
+        <span className="text-2xs font-normal text-muted-foreground">时间 · 天气 · 光线 · 氛围（用户评审）</span>
+        <Badge variant="outline" className="ml-auto font-mono text-2xs">
           {variants.filter((v) => v.status === 'USER_APPROVED').length}/{variants.length} 已确认
         </Badge>
       </div>
@@ -64,7 +65,7 @@ function VariantBlock({ episode }: { episode: Episode }) {
               <span className="text-xs font-medium">{v.label}</span>
               <span
                 className={cn(
-                  'ml-auto rounded px-1.5 py-px text-4xs',
+                  'ml-auto rounded px-1.5 py-px text-2xs',
                   v.status === 'USER_APPROVED' && 'bg-success/15 text-success',
                   v.status === 'USER_REJECTED' && 'bg-destructive/10 text-destructive',
                   v.status !== 'USER_APPROVED' && v.status !== 'USER_REJECTED' && 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
@@ -112,14 +113,8 @@ export default function SceneStage({ episode }: { episode: Episode }) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [selectedSceneIds, setSelectedSceneIds] = useState<Set<string>>(new Set());
 
-  // 生效图片生成模型：阶段覆盖 → 项目默认 → 目录图片首项
-  const catalogModels = useSettingsStore((s) => s.models);
-  const imageModelId = (() => {
-    const slot = episode.stageModels?.scenes as { image?: string } | undefined;
-    if (slot?.image) return slot.image;
-    return catalogModels.find((m) => m.type === 'image' && m.status === 'enabled')?.id ?? '';
-  })();
-  const imageModelName = catalogModels.find((m) => m.id === imageModelId)?.name ?? '';
+  // 生效图片生成模型：阶段覆盖 → 项目默认 → 网关图片能力首项（A：选项只来自网关清单）
+  const { code: imageModelId, name: imageModelName } = useStageModel('scenes', 'image', episode.id);
 
   // 从项目场景库引用到本集
   const handleImportFromLibrary = () => {
@@ -195,7 +190,7 @@ export default function SceneStage({ episode }: { episode: Episode }) {
           <BookOpen className="h-3 w-3" />
           从项目场景库引用
           {projectScenes.length > 0 && (
-            <Badge variant="outline" className="ml-1 font-mono text-4xs">{projectScenes.length}</Badge>
+            <Badge variant="outline" className="ml-1 font-mono text-2xs">{projectScenes.length}</Badge>
           )}
         </Button>
       </div>
@@ -223,13 +218,13 @@ export default function SceneStage({ episode }: { episode: Episode }) {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium">{sc.name}</span>
-                  <Badge variant="outline" className="font-mono text-4xs">v{sc.currentVersion}</Badge>
+                  <Badge variant="outline" className="font-mono text-2xs">v{sc.currentVersion}</Badge>
                 </div>
                 <div className="mt-1 text-2xs text-muted-foreground">{sc.description}</div>
                 {/* 六步确认流程：当前演示只自动推进到母版确认，后续步骤保持待配置 */}
                 <div className="mt-2 flex flex-wrap gap-1">
                   {SCENE_STEPS.map((s, i) => (
-                    <span key={s} className={`rounded px-1.5 py-0.5 text-4xs ${sceneStepState(sc.status, i) === 'done' ? 'bg-accent/60 text-accent-foreground' : sceneStepState(sc.status, i) === 'active' ? 'bg-primary/15 font-medium text-primary' : 'bg-muted text-muted-foreground'}`}>
+                    <span key={s} className={`rounded px-1.5 py-0.5 text-2xs ${sceneStepState(sc.status, i) === 'done' ? 'bg-accent/60 text-accent-foreground' : sceneStepState(sc.status, i) === 'active' ? 'bg-primary/15 font-medium text-primary' : 'bg-muted text-muted-foreground'}`}>
                       {sceneStepState(sc.status, i) === 'done' ? '✓ ' : sceneStepState(sc.status, i) === 'active' ? '进行中 · ' : '待配置 · '}{s}
                     </span>
                   ))}
@@ -251,6 +246,9 @@ export default function SceneStage({ episode }: { episode: Episode }) {
                       </Button>
                     </>
                   )}
+                  <div className="ml-auto">
+                    <VersionCompareButton versions={sc.versions} currentVersion={sc.currentVersion} ratio="4:3" title={sc.name} />
+                  </div>
                 </div>
               </div>
             </div>
@@ -269,7 +267,7 @@ export default function SceneStage({ episode }: { episode: Episode }) {
             <DialogTitle className="flex items-center gap-2">
               <BookOpen className="h-5 w-5 text-sky-500" />
               从项目场景库引用
-              <Badge variant="outline" className="text-3xs">{projectScenes.length} 个可用</Badge>
+              <Badge variant="outline" className="text-2xs">{projectScenes.length} 个可用</Badge>
             </DialogTitle>
             <p className="text-2xs text-muted-foreground">选择需要引用到本集的场景，已存在的场景不会重复添加</p>
           </DialogHeader>
@@ -297,16 +295,16 @@ export default function SceneStage({ episode }: { episode: Episode }) {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium">{s.name}</span>
-                          {s.sceneType && <Badge variant="outline" className="text-4xs">{s.sceneType}</Badge>}
-                          {s.timePeriod && <Badge variant="outline" className="text-4xs">{s.timePeriod}</Badge>}
-                          {exists && <Badge variant="outline" className="border-muted text-muted-foreground text-4xs">已存在</Badge>}
+                          {s.sceneType && <Badge variant="outline" className="text-2xs">{s.sceneType}</Badge>}
+                          {s.timePeriod && <Badge variant="outline" className="text-2xs">{s.timePeriod}</Badge>}
+                          {exists && <Badge variant="outline" className="border-muted text-muted-foreground text-2xs">已存在</Badge>}
                         </div>
-                        <div className="mt-1 text-3xs text-muted-foreground">
+                        <div className="mt-1 text-2xs text-muted-foreground">
                           {s.location && <span>地点：{s.location} · </span>}
                           {s.lighting && <span>光线：{s.lighting} · </span>}
                           {s.atmosphere && <span className="text-sky-500">氛围：{s.atmosphere}</span>}
                         </div>
-                        {s.layout && <div className="mt-1 line-clamp-1 text-3xs text-muted-foreground/80">布局：{s.layout}</div>}
+                        {s.layout && <div className="mt-1 line-clamp-1 text-2xs text-muted-foreground/80">布局：{s.layout}</div>}
                       </div>
                     </div>
                   );
@@ -315,7 +313,7 @@ export default function SceneStage({ episode }: { episode: Episode }) {
             )}
           </div>
           <DialogFooter className="border-t border-border/60 pt-4">
-            <p className="mr-auto text-3xs text-muted-foreground">已选 {selectedSceneIds.size} 个</p>
+            <p className="mr-auto text-2xs text-muted-foreground">已选 {selectedSceneIds.size} 个</p>
             <Button type="button" variant="outline" onClick={() => setLibraryOpen(false)}>取消</Button>
             <Button type="button" onClick={handleImportFromLibrary} className="bg-gradient-to-r from-sky-500 to-blue-600" disabled={selectedSceneIds.size === 0}>
               <Plus className="mr-1.5 h-3.5 w-3.5" />
