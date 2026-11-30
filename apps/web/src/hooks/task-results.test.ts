@@ -53,4 +53,18 @@ describe('collectRecoveredResults', () => {
     ]);
     expect(items).toEqual([{ taskId: 't-data', assetId: 'a3', url: 'http://x/d.png' }]);
   });
+
+  it('从 runtime.prompt 反解角色名，供资产 id 对不上时按名字兜底', () => {
+    const items = collectRecoveredResults([
+      task({
+        id: 't-char',
+        asset_id: 'a4',
+        result_payload: {
+          result: { 'output.image_urls.0': 'http://x/c.png' },
+          runtime: { prompt: '铜钱，角色立绘设定图, 四视图身份资产' },
+        },
+      }),
+    ]);
+    expect(items[0]?.nameHint).toBe('铜钱');
+  });
 });

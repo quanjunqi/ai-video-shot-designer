@@ -24,16 +24,25 @@ export function useFakeGeneration() {
 
   // 任务成功但本地没有图（刷新过、或失败后由服务端补交付）→ 回填为候选版本，让用户评审。
   const recoverResults = useCallback((items: ServerTask[]) => {
-    for (const { taskId, assetId, url } of collectRecoveredResults(items)) {
+    for (const { taskId, assetId, url, nameHint } of collectRecoveredResults(items)) {
       if (recoveredTasks.current.has(taskId)) continue;
-      const asset = useAssetStore.getState().assets.find((item) => item.id === assetId);
+      const assets = useAssetStore.getState().assets;
+      const hasImage = (item: (typeof assets)[number]) =>
+        Boolean(item.imageUrl) || item.versions.some((v) => v.imageUrl);
+      // 正常按资产 id 对上。浏览器本地资产被清过、id 重新生成时，再按角色名兜底，
+      // 否则「图在服务端、页面这边对不上号」会一直显示为空。
+      const asset =
+        assets.find((item) => item.id === assetId) ??
+        (nameHint
+          ? assets.find((item) => item.kind === 'character' && item.name === nameHint && !hasImage(item))
+          : undefined);
       if (!asset) continue;
       // 已有图（含已评审的 canonical 或本次会话已写入的候选）就不再覆盖。
-      if (asset.imageUrl || asset.versions.some((v) => v.imageUrl)) {
+      if (hasImage(asset)) {
         recoveredTasks.current.add(taskId);
         continue;
       }
-      useAssetStore.getState().addAssetVersion(assetId, {
+      useAssetStore.getState().addAssetVersion(asset.id, {
         prompt: asset.prompt,
         negativePrompt: asset.negativePrompt,
         imageUrl: url,
