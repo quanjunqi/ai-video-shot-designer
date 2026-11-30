@@ -159,7 +159,12 @@ curl.exe -s -H "Authorization: Bearer $key" http://127.0.0.1:8082/internal/ai/v1
 ```powershell
 $env:UPSTREAM_ALLOWED_CIDRS = '127.0.0.0/8,::1/128,192.168.51.0/24'
 $env:UPSTREAM_ALLOWED_PORTS = '443,18090,20128'
+$env:UPSTREAM_RESPONSE_HEADER_TIMEOUT = '5m'
 ```
+
+第三个是必需的：网关默认只等 30 秒响应头，而这种非流式长文本要等上游把整段生成完才回头，
+解读/分镜这类请求必被 30 秒掐断（现象是 `502`、请求记录里 `UPSTREAM_ERROR` + `execution_uncertain`，
+`received_at` 与 `finished_at` 正好差 30 秒）。实测一段约 3000 token 的解读耗时 113 秒。
 
 应用侧对齐两处：`deploy/local/.env` 或启动脚本里的 `MODEL_GATEWAY_TEXT_MODEL_CODE=kimi-k3`，
 以及项目本身（例如 `PATCH /api/v1/comic-projects/{id}` `{"default_text_model":"kimi-k3"}`）。
@@ -198,3 +203,5 @@ foreach ($u in 'http://127.0.0.1:18082/ready','http://127.0.0.1:18081/ready','ht
 | 模型中心 `/internal/ai/v1/models` 报 `AUTH_STATE_UNAVAILABLE` | runtime 连不上 admin（8081 被占时按第 7 节把 admin 挪到 18083） |
 | `127.0.0.1:4300` 打不开 | 前端只接受 `http://localhost:4300` |
 | 阶段页「未找到该剧集」 | 项目/剧集来自后端，需从项目页进入（直接深链时前端 store 还没加载） |
+| 阶段报「文本模型调用失败」、接口 502、耗时约 30 秒 | 网关 `UPSTREAM_RESPONSE_HEADER_TIMEOUT` 仍是默认 30s，按第 7.1 节设为 `5m` 后重启网关 |
+| 阶段报「文本模型调用失败」但立刻返回 | 本地服务掉线（`GET /ready` 逐个确认），或工作区 Key 未接入（409）、网关不可达（503） |
