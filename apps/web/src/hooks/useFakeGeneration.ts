@@ -1,17 +1,20 @@
 // 服务端资产生成任务适配器。
 // 保留旧 Hook 名称以减少页面改动；任务状态权威来自 execution service，
 // 资产审核状态仍由 asset store 管理。
-// 真实链路：generate 改为同步真实图片调用（/tasks/run，阶段图片模型），
-// 成功即新增资产候选版本（URL），质量交给用户评审；失败不伪造、提示换模型/重试。
+// 真实链路：generate 建异步任务（/v1/generate → worker 走模型网关）→ 轮询 getTask →
+// 取结果图 → 新增资产候选版本；失败不伪造，提示重试。
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api, type ServerTask } from '@/lib/api/client';
+import { resolveTaskResult } from '@/features/genworkbench/result-utils';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { useProjectStore } from '@/stores/useProjectStore';
 import { useStyleStore } from '@/stores/useStyleStore';
 import { DEFAULT_STYLE_OPTIONS } from '@/mocks/styles';
 
 const POLL_INTERVAL_MS = 2000;
+const TASK_POLL_INTERVAL_MS = 3000;
+const MAX_TASK_POLLS = 120; // ≈6 分钟，与角色变体立绘同一上限
 
 export function useFakeGeneration() {
   const [tasks, setTasks] = useState<ServerTask[]>([]);
@@ -85,22 +88,64 @@ export function useFakeGeneration() {
         // 风格 prompt 优先，缺省用 description
         const stylePrompt = (style?.prompt?.trim() || style?.description?.trim());
         const finalPrompt = stylePrompt ? `${asset.prompt}, ${stylePrompt}` : asset.prompt;
-        console.log('[风格注入调试]', {
-          assetProjectId: asset.projectId,
-          projectFound: !!project,
-          projectStyleId: project?.styleId,
-          styleFound: !!style,
-          styleName: style?.name,
-          stylePrompt,
-          finalPromptLength: finalPrompt.length,
+
+        const genRes = await api.generate({
+          modelId: opts.modelId,
+          modality: 'image',
+          mode: 'text-to-image',
+          input: { prompt: finalPrompt },
+          parameters: {
+            aspect_ratio: project?.aspectRatio ?? '16:9',
+            n: 1,
+          },
+          metadata: {
+            product: 'comic',
+            project_id: asset.projectId,
+            episode_id: asset.episodeId,
+            asset_id: asset.id,
+          },
         });
 
-        const res = await api.runModelTest(opts.modelId, {
-          prompt: finalPrompt,
-        });
-        const url = res.run?.extracted?.['data.0.url'];
-        if (!res.ok || typeof url !== 'string' || !url) {
-          toast.error(`真实生成失败：${res.run?.error ?? '响应未包含图片地址'}`);
+        // 同步分支（未走网关时可能直接返回结果或错误）
+        if (!('task_id' in genRes) || !genRes.task_id) {
+          const err = 'error' in genRes && genRes.error ? genRes.error : '响应未包含任务';
+          toast.error(`真实生成失败：${err}`);
+          return;
+        }
+        const taskId = String(genRes.task_id);
+
+        // 轮询任务（提交 → 生成 → 交付都在服务端完成）
+        let finalTask: ServerTask | null = null;
+        for (let i = 0; i < MAX_TASK_POLLS; i++) {
+          await new Promise((r) => setTimeout(r, TASK_POLL_INTERVAL_MS));
+          finalTask = await api.getTask(taskId);
+          if (
+            finalTask.status === 'succeeded' ||
+            finalTask.status === 'failed' ||
+            finalTask.status === 'cancelled'
+          ) {
+            break;
+          }
+        }
+        if (!finalTask || finalTask.status !== 'succeeded') {
+          toast.error(`真实生成失败：${finalTask?.error || '任务未完成（可能超时，可在任务中心查看）'}`);
+          return;
+        }
+        // 交付可能比状态刷新晚一步：结果缺失时再读几次。
+        let url: string | undefined;
+        for (let retry = 0; retry < 5; retry++) {
+          if (retry > 0) {
+            await new Promise((r) => setTimeout(r, 2000));
+            finalTask = await api.getTask(taskId);
+          }
+          const result = resolveTaskResult(finalTask);
+          url = (result['output.image_urls.0'] || result['output.data.0.url'] || result['data.0.url'] || result['url']) as
+            | string
+            | undefined;
+          if (url) break;
+        }
+        if (!url) {
+          toast.error('真实生成失败：响应未包含图片地址');
           return;
         }
         // 真实生成成功 → 新增候选版本（AWAITING_USER，用户评审后 approve）
