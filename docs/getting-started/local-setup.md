@@ -210,3 +210,4 @@ foreach ($u in 'http://127.0.0.1:18082/ready','http://127.0.0.1:18081/ready','ht
 | 阶段报「文本模型调用失败」、接口 502、耗时约 30 秒 | 网关 `UPSTREAM_RESPONSE_HEADER_TIMEOUT` 仍是默认 30s，按第 7.1 节设为 `5m` 后重启网关 |
 | 阶段报「文本模型调用失败」但立刻返回 | 本地服务掉线（`GET /ready` 逐个确认），或工作区 Key 未接入（409）、网关不可达（503） |
 | 角色/场景图提交后立刻失败，网关记录 `AUTHORIZATION_CHANGED` | `gateway-worker`（真正执行图片的进程）的 `ADMIN_SERVICE_URL` 指到了被占用的 8081；改成 `http://127.0.0.1:18083` 后重启 worker |
+| 图已生成但报 `INVALID_UPLOAD ... asset_uploads_kind_check` | asset 库缺 `002_upload_kinds_media.sql`（kind 白名单没含 image/video/audio）。补跑迁移后对此前任务走「恢复交付」，不要重发 |
