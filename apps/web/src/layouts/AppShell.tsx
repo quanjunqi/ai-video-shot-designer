@@ -44,7 +44,7 @@ export default function AppShell() {
   }, [hydrate]);
 
   return (
-    <ThemeProvider attribute="class" enableSystem defaultTheme="dark">
+    <ThemeProvider attribute="class" enableSystem defaultTheme="system">
       <ThemeSync />
       <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
         <SideNav collapsed={collapsed} />
@@ -70,3 +70,4 @@ export default function AppShell() {
     </ThemeProvider>
   );
 }
+

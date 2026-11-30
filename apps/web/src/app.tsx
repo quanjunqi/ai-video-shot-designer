@@ -1,12 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
-import { RequireRole } from '@/components/RequireRole';
 import HomePage from '@/pages/Home';
-import CanvasPage from '@/pages/Canvas';
-import CreateImagePage from '@/pages/CreateImage';
-import CreateVideoPage from '@/pages/CreateVideo';
-import CreateAudioPage from '@/pages/CreateAudio';
 import ComicProjectsPage from '@/pages/ComicProjects';
 import ComicProjectDetailPage from '@/pages/ComicProjectDetail';
 import StyleLibraryPage from '@/pages/StyleLibraryPage';
@@ -27,13 +22,6 @@ import SettingsAppearancePage from '@/pages/SettingsAppearance';
 import SettingsNotificationsPage from '@/pages/SettingsNotifications';
 import SettingsDataPage from '@/pages/SettingsData';
 import SettingsAboutPage from '@/pages/SettingsAbout';
-import ModelCenterLayout from '@/features/model-center/ModelCenterLayout';
-import { MODEL_CENTER_DEFAULT_PATH } from '@/features/model-center/model-center-navigation';
-import ModelMarketPage from '@/pages/ModelMarket';
-import ModelChannelsPage from '@/pages/ModelChannels';
-import ModelCostsPage from '@/pages/ModelCosts';
-import ModelAuditPage from '@/pages/ModelAudit';
-import ModelHealthPage from '@/pages/ModelHealth';
 import NotFoundPage from '@/pages/NotFoundPage/NotFoundPage';
 
 // 组件库展示页的开关：开发环境默认可用；非开发环境（预览/部署）用 VITE_ENABLE_UI_KIT=1
@@ -55,10 +43,6 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
-        <Route path="canvas" element={<CanvasPage />} />
-        <Route path="create/image" element={<CreateImagePage />} />
-        <Route path="create/video" element={<CreateVideoPage />} />
-        <Route path="create/audio" element={<CreateAudioPage />} />
         <Route path="comic/projects" element={<ComicProjectsPage />} />
         <Route path="comic/styles" element={<StyleLibraryPage />} />
         <Route path="comic/rules" element={<RulesCenterPage />} />
@@ -67,29 +51,11 @@ export default function App() {
         <Route path="tasks" element={<TasksPage />} />
         <Route path="shot-language" element={<ShotLanguagePage />} />
         <Route path="assets" element={<AssetsPage />} />
-        {/* 模型中心（IA v14，TASK-IA-001；M8 收敛 5 项）：广场/渠道/成本/审计/健康；
-            模型目录已撤销（TASK-MARKET-M8），启停归位广场卡片 */}
-        <Route path="models" element={<ModelCenterLayout />}>
-          <Route index element={<Navigate to={MODEL_CENTER_DEFAULT_PATH} replace />} />
-          <Route path="market" element={<ModelMarketPage />} />
-          {/* M8：模型目录已撤销，旧路径重定向到广场（ADR-005 §6：跳转不 404） */}
-          <Route path="catalog" element={<Navigate to="/models/market" replace />} />
-          {/* TASK-IA-001 v14：渠道浏览/连通检测全员，接入/凭据/同步=Admin+ 在页面内按操作细分 */}
-          <Route path="channels" element={<ModelChannelsPage />} />
-          <Route path="costs" element={<ModelCostsPage />} />
-          {/* TASK-AUTH-001：审计日志 = 仅 Owner */}
-          <Route
-            path="audit"
-            element={
-              <RequireRole min="owner">
-                <ModelAuditPage />
-              </RequireRole>
-            }
-          />
-          <Route path="health" element={<ModelHealthPage />} />
-          {/* IA v14 路由稳定性：/models/protocols 占位删除，归渠道接入方式 */}
-          <Route path="protocols" element={<Navigate to="/models/channels" replace />} />
-        </Route>
+        {/* 只保留漫剧导演工坊：通用创作入口（图片/视频/音频）与模型中心（广场/渠道/成本/审计/健康）
+            已随 ADR-011 收敛删除。旧深链一律 replace 到漫剧项目列表，不 404。 */}
+        <Route path="create/*" element={<Navigate to="/comic/projects" replace />} />
+        <Route path="models/*" element={<Navigate to="/comic/projects" replace />} />
+        <Route path="models" element={<Navigate to="/comic/projects" replace />} />
         <Route path="settings" element={<SettingsLayout />}>
           {/* IA v14：设置中心默认落到「外观」 */}
           <Route index element={<Navigate to={SETTINGS_DEFAULT_PATH} replace />} />
@@ -123,6 +89,8 @@ export default function App() {
         <Route path="drama" element={<Navigate to="/comic/projects" replace />} />
         <Route path="drama/:projectId" element={<DramaProjectRedirect />} />
         <Route path="lens" element={<Navigate to="/shot-language" replace />} />
+        {/* ADR-011：无限画布已下线，深链回首页（不 404） */}
+        <Route path="canvas" element={<Navigate to="/" replace />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

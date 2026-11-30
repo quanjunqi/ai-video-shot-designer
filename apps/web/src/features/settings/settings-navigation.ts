@@ -45,80 +45,77 @@ export interface SettingsLegacyPath {
   why: string;
 }
 
-/** v14 §四 重定向全量清单（10 条）：全部必须可达，任何一条 404 都是破坏性变更（ADR-005 §6 不变量） */
+/**
+ * 旧路径重定向清单：全部必须可达，任何一条 404 都是破坏性变更（ADR-005 §6 不变量）。
+ *
+ * ADR-011（只保留漫剧导演工坊）之后：原来迁去「模型中心」的 7 条旧深链失去落点，
+ * 统一回漫剧项目列表（`/comic/projects`）。`/models/*` 整个前缀在 app.tsx 里统一重定向，
+ * 因此这里不再单列 `/models/protocols`。
+ */
 export const SETTINGS_LEGACY_PATHS: readonly SettingsLegacyPath[] = [
   {
     from: '/settings/models',
-    to: '/models/market',
-    why: '模型配置迁出设置中心：模型中心「模型广场」接管（IA v14 §四；M8 目录撤销，落点改广场）',
+    to: '/comic/projects',
+    why: '模型中心已下线（ADR-011）：工作台不感知模型，旧深链回漫剧项目列表',
   },
   {
     from: '/settings/logical-models',
-    to: '/models/market',
-    why: '逻辑模型管理降级为执行器契约，UI 归模型中心「模型广场」（M8：归属编辑撤下，落点改广场）',
+    to: '/comic/projects',
+    why: '模型中心已下线（ADR-011）：逻辑模型概念不再出现在工作台',
   },
   {
     from: '/settings/models/catalog',
-    to: '/models/market',
-    why: '目录行视图迁移至模型中心「模型广场」（M8：模型目录撤销）',
+    to: '/comic/projects',
+    why: '模型中心已下线（ADR-011）：模型目录已撤销且不再提供',
   },
   {
     from: '/settings/channels',
-    to: '/models/channels',
-    why: '渠道配置迁出设置中心：模型中心「渠道」（接入源）接管',
+    to: '/comic/projects',
+    why: '模型中心已下线（ADR-011）：渠道/凭据由网关侧管理，工作台不提供',
   },
   {
     from: '/settings/channels/protocols',
-    to: '/models/channels',
-    why: '协议规则降为渠道向导「接入方式」高级区/专家模式（IA v14 §四）',
+    to: '/comic/projects',
+    why: '模型中心已下线（ADR-011）：协议模板属网关',
   },
   {
     from: '/settings/protocols',
-    to: '/models/channels',
-    why: '同上：协议模板不再独立成页，归渠道接入方式',
+    to: '/comic/projects',
+    why: '同上：协议模板属网关，工作台不提供',
   },
   {
     from: '/settings/preferences',
     to: '/settings/appearance',
-    why: '偏好拆散迁入设置 6 区：主题/语言→外观；默认模型/路由→通知与默认行为；预算→成本页（IA v14 §四，v8 单一重定向目标）',
+    why: '偏好拆散迁入设置 6 区：主题/语言→外观（IA v14 §四，v8 单一重定向目标）',
   },
   {
     from: '/settings/usage',
-    to: '/models/costs',
-    why: '用量唯一入口=模型中心「成本与用量」（Owner 2026-10-17 确认；不再指向任务中心账目）',
+    to: '/comic/projects',
+    why: '模型中心已下线（ADR-011）：用量/成本由网关侧统计，工作台不再提供账目页',
   },
   {
     from: '/settings/audit',
-    to: '/models/audit',
-    why: '审计唯一入口=模型中心「审计日志」（Owner 2026-10-17 确认）',
-  },
-  {
-    from: '/models/protocols',
-    to: '/models/channels',
-    why: '模型中心协议模板占位删除，归渠道接入方式（IA v14 路由稳定性：删 /models/protocols）',
+    to: '/comic/projects',
+    why: '模型中心已下线（ADR-011）：调用审计属网关，工作台不再提供',
   },
 ];
 
 /**
  * 需要 <Navigate replace> 的旧路径：落点与自身不同的那几条（单一事实源，app.tsx 直接据此生成路由）。
- * 仅取 /settings/ 前缀（挂到 settings 路由下用 settingsRelativePath）；/models/protocols 的落点
- * 由 app.tsx 的 models 路由手动处理（绝对路径，避免跨一级导航嵌套）。
+ * 仅取 /settings/ 前缀（挂到 settings 路由下用 settingsRelativePath）。
  */
 export const SETTINGS_LEGACY_REDIRECTS: readonly SettingsLegacyPath[] = SETTINGS_LEGACY_PATHS.filter(
   (p) => p.from !== p.to && p.from.startsWith('/settings/'),
 );
 
 /**
- * 已迁出设置中心、但仍是**真实应用路由**的落点白名单（IA v14）。
+ * 已迁出设置中心、但仍是**真实应用路由**的落点白名单。
  *
- * 不变量：旧路径落点须在 SETTINGS_ROUTES（仍在设置内）**或**本白名单（模型中心/任务中心）之内，
- * 保证跳转不 404（ADR-005 §6；模型配置/用量/审计迁入模型中心后白名单扩容）。
+ * 不变量：旧路径落点须在 SETTINGS_ROUTES（仍在设置内）**或**本白名单之内，
+ * 保证跳转不 404（ADR-005 §6）。
  */
 export const SETTINGS_EXTERNAL_TARGETS: readonly string[] = [
-  '/models/market',
-  '/models/channels',
-  '/models/costs',
-  '/models/audit',
+  '/comic/projects',
   '/tasks?tab=ledger', // 任务中心账目页签移除前仍为其旧深链提供落点（Tasks.tsx 内重定向）
 ];
 

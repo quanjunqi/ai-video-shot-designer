@@ -1,6 +1,6 @@
 # 镜序 Studio · 前端原型（漫剧导演工坊）
 
-按「镜序 Studio 前端与漫剧导演工坊设计方案」重构后的纯前端原型。产品边界：**无限画布独立成页**（React Flow，不参与漫剧 Gate）；**漫剧导演工作台只用工坊式界面**（项目 → 剧集 → 阶段任务 → 审核 → 生产，页面不出现节点画布/连线）；图片 / 视频 / 音频工作台负责直接生成；镜头语言库提供可引用的专业表达；资产库统一检索与追溯。
+按「镜序 Studio 前端与漫剧导演工坊设计方案」重构后的纯前端原型。产品边界：**无限画布已下线**（画布依赖 ComfyUI 节点编排，按 ADR-011 移除，不再提供入口）；**漫剧导演工作台只用工坊式界面**（项目 → 剧集 → 阶段任务 → 审核 → 生产，页面不出现节点画布/连线）；图片 / 视频 / 音频工作台负责直接生成；镜头语言库提供可引用的专业表达；资产库统一检索与追溯。
 
 ## 启动
 
@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-打开终端输出的本地地址即可使用。业务数据存于浏览器 localStorage，key 统一前缀 `mdp:`（projects / episodes / assets / tasks / settings / ui / canvas）。
+打开终端输出的本地地址即可使用。业务数据存于浏览器 localStorage，key 统一前缀 `mdp:`（projects / episodes / assets / tasks / settings / ui）。
 
 也可以通过 [本地 Compose](../../deploy/local/README.md) 构建并启动容器版演示前端。镜像用多阶段构建，将 Vite 的 `dist/output` 与 `dist/output_resource` 组合为同源静态站点；容器版仍然是演示数据，不会自动接通后端。
 
@@ -22,24 +22,26 @@ npm run dev
 
 ## 技术栈
 
-React 19 + Vite + TypeScript · Tailwind CSS v4 + shadcn/ui · react-router-dom v7 · zustand（persist）· framer-motion · lucide-react · @xyflow/react（独立无限画布，懒加载）
+React 19 + Vite + TypeScript · Tailwind CSS v4 + shadcn/ui · react-router-dom v7 · zustand（persist）· framer-motion · lucide-react
 
 ## 路由
 
 | 路由 | 页面 |
 |---|---|
-| `/` | 首页：最近项目 / 创作启动区 / 创作广场 |
-| `/canvas` | 独立无限画布（React Flow：缩放 / 平移 / 连线 / 节点参数侧栏 / 版本化保存 / 提交为候选资产） |
-| `/create/image` `/create/video` `/create/audio` | 智能创作（线路选择 / 费用预估 / 独立任务进度 / 结果历史；参考图槽位：本地上传或从资产库选，按身份/风格/构图/姿态/线稿绑定权重，视频额外首帧/尾帧；提示词 @ 唤起资产库与镜头库引用并显示绑定版本；音频首期语音合成试听 / 下载占位） |
+| `/` | 首页：最近项目 / 新建漫剧项目 |
 | `/comic/projects` | 漫剧导演工坊 · 项目列表 |
 | `/comic/projects/:projectId` | 项目总览：参数 / 进度投影 / 拆集任务（幂等）/ 候选确认锁定 / 剧集卡 / 项目资产库 |
 | `/comic/projects/:projectId/episodes/:episodeId/:stage` | 单集工坊：`analyze` 解读 → `characters` 角色 → `props` 道具 → `scenes` 场景 → `production` 生产（Shot/Unit/Take）→ `done` |
 | `/tasks` | 任务中心（筛选 / 重试 / 上下文跳转，按 Job ID 恢复） |
 | `/shot-language` | 镜头语言库（分类 / 搜索 / 新建模板 / 引用到 Shot 草案） |
 | `/assets` | 资产库（类型 / 项目筛选 + 追溯：版本历史 / 审核日志 / 哈希） |
-| `/settings/channels` `/settings/models` `/settings/preferences` | 设置台（渠道 Secret 只写不回显 + 连接测试诊断；模型配置；主题 / 语言 / 默认路由） |
+| `/settings/*` | 设置中心 6 区（账号 / 工作区与网关访问 Key / 外观 / 通知与默认行为 / 数据 / 关于） |
 
-旧路由 `/drama*`、`/lens` 已迁移跳转到新目录。
+只保留**漫剧导演工坊**（ADR-011）：通用创作入口（`/create/image|video|audio`）与模型中心
+（`/models/market|channels|costs|audit|health`）已删除，旧深链一律 replace 到 `/comic/projects`，不 404。
+工作台不感知模型：不提供模型清单/能力/价格，生成能力统一调网关（模型中心）的内部接口。
+
+旧路由 `/drama*`、`/lens`、`/canvas` 已迁移跳转。
 
 ## 单集工坊阶段与 Gate
 
@@ -57,10 +59,10 @@ src/
 ├── index.tsx / app.tsx      # 入口与路由（模板自带，勿改结构）
 ├── layouts/                 # AppShell / SideNav / TopBar（镜序 Studio 导航）
 ├── pages/                   # 路由页面
-├── features/                # 业务组件（comic 工坊 / canvas / home / settings）
+├── features/                # 业务组件（comic 工坊 / genworkbench / models / home / settings）
 ├── components/common/       # EmptyState / FilterBar / ResourceList / GenWorkbench / DemoBadge
 ├── components/ui/           # shadcn 组件（勿改）
-├── stores/                  # zustand store（persist：项目/剧集/资产/任务/设置/UI/画布）
+├── stores/                  # zustand store（persist：项目/剧集/资产/任务/设置/UI）
 ├── mocks/                   # 模拟数据（styles/projects/episodes/assets/lens/square/shots）
 ├── hooks/                   # useSplitFlow / useInterpretFlow / useFakeGeneration
 ├── lib/                     # placeholderUrl / mockHash / projectMeta / utils

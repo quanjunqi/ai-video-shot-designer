@@ -1,54 +1,28 @@
 // EXPORTS: default SideNav
-// 左侧导航：主要入口 + 次级区（任务中心 / 设置）
-import { useState } from 'react';
+// 左侧导航：只保留漫剧导演工坊（ADR-011：通用创作与模型中心已收敛删除）
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   Home,
-  PenTool,
-  Sparkles,
   Clapperboard,
   Camera,
   FolderOpen,
-  Video,
-  AudioLines,
   ListTodo,
   Settings,
   Palette,
   BookOpenCheck,
-  ChevronDown,
-  Cpu,
-  Image as ImageIcon,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-interface NavChild {
-  label: string;
-  path: string;
-  icon: LucideIcon;
-}
 interface NavItem {
   key: string;
   label: string;
   path: string;
   icon: LucideIcon;
-  children?: NavChild[];
 }
 
 const NAV: NavItem[] = [
   { key: 'home', label: '首页', path: '/', icon: Home },
-  { key: 'canvas', label: '无限画布', path: '/canvas', icon: PenTool },
-  {
-    key: 'create',
-    label: '智能创作',
-    path: '/create/image',
-    icon: Sparkles,
-    children: [
-      { label: '图片', path: '/create/image', icon: ImageIcon },
-      { label: '视频', path: '/create/video', icon: Video },
-      { label: '音频', path: '/create/audio', icon: AudioLines },
-    ],
-  },
   {
     key: 'comic',
     label: '漫剧导演工坊',
@@ -59,8 +33,6 @@ const NAV: NavItem[] = [
   { key: 'styles', label: '风格库', path: '/comic/styles', icon: Palette },
   { key: 'rules', label: '规则中心', path: '/comic/rules', icon: BookOpenCheck },
   { key: 'assets', label: '资产库', path: '/assets', icon: FolderOpen },
-  // 模型中心（高保真稿 GATE-2）：算力接入的一级入口，独立于设置中心
-  { key: 'models', label: '模型中心', path: '/models', icon: Cpu },
 ];
 
 const SECONDARY: NavItem[] = [
@@ -71,53 +43,8 @@ const SECONDARY: NavItem[] = [
 
 function NavLinkItem({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
   const { pathname } = useLocation();
-  const [open, setOpen] = useState(item.key === 'create');
-  const active = pathname === item.path || pathname.startsWith(item.path + '/');
-
-  if (item.children) {
-    return (
-      <div>
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className={cn(
-            'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors',
-            active ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-          )}
-        >
-          <item.icon className={cn('shrink-0', collapsed ? 'h-5 w-5' : 'h-4 w-4')} />
-          {!collapsed && (
-            <>
-              <span className="flex-1 text-left">{item.label}</span>
-              <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} />
-            </>
-          )}
-        </button>
-        {!collapsed && open && (
-          <div className="mt-1 space-y-0.5 pl-4">
-            {item.children.map((c) => (
-              <NavLink
-                key={c.path}
-                to={c.path}
-                className={({ isActive }) =>
-                  cn(
-                    'flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-md transition-colors',
-                    isActive
-                      ? 'bg-accent/70 font-medium text-accent-foreground'
-                      : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
-                  )
-                }
-              >
-                <c.icon className="h-3.5 w-3.5" />
-                {c.label}
-              </NavLink>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-
+  // 项目详情/剧集工作台都挂在 /comic/projects/:id 之下：保持「漫剧导演工坊」高亮。
+  const inComicProject = item.key === 'comic' && pathname.startsWith('/comic/projects/');
   return (
     <NavLink
       to={item.path}
@@ -127,7 +54,7 @@ function NavLinkItem({ item, collapsed }: { item: NavItem; collapsed: boolean })
         cn(
           'flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors',
           collapsed && 'justify-center px-2',
-          isActive || (item.key === 'comic' && pathname.startsWith('/comic/projects/'))
+          isActive || inComicProject
             ? 'bg-accent font-medium text-accent-foreground'
             : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
         )
@@ -155,7 +82,7 @@ export default function SideNav({ collapsed }: { collapsed: boolean }) {
         {!collapsed && (
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold leading-tight">镜序 Studio</div>
-            <div className="font-mono text-4xs uppercase tracking-widest text-muted-foreground">JINGXU STUDIO</div>
+            <div className="font-mono text-2xs uppercase tracking-widest text-muted-foreground">JINGXU STUDIO</div>
           </div>
         )}
       </div>
@@ -174,8 +101,8 @@ export default function SideNav({ collapsed }: { collapsed: boolean }) {
             <NavLinkItem key={item.key} item={item} collapsed={collapsed} />
           ))}
         </div>
-        <div className={cn('mt-3 px-1 font-mono text-4xs text-muted-foreground', collapsed && 'text-center')}>
-          {!collapsed ? 'V0.2 · 镜序前端原型' : 'V0.2'}
+        <div className={cn('mt-3 px-1 font-mono text-2xs text-muted-foreground', collapsed && 'text-center')}>
+          V0.2
         </div>
       </div>
     </aside>

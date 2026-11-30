@@ -55,28 +55,26 @@ test('/settings defaults to the 外观 section (first implemented section)', () 
   assert.ok(SETTINGS_ROUTES.includes('/settings'), '默认入口 /settings 本身必须可达（index → 外观）');
 });
 
-// v14 §四：10 条旧路径的最终去向（逐条锁定，改一条就红）
-test('all legacy settings paths keep an explicit destination (IA v14 redirect table)', () => {
+// 旧路径的最终去向（逐条锁定，改一条就红）。ADR-011 之后原「模型中心」落点统一回漫剧项目列表。
+test('all legacy settings paths keep an explicit destination', () => {
   assert.deepEqual(
     SETTINGS_LEGACY_PATHS.map((p) => [p.from, p.to]),
     [
-      ['/settings/models', '/models/market'],
-      ['/settings/logical-models', '/models/market'],
-      ['/settings/models/catalog', '/models/market'],
-      ['/settings/channels', '/models/channels'],
-      ['/settings/channels/protocols', '/models/channels'],
-      ['/settings/protocols', '/models/channels'],
+      ['/settings/models', '/comic/projects'],
+      ['/settings/logical-models', '/comic/projects'],
+      ['/settings/models/catalog', '/comic/projects'],
+      ['/settings/channels', '/comic/projects'],
+      ['/settings/channels/protocols', '/comic/projects'],
+      ['/settings/protocols', '/comic/projects'],
       ['/settings/preferences', '/settings/appearance'],
-      ['/settings/usage', '/models/costs'],
-      ['/settings/audit', '/models/audit'],
-      ['/models/protocols', '/models/channels'],
+      ['/settings/usage', '/comic/projects'],
+      ['/settings/audit', '/comic/projects'],
     ],
   );
   for (const p of SETTINGS_LEGACY_PATHS) assert.ok(p.why.trim().length > 0, `${p.from} 缺少去向理由`);
 });
 
 test('legacy redirects target a registered real route (settings or whitelisted app route)', () => {
-  // /models/protocols 的落点在 app.tsx 的 models 路由手动处理（绝对路径），不进入 settings 的 redirect 列表
   assert.deepEqual(SETTINGS_LEGACY_REDIRECTS.map((p) => p.from), [
     '/settings/models',
     '/settings/logical-models',
@@ -137,8 +135,9 @@ test('app.tsx registers every settings route and wires the legacy redirects from
       `app.tsx 未注册路由 ${route}（旧深链会 404）`,
     );
   }
-  // /models/protocols 由 models 路由手动重定向到渠道（v14 路由稳定性）
-  assert.match(appSource, /path="protocols"[\s\S]{0,120}\/models\/channels/, 'app.tsx 必须重定向 /models/protocols → /models/channels');
+  // ADR-011：模型中心整段下线，/models 与 /models/* 必须重定向回漫剧项目列表（深链不 404）
+  assert.match(appSource, /path="models\/\*"[\s\S]{0,120}\/comic\/projects/, 'app.tsx 必须把 /models/* 重定向到 /comic/projects');
+  assert.match(appSource, /path="create\/\*"[\s\S]{0,120}\/comic\/projects/, 'app.tsx 必须把 /create/* 重定向到 /comic/projects');
 });
 
 // 「设置导航被改回 3 项业务 tab」的护栏：布局只认导航表（TASK-IA-001 起经角色过滤渲染，
@@ -157,11 +156,6 @@ test('the settings layout renders SETTINGS_NAV (via role filter) only, without t
 // 收窄后的规则（行为为准，不以词汇为准）：
 //   ✅ 允许：每渠道的策展入口（CurationPanel）—— 只能按当前渠道取供给
 //   ❌ 禁止：任何列表/概览/统计意义的设置界面出现池化数据源；跨渠道的"全平台供给池"视图
-const SUPPLY_EXEMPT = [
-  join('features', 'settings', 'CurationPanel.tsx'),
-  join('features', 'settings', 'curation.ts'),
-];
-
 test('no settings surface renders the supply pool (ADR-005 D4 invariant)', () => {
   const srcRoot = join(import.meta.dirname, '..', 'src');
   const targets: string[] = [];
@@ -181,7 +175,6 @@ test('no settings surface renders the supply pool (ADR-005 D4 invariant)', () =>
 
   const forbidden = ['供给池', 'channel_models', 'supply_pool', 'supply-pool', 'supplyPool', '/api/v1/pool', '/api/v1/supply'];
   for (const file of targets) {
-    if (SUPPLY_EXEMPT.some((suffix) => file.endsWith(suffix))) continue;
     const text = readFileSync(file, 'utf8');
     for (const token of forbidden) {
       assert.ok(
@@ -190,21 +183,4 @@ test('no settings surface renders the supply pool (ADR-005 D4 invariant)', () =>
       );
     }
   }
-});
-
-// 收窄之后必须用正向断言补上行为约束 —— 否则"豁免"会变成没有边界的口子。
-test('the curation surface only ever reads supply for one channel (ADR-005 D4 narrowed)', () => {
-  const panelPath = join(import.meta.dirname, '..', 'src', 'features', 'settings', 'CurationPanel.tsx');
-  const panel = readFileSync(panelPath, 'utf8');
-  assert.match(panel, /api\.listSupply\(channelId\)/, '只能按当前渠道取供给（不得跨渠道/全量拉取）');
-  assert.doesNotMatch(panel, /api\.listSupply\(\)/, '不得存在不带渠道参数的全量拉取');
-  assert.doesNotMatch(panel, /\.map\(([^)]*)\)\s*=>\s*[\s\S]{0,80}api\.listSupply/, '不得对渠道集合逐个拉供给来拼"全局池视图"');
-  // 入口必须是"某个渠道"，而不是任何列表/概览页面的内嵌总览
-  // （TASK-IA-001：渠道页已从设置中心迁至模型中心 → 策展入口落在 ModelChannels.tsx）
-  const page = readFileSync(join(import.meta.dirname, '..', 'src', 'pages', 'ModelChannels.tsx'), 'utf8');
-  assert.match(page, /setCurationFor\(c\)/, '策展入口必须由具体渠道触发');
-  assert.ok(
-    readFileSync(join(import.meta.dirname, '..', '..', '..', 'docs', 'adr', 'settings-information-architecture.md'), 'utf8').includes('人工策展入口'),
-    'ADR-005 D4 必须写明"每渠道人工策展入口"是允许的场景（规则与实现同步）',
-  );
 });

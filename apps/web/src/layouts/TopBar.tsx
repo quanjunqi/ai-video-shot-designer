@@ -19,7 +19,6 @@ import { useProjectStore } from '@/stores/useProjectStore';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { useTaskStore } from '@/stores/useTaskStore';
-import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useLensStore } from '@/stores/useLensStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { DEV_ACTORS, useAuthStore } from '@/stores/useAuthStore';
@@ -52,14 +51,6 @@ function buildCrumbs(pathname: string): Crumb[] {
   const parts = pathname.split('/').filter(Boolean);
 
   if (pathname === '/') return [{ label: '首页' }];
-  if (pathname === '/canvas') return [{ label: '无限画布' }];
-  if (parts[0] === 'create') {
-    const map: Record<string, string> = { image: '图片创作', video: '视频创作', audio: '音频创作' };
-    return [
-      { label: '智能创作', to: '/create/image' },
-      { label: map[parts[1]] ?? '智能创作' },
-    ];
-  }
   if (parts[0] === 'comic' && parts[1] === 'styles') {
     return [
       { label: '漫剧导演工坊', to: '/comic/projects' },
@@ -139,14 +130,12 @@ export default function TopBar({ collapsed }: { collapsed: boolean }) {
   const assets = useAssetStore((s) => s.assets);
   const jobs = useTaskStore((s) => s.jobs);
   const lens = useLensStore((s) => s.items);
-  const models = useSettingsStore((s) => s.models);
   const crumbs = buildCrumbs(pathname);
   const results = [
     ...projects.map((p) => ({ id: p.id, type: '项目', label: p.title, to: `/comic/projects/${p.id}` })),
     ...episodes.map((e) => ({ id: e.id, type: '剧集', label: `第 ${e.index} 集 · ${e.title.replace(/^第\s*\d+\s*集[：:]/, '')}`, to: `/comic/projects/${e.projectId}/episodes/${e.id}/analyze` })),
     ...assets.map((a) => ({ id: a.id, type: '资产', label: a.name, to: `/assets?asset=${encodeURIComponent(a.id)}` })),
     ...lens.map((l) => ({ id: l.id, type: '镜头模板', label: l.name, to: `/shot-language?q=${encodeURIComponent(l.name)}` })),
-    ...models.map((m) => ({ id: m.id, type: '模型', label: m.name, to: '/models/market' })),
   ].filter((item) => `${item.type} ${item.label}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).slice(0, 30);
   const notifications = [
     ...jobs.filter((j) => j.status === 'failed').map((j) => ({ id: j.id, title: '任务失败', desc: j.label, to: j.contextPath ?? '/tasks', tone: 'danger' })),
@@ -198,7 +187,7 @@ export default function TopBar({ collapsed }: { collapsed: boolean }) {
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="ghost" size="icon" className="relative h-8 w-8">
               <Bell className="h-4 w-4" />
-              {notifications.length > 0 && <Badge className="!absolute -right-1 -top-1 z-20 h-4 min-w-4 px-1 font-mono text-4xs">{notifications.length}</Badge>}
+              {notifications.length > 0 && <Badge className="!absolute -right-1 -top-1 z-20 h-4 min-w-4 px-1 font-mono text-2xs">{notifications.length}</Badge>}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-80">

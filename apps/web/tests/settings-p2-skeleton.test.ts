@@ -88,8 +88,10 @@ test('settings store: preferences extended with density+notifications and persis
   assert.match(src, /notifications: \{ taskDone: boolean; channelHealth: boolean \}/);
   assert.match(src, /shotFontSize: 'standard' as const/);
   assert.match(src, /taskDone: true, channelHealth: false/);
-  // persist v4：迁移签名带 persisted（保留旧值，不再全量重置），merge 深合并 preferences
-  assert.match(src, /version: 4/);
+  // persist：迁移签名带 persisted（保留旧值，不再全量重置），merge 深合并 preferences
+  // v5：默认主题改为「跟随系统」，旧默认值 dark 在迁移中归到 system（见迁移注释）
+  assert.match(src, /version: 5/);
+  assert.match(src, /theme: 'system'/);
   assert.match(src, /migrate: \(persisted\) =>/);
   assert.match(src, /\.\.\.defaultPrefs\(\)/);
   assert.match(src, /\.\.\.prefs/);
