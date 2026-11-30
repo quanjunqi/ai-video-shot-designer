@@ -139,6 +139,34 @@ curl.exe -s -H "Authorization: Bearer $key" http://127.0.0.1:8082/internal/ai/v1
 
 拿到 Key 后填进设置页，前端阶段选择器与新建剧本的模型下拉就来自这里。
 
+### 7.1 文本模型（`chat.text`）
+
+文本能力只走模型中心，应用不直连任何供应商。本机当前可用的是 `kimi-k3`
+（内网中转 `http://192.168.51.118:20128/v1`，OpenAI 兼容，上游模型 `kimi/k3`）。
+
+模型中心侧一次性接入（管理端 `http://127.0.0.1:18083`，需带 `Origin` + `X-CSRF-Token`）：
+
+1. `POST /admin/v1/credentials` 存中转令牌；
+2. `POST /admin/v1/channels`（`adapter_id=openai-chat-v1`，endpoint 指中转 `/v1`）；
+3. `POST /admin/v1/model-candidates`（`capability=chat.text`、`execution_mode=sync`、`features.streaming=true`；
+   注意 `POST /admin/v1/model-intakes` 不收文本能力）；
+4. `POST /admin/v1/model-candidates/{id}/validations` 并轮询到 `passed=true`（会真实调用上游两次：普通 + SSE）；
+5. `POST /admin/v1/releases`，`expected_sequence` 传当前 active 序号；
+6. `PUT /admin/v1/gateway-keys/{id}/model-scope` 把 `kimi-k3` 加进该 Key 的 `allowed_model_codes`。
+
+内网地址默认被上游策略拦下，网关三个进程都要放行：
+
+```powershell
+$env:UPSTREAM_ALLOWED_CIDRS = '127.0.0.0/8,::1/128,192.168.51.0/24'
+$env:UPSTREAM_ALLOWED_PORTS = '443,18090,20128'
+```
+
+应用侧对齐两处：`deploy/local/.env` 或启动脚本里的 `MODEL_GATEWAY_TEXT_MODEL_CODE=kimi-k3`，
+以及项目本身（例如 `PATCH /api/v1/comic-projects/{id}` `{"default_text_model":"kimi-k3"}`）。
+两者不一致时阶段页会拿旧 code 去请求，网关返回模型不存在。
+
+改完重启 `execution`（`deploy\local\start-local.ps1 -Action stop` 再 `start`）。
+
 ## 8. 验证清单
 
 ```powershell
@@ -154,7 +182,7 @@ foreach ($u in 'http://127.0.0.1:18082/ready','http://127.0.0.1:18081/ready','ht
 
 ## 9. 已知缺口
 
-- 模型中心目前只有图片模型（`gpt-image-2`）和视频模型（`h3-video-ref`），**没有文本模型**；解读/分镜等需要 chat 的阶段会报模型不存在，等选定供应商后补。
+- 文本模型已接 `kimi-k3`（经内网中转），可用性取决于那台中转；网关视频模型是 `h3-video-ref`，项目里仍是占位的 `video-default`，视频阶段未对齐。
 - 新建剧本要求五个字段非空（含文本/图片/视频模型），模型下拉读的是模型中心，未接入时无法新建。
 - 真实计费生成只由人在页面上手动触发，脚本与迁移都不会调用上游。
 - 迁移目前只在本机开发库执行过；其他环境要按各自流程再跑一遍。

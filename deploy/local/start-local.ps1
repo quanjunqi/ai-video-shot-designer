@@ -84,7 +84,7 @@ function Get-ServiceEnv([hashtable]$cfg, [string]$name) {
         EXECUTION_UPSTREAM                 = 'modelcenter'
         MODEL_GATEWAY_BASE_URL             = 'http://127.0.0.1:8082'
         MODEL_GATEWAY_IMAGE_MODEL_CODE     = 'gpt-image-2'
-        MODEL_GATEWAY_TEXT_MODEL_CODE      = 'text-chat-default'
+        MODEL_GATEWAY_TEXT_MODEL_CODE      = 'kimi-k3'
       }
     }
     'web-bff' {
