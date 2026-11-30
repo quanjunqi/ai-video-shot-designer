@@ -219,6 +219,7 @@ export interface CuratedModelResponse {
 
 export type GatewayModel = ApiSchemas['GatewayModel'];
 export type GatewayModelList = ApiSchemas['GatewayModelList'];
+export type ModelGatewayAccessStatus = ApiSchemas['ModelGatewayAccessStatus'];
 
 export const api = {
   listProjects: () => request<{ items: ServerProject[] }>('/api/v1/comic-projects'),
@@ -351,6 +352,15 @@ export const api = {
     const query = capability ? `?capability=${encodeURIComponent(capability)}` : '';
     return request<GatewayModelList>(`/api/v1/gateway-models${query}`);
   },
+  // ADR-011：模型中心接入（工作区访问 Key）。只读写「状态」，明文永不下发浏览器。
+  getModelGatewayAccess: () => request<ModelGatewayAccessStatus>('/api/v1/model-gateway-access'),
+  putModelGatewayAccess: (apiKey: string) =>
+    request<ModelGatewayAccessStatus>('/api/v1/model-gateway-access', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey }),
+    }),
+  deleteModelGatewayAccess: () => request<void>('/api/v1/model-gateway-access', { method: 'DELETE' }),
   // 策展（O-1 Phase D）：列出某渠道的上游供给 + 把其中一条加入产品目录。
   // 注意 query 必须经 BFF 透传 —— catalogProxy 曾漏掉 RawQuery（已在 #157 修好并加护栏）。
   listSupply: (channelId: string, includeMissing = false) => {

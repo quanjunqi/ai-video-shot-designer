@@ -218,6 +218,11 @@ P0 的原则（比接口更重要）：**应用侧不认识模型**。没有模�
 唯一遗留的模型标识是 P1 部署配置里的 `model_code`（发请求用，不可见）；等模型中心支持按能力
 路由后，这张配置表也删掉。
 
+**工作区访问 Key 的产品入口**（2026-11-30 补）：设置 > 工作区与成员 >「模型中心接入」，
+经 BFF `GET/PUT/DELETE /api/v1/model-gateway-access` 透传 workspace 的
+`/internal/v1/workspaces/{id}/model-gateway-access`（admin+）。浏览器只看到 configured /
+末 4 位 / keyVersion / updatedAt；明文仅 execution 经 `…/model-gateway-access/reveal` 取用。
+
 P0 与原计划的差异：①原第 3 条 BFF 模型库代理已按 Owner 第 5 条取消；②原第 4 条的 env
 `MODEL_GATEWAY_KEY` 改为**每工作区一条 Key、加密存在 workspace 库**（env 只留基址），
 Key 永不进 env 文件、不进日志、不回显（只露末 4 位）。

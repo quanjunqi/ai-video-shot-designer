@@ -206,6 +206,13 @@
   网关错误码/文案原样透传（如 404 `MODEL_NOT_FOUND`），**不重试**（文本重发即重复计费）。
   对话走单独的 `5min` HTTP 客户端（路由外层仍是 300s ctx），避免清单用的 30s 掐断长文本。
   已知边界：图片当时仍走 legacy 目录解析（2026-11-30 已收口：见下一条「图片单轨化」）。
+- **模型中心接入可配置（2026-11-30）**：设置 > 工作区与成员新增「模型中心接入」卡（Admin+）。
+  此前工作区访问 Key 只能靠内部 curl 写入 workspace 库，应用"能不能调网关"没有产品入口。
+  新增 BFF `GET/PUT/DELETE /api/v1/model-gateway-access`（透传 workspace
+  `/internal/v1/workspaces/{id}/model-gateway-access`，authz 矩阵 read/write 均为 admin），
+  契约新增 `ModelGatewayAccessStatus` / `PutModelGatewayAccessRequest`；页面显示已接入/未接入、
+  Key 末 4 位、轮换版本、更新时间，支持填写、轮换、移除。**明文永不下发浏览器**（只回末 4 位），
+  保存失败按原因提示（403 角色不足 / 503 未注入 `WORKSPACE_CRED_KEY`）。评审桩同步支持该端点。
 - **图片单轨化（2026-11-30）**：`POST /v1/generate` 在 `EXECUTION_UPSTREAM=modelcenter` 且配了网关地址时
   （`Handler.GatewayImages`），图片请求**不再解析本地目录**，直接落 `kind="image"` job 返回 202
   `{task_id,status,poll_url}`，由 worker 的 modelcenter 执行器跑提交 → 轮询 → 下载 → 转存 ——

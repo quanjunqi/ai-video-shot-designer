@@ -236,15 +236,15 @@
 | `--tw-prose-invert-pre-bg` | `var(--accent)` |
 | `--tw-prose-invert-th-borders` | `var(--border)` |
 | `--tw-prose-invert-td-borders` | `var(--border)` |
-### 3.2 尺度实际用法（从源码统计 180 个文件）
+### 3.2 尺度实际用法（从源码统计 181 个文件）
 
 > 回答的是「**实际在用哪几档**」，不是「有哪些档位」；统计按源码文本匹配，可能含少量非样式字符串。
 
 | 类别 | 常用档位（次数） | 离散步长（建议收敛） |
 |---|---|---|
-| 字号 | `xs`(285) · `sm`(183) · `lg`(16) · `base`(10) · `xl`(1) · `2xl`(1) | `0.8rem`(2) |
-| 间距 | `2`(610) · `1`(384) · `3`(381) · `1.5`(273) · `4`(230) · `0.5`(102) | `-0.45rem`(2) · `-0.35rem`(2) |
-| 圆角 | `lg`(156) · `xl`(146) · `DEFAULT`(100) · `md`(84) · `full`(56) · `2xl`(27) | `2px`(3) · `calc(var(--radius)-5px)`(3) · `4px`(2) · `inherit`(1) |
+| 字号 | `xs`(292) · `sm`(184) · `lg`(16) · `base`(10) · `xl`(1) · `2xl`(1) | `0.8rem`(2) |
+| 间距 | `2`(616) · `1`(385) · `3`(383) · `1.5`(275) · `4`(232) · `0.5`(102) | `-0.45rem`(2) · `-0.35rem`(2) |
+| 圆角 | `lg`(157) · `xl`(147) · `DEFAULT`(100) · `md`(84) · `full`(56) · `2xl`(27) | `2px`(3) · `calc(var(--radius)-5px)`(3) · `4px`(2) · `inherit`(1) |
 | 阴影 | `DEFAULT`(60) · `md`(27) · `lg`(26) · `sm`(11) · `xs`(5) · `2xl`(5) | `0_0_0_1px_hsl(var(--sidebar-border))`(1) · `0_0_0_1px_hsl(var(--sidebar-accent))`(1) |
 | 行高 / 字距 | `relaxed`(57) · `none`(8) · `5`(4) · `snug`(4) · `wide`(7) · `wider`(6) · `widest`(4) · `tight`(3) | — |
 
@@ -260,9 +260,9 @@
 | `alert` | 反馈 | 72 | default/destructive/success/warning | — | 0 | ⚠️ | `src/components/ui/alert.tsx` |
 | `alert-dialog` | 反馈 | 158 | — | — | 8 |  | `src/components/ui/alert-dialog.tsx` |
 | `avatar` | 基础 | 54 | — | — | 1 |  | `src/components/ui/avatar.tsx` |
-| `badge` | 基础 | 61 | default/secondary/destructive/outline/success/warning/danger/info/muted | — | 44 |  | `src/components/ui/badge.tsx` |
+| `badge` | 基础 | 61 | default/secondary/destructive/outline/success/warning/danger/info/muted | — | 45 |  | `src/components/ui/badge.tsx` |
 | `breadcrumb` | 导航 | 110 | — | — | 0 | ⚠️ | `src/components/ui/breadcrumb.tsx` |
-| `button` | 基础 | 69 | default/destructive/outline/secondary/ghost | default/sm/lg/icon | 48 |  | `src/components/ui/button.tsx` |
+| `button` | 基础 | 69 | default/destructive/outline/secondary/ghost | default/sm/lg/icon | 49 |  | `src/components/ui/button.tsx` |
 | `calendar` | 数据录入 | 214 | — | — | 0 | ⚠️ | `src/components/ui/calendar.tsx` |
 | `card` | 基础 | 83 | — | — | 3 |  | `src/components/ui/card.tsx` |
 | `chart` | 数据展示 | 358 | — | — | 0 | ⚠️ | `src/components/ui/chart.tsx` |
@@ -275,10 +275,10 @@
 | `field` | 数据录入 | 249 | — | — | 0 | ⚠️ | `src/components/ui/field.tsx` |
 | `form` | 数据录入 | 168 | — | — | 0 | ⚠️ | `src/components/ui/form.tsx` |
 | `image` | 基础 | 184 | — | — | 0 | ⚠️ | `src/components/ui/image.tsx` |
-| `input` | 数据录入 | 22 | — | — | 21 |  | `src/components/ui/input.tsx` |
+| `input` | 数据录入 | 22 | — | — | 22 |  | `src/components/ui/input.tsx` |
 | `input-group` | 数据录入 | 167 | — | — | 0 | ⚠️ | `src/components/ui/input-group.tsx` |
 | `item` | 布局 | 194 | default/outline/muted | default/sm | 0 | ⚠️ | `src/components/ui/item.tsx` |
-| `label` | 数据录入 | 25 | — | — | 16 |  | `src/components/ui/label.tsx` |
+| `label` | 数据录入 | 25 | — | — | 17 |  | `src/components/ui/label.tsx` |
 | `native-select` | 数据录入 | 49 | — | — | 0 | ⚠️ | `src/components/ui/native-select.tsx` |
 | `pagination` | 导航 | 128 | — | — | 0 | ⚠️ | `src/components/ui/pagination.tsx` |
 | `popover` | 反馈 | 49 | — | — | 0 | ⚠️ | `src/components/ui/popover.tsx` |

@@ -319,7 +319,7 @@ export const UI_CATALOG: UiCatalog = {
         }
       ],
       "usage": {
-        "count": 44,
+        "count": 45,
         "files": [
           "apps/web/src/components/ParamEditor.tsx",
           "apps/web/src/components/ProtocolEvidence.tsx",
@@ -349,6 +349,7 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/rules/RuleVersionList.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
           "apps/web/src/features/settings/LogicalModelCandidatesPanel.tsx",
+          "apps/web/src/features/settings/ModelGatewayAccessCard.tsx",
           "apps/web/src/features/tasks/JobsTable.tsx",
           "apps/web/src/layouts/TopBar.tsx",
           "apps/web/src/pages/Assets.tsx",
@@ -497,7 +498,7 @@ export const UI_CATALOG: UiCatalog = {
         }
       ],
       "usage": {
-        "count": 48,
+        "count": 49,
         "files": [
           "apps/web/src/components/ParamEditor.tsx",
           "apps/web/src/components/ProtocolParamOverrides.tsx",
@@ -535,6 +536,7 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/rules/RuleVersionList.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
           "apps/web/src/features/settings/LogicalModelCandidatesPanel.tsx",
+          "apps/web/src/features/settings/ModelGatewayAccessCard.tsx",
           "apps/web/src/features/tasks/JobsTable.tsx",
           "apps/web/src/layouts/TopBar.tsx",
           "apps/web/src/pages/Assets.tsx",
@@ -1260,7 +1262,7 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 21,
+        "count": 22,
         "files": [
           "apps/web/src/components/ParamEditor.tsx",
           "apps/web/src/components/ProtocolParamOverrides.tsx",
@@ -1278,6 +1280,7 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/rules/PromptRulesTab.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
           "apps/web/src/features/settings/LogicalModelCandidatesPanel.tsx",
+          "apps/web/src/features/settings/ModelGatewayAccessCard.tsx",
           "apps/web/src/pages/Assets.tsx",
           "apps/web/src/pages/ComicProjects.tsx",
           "apps/web/src/pages/RulesCenterPage.tsx",
@@ -1493,7 +1496,7 @@ export const UI_CATALOG: UiCatalog = {
       "asChild": false,
       "variants": [],
       "usage": {
-        "count": 16,
+        "count": 17,
         "files": [
           "apps/web/src/components/ui/field.tsx",
           "apps/web/src/components/ui/form.tsx",
@@ -1505,6 +1508,7 @@ export const UI_CATALOG: UiCatalog = {
           "apps/web/src/features/rules/PromptRulesTab.tsx",
           "apps/web/src/features/settings/BudgetRulesSection.tsx",
           "apps/web/src/features/settings/LogicalModelCandidatesPanel.tsx",
+          "apps/web/src/features/settings/ModelGatewayAccessCard.tsx",
           "apps/web/src/pages/Assets.tsx",
           "apps/web/src/pages/RulesCenterPage.tsx",
           "apps/web/src/pages/SettingsAppearance.tsx",
@@ -3667,15 +3671,15 @@ export const UI_CATALOG: UiCatalog = {
     ]
   },
   "scales": {
-    "scannedFiles": 180,
+    "scannedFiles": 181,
     "text": [
       {
         "value": "xs",
-        "count": 285
+        "count": 292
       },
       {
         "value": "sm",
-        "count": 183
+        "count": 184
       },
       {
         "value": "lg",
@@ -3707,23 +3711,23 @@ export const UI_CATALOG: UiCatalog = {
     "spacing": [
       {
         "value": "2",
-        "count": 610
+        "count": 616
       },
       {
         "value": "1",
-        "count": 384
+        "count": 385
       },
       {
         "value": "3",
-        "count": 381
+        "count": 383
       },
       {
         "value": "1.5",
-        "count": 273
+        "count": 275
       },
       {
         "value": "4",
-        "count": 230
+        "count": 232
       },
       {
         "value": "0.5",
@@ -3739,7 +3743,7 @@ export const UI_CATALOG: UiCatalog = {
       },
       {
         "value": "0",
-        "count": 34
+        "count": 35
       },
       {
         "value": "5",
@@ -3799,11 +3803,11 @@ export const UI_CATALOG: UiCatalog = {
     "radius": [
       {
         "value": "lg",
-        "count": 156
+        "count": 157
       },
       {
         "value": "xl",
-        "count": 146
+        "count": 147
       },
       {
         "value": "DEFAULT",

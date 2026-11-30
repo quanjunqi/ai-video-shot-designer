@@ -10,7 +10,7 @@
 - 组件 **42** 个 / 5098 行；死组件（零引用）**21** 个
 - 语义 token **76** 个；Tailwind 工具类映射 63 条；排版：字体 3 族 + prose 映射 36 条
 - 注记覆盖 **42/42**；展示页 demo 覆盖 **42/42**
-- 尺度实际用法：字号常用 xs(285)；离散步长 6 处（优先用尺度 token）
+- 尺度实际用法：字号常用 xs(292)；离散步长 6 处（优先用尺度 token）
 
 ## 按分类速查
 
@@ -41,7 +41,7 @@
 
 - 文件：`apps/web/src/components/ui/badge.tsx`（61 行）· 导出：`Badge`、`badgeVariants`
 - variant：`default` `secondary` `destructive` `outline` `success` `warning` `danger` `info` `muted`（默认 `default`）
-- 引用：44 处（`ParamEditor.tsx`、`ProtocolEvidence.tsx`、`ProtocolPreview.tsx` 等）
+- 引用：45 处（`ParamEditor.tsx`、`ProtocolEvidence.tsx`、`ProtocolPreview.tsx` 等）
 - **何时用**：展示简短状态或分类标签（已发布、草稿、失败），不承载操作
 - **别用**：可点击标签用 toggle；长文案用 item-description
 - 反例：❌ 用 badge 当按钮点（应换 button、toggle）（UC-006）；❌ 长文本不截断撑破卡片（R-UI-006）
@@ -53,7 +53,7 @@
 - variant：`default` `destructive` `outline` `secondary` `ghost`（默认 `default`）
 - size：`default` `sm` `lg` `icon`
 - 底座：`@radix-ui/react-slot` · 支持 `asChild`
-- 引用：48 处（`ParamEditor.tsx`、`ProtocolParamOverrides.tsx`、`EmptyState.tsx` 等）
+- 引用：49 处（`ParamEditor.tsx`、`ProtocolParamOverrides.tsx`、`EmptyState.tsx` 等）
 - **何时用**：触发一次明确动作（提交、打开弹窗、删除），页面主要操作入口
 - **别用**：跳转用 asChild 包 Link；别用 div 手写按钮（UC-006）
 - 反例：❌ 用 button 做链接导航（该用 asChild + Link）（UC-006）；❌ 自写颜色类不走 variant（UC-002）；❌ 请求中不禁用致重复提交（FE-API-005）
@@ -256,7 +256,7 @@
 #### `input`
 
 - 文件：`apps/web/src/components/ui/input.tsx`（22 行）· 导出：`Input`
-- 引用：21 处（`ParamEditor.tsx`、`ProtocolParamOverrides.tsx`、`input-group.tsx` 等）
+- 引用：22 处（`ParamEditor.tsx`、`ProtocolParamOverrides.tsx`、`input-group.tsx` 等）
 - **何时用**：单行文本、数字或密码输入，配合 label 使用
 - **别用**：多行用 textarea；选项多用 select；前缀用 input-group
 - 反例：❌ 只有 placeholder 没有 label 与 htmlFor（FE-A11Y-002）；❌ 错误态不置 aria-invalid（UC-004）；❌ 自写输入框替代 input（UC-006）
@@ -275,7 +275,7 @@
 
 - 文件：`apps/web/src/components/ui/label.tsx`（25 行）· 导出：`Label`
 - 底座：`@radix-ui/react-label`
-- 引用：16 处（`field.tsx`、`form.tsx`、`NewProjectDialog.tsx` 等）
+- 引用：17 处（`field.tsx`、`form.tsx`、`NewProjectDialog.tsx` 等）
 - **何时用**：为表单控件提供可点击文字标签，用 htmlFor 关联控件
 - **别用**：只做视觉说明时用 field-description，避免误关联焦点
 - 反例：❌ label 无 htmlFor 仅靠视觉对齐（FE-A11Y-002）；❌ 把 label 当区块标题用（应换 field-legend）（UC-005）

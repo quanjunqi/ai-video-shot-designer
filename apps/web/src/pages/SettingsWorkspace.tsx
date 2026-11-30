@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { DEV_ACTORS, useAuthStore, ROLE_RANK, type ActorRole } from '@/stores/useAuthStore';
 import { fetchWorkspaceMembers, type WorkspaceMember } from '@/features/settings/workspace-members';
 import { fetchWorkspaceInfo, type WorkspaceInfo } from '@/features/settings/workspace-info';
+import { ModelGatewayAccessCard } from '@/features/settings/ModelGatewayAccessCard';
 
 const ROLE_LABEL: Record<ActorRole, string> = { owner: 'Owner', admin: 'Admin', viewer: 'Viewer', member: 'Member' };
 
@@ -119,6 +120,8 @@ export default function SettingsWorkspacePage() {
           <span className="ml-auto text-2xs text-muted-foreground/70">P3 · 尚未开放</span>
         </div>
       </div>
+
+      {canManage && <ModelGatewayAccessCard />}
 
       {canManage && (
         <div className="space-y-4 rounded-xl border border-border bg-card p-4">

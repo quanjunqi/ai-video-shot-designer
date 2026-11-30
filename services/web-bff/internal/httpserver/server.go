@@ -75,6 +75,8 @@ func (s *server) Routes() http.Handler {
 	mux.HandleFunc("/api/v1/alerts/config", s.alertConfigProxy)
 	// A（Owner 2026-11-24）：网关可用模型清单，供阶段配置「用网关上的哪一个模型」。
 	mux.HandleFunc("/api/v1/gateway-models", s.gatewayModelsProxy)
+	// ADR-011：模型中心接入（工作区访问 Key 的状态/写入/移除），设置 > 工作区与成员。
+	mux.HandleFunc(gatewayAccessPath, s.workspaceGatewayAccess)
 	mux.HandleFunc("/api/v1/generate", s.generate)
 	mux.HandleFunc("/api/v1/channels/", s.channelProbe)
 	// 更具体的模式优先于上面的 "/api/v1/channels/"（Go 1.22 ServeMux 的最具体匹配）

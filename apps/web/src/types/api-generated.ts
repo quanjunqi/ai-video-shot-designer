@@ -710,6 +710,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/model-gateway-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 模型中心接入状态
+         * @description 转发到 workspace `GET /internal/v1/workspaces/{id}/model-gateway-access`。
+         *     只返回**非密文投影**：是否已配置、Key 末 4 位、轮换版本、更新时间。
+         *     Key 明文永远不下发浏览器（execution 经内部接口解密使用）。
+         *     权限：admin+。
+         *
+         */
+        get: operations["getModelGatewayAccess"];
+        /**
+         * 填写或轮换模型中心访问 Key
+         * @description 转发到 workspace `PUT …/model-gateway-access`。Key 以 AES-256-GCM 密文入库，
+         *     轮换时 `keyVersion` 自增。workspace 未注入 `WORKSPACE_CRED_KEY` 时返回
+         *     `503 GATEWAY_ACCESS_UNAVAILABLE`（fail-closed，绝不落明文）。权限：admin+。
+         *
+         */
+        put: operations["putModelGatewayAccess"];
+        post?: never;
+        /**
+         * 移除模型中心访问 Key
+         * @description 转发到 workspace `DELETE …/model-gateway-access`。移除后本工作区调用网关一律
+         *     `409 GATEWAY_KEY_MISSING`（未接入状态）。权限：admin+。
+         *
+         */
+        delete: operations["deleteModelGatewayAccess"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/models": {
         parameters: {
             query?: never;
@@ -1932,6 +1969,23 @@ export interface components {
             items: components["schemas"]["GatewayModel"][];
             /** @description 下一页游标；为 null 表示已到末页。 */
             next_cursor?: string | null;
+        };
+        /** @description 工作区模型中心访问 Key 的非密文投影。**不含任何 Key 明文**：
+         *     `keyHint` 只有末 4 位（短于 8 位时为 `****`），足够人眼区分轮换前后。
+         *      */
+        ModelGatewayAccessStatus: {
+            /** @description 是否已绑定 Key。 */
+            configured: boolean;
+            /** @description 末 4 位提示，如 `****ab12`；未配置时为空。 */
+            keyHint?: string;
+            /** @description 轮换版本（每次写入 +1）。 */
+            keyVersion: number;
+            /** @description 最近写入时间（UTC RFC3339）；未配置时缺省。 */
+            updatedAt?: string;
+        };
+        PutModelGatewayAccessRequest: {
+            /** @description 模型中心业务 Key（只在创建时展示一次的那个）；服务端加密入库，永不回显。 */
+            apiKey: string;
         };
         /** @description 平台共享模型目录快照（channels / models / templates）。 */
         CatalogDirectory: {
@@ -3770,6 +3824,75 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["UpstreamUnavailable"];
+        };
+    };
+    getModelGatewayAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 接入状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelGatewayAccessStatus"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["UpstreamUnavailable"];
+        };
+    };
+    putModelGatewayAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutModelGatewayAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description 已保存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelGatewayAccessStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["UpstreamUnavailable"];
+        };
+    };
+    deleteModelGatewayAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已移除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
             503: components["responses"]["UpstreamUnavailable"];
         };
     };

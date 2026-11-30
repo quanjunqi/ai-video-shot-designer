@@ -1079,6 +1079,61 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503': {$ref: '#/components/responses/UpstreamUnavailable'}
 
+  /api/v1/model-gateway-access:
+    get:
+      operationId: getModelGatewayAccess
+      tags: [工作区]
+      summary: 模型中心接入状态
+      description: |
+        转发到 workspace `GET /internal/v1/workspaces/{id}/model-gateway-access`。
+        只返回**非密文投影**：是否已配置、Key 末 4 位、轮换版本、更新时间。
+        Key 明文永远不下发浏览器（execution 经内部接口解密使用）。
+        权限：admin+。
+      x-upstream: {service: workspace, method: GET, path: '/internal/v1/workspaces/{workspace_id}/model-gateway-access'}
+      responses:
+        '200':
+          description: 接入状态
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModelGatewayAccessStatus'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/UpstreamUnavailable'}
+    put:
+      operationId: putModelGatewayAccess
+      tags: [工作区]
+      summary: 填写或轮换模型中心访问 Key
+      description: |
+        转发到 workspace `PUT …/model-gateway-access`。Key 以 AES-256-GCM 密文入库，
+        轮换时 `keyVersion` 自增。workspace 未注入 `WORKSPACE_CRED_KEY` 时返回
+        `503 GATEWAY_ACCESS_UNAVAILABLE`（fail-closed，绝不落明文）。权限：admin+。
+      x-upstream: {service: workspace, method: PUT, path: '/internal/v1/workspaces/{workspace_id}/model-gateway-access'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PutModelGatewayAccessRequest'}
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModelGatewayAccessStatus'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/UpstreamUnavailable'}
+    delete:
+      operationId: deleteModelGatewayAccess
+      tags: [工作区]
+      summary: 移除模型中心访问 Key
+      description: |
+        转发到 workspace `DELETE …/model-gateway-access`。移除后本工作区调用网关一律
+        `409 GATEWAY_KEY_MISSING`（未接入状态）。权限：admin+。
+      x-upstream: {service: workspace, method: DELETE, path: '/internal/v1/workspaces/{workspace_id}/model-gateway-access'}
+      responses:
+        '204': {description: 已移除}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/UpstreamUnavailable'}
+
   /api/v1/catalog/models:
     post:
       operationId: createCatalogModel
@@ -2924,6 +2979,29 @@ components:
         next_cursor:
           type: [string, 'null']
           description: 下一页游标；为 null 表示已到末页。
+
+    ModelGatewayAccessStatus:
+      type: object
+      description: |
+        工作区模型中心访问 Key 的非密文投影。**不含任何 Key 明文**：
+        `keyHint` 只有末 4 位（短于 8 位时为 `****`），足够人眼区分轮换前后。
+      required: [configured, keyVersion]
+      properties:
+        configured: {type: boolean, description: 是否已绑定 Key。}
+        keyHint: {type: string, description: '末 4 位提示，如 `****ab12`；未配置时为空。'}
+        keyVersion: {type: integer, description: 轮换版本（每次写入 +1）。}
+        updatedAt: {type: string, description: 最近写入时间（UTC RFC3339）；未配置时缺省。}
+      additionalProperties: false
+
+    PutModelGatewayAccessRequest:
+      type: object
+      required: [apiKey]
+      properties:
+        apiKey:
+          type: string
+          minLength: 1
+          description: 模型中心业务 Key（只在创建时展示一次的那个）；服务端加密入库，永不回显。
+      additionalProperties: false
 
     CatalogDirectory:
       type: object
