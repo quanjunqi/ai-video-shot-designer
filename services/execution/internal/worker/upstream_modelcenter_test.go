@@ -299,7 +299,7 @@ func TestModelCenterMissingKeyIsTerminal(t *testing.T) {
 	}))
 	defer credSrv.Close()
 	store := &fakeMCStore{}
-	mc := ModelCenterOptions{Creds: creds.NewClient(credSrv.URL, "t"), PollInterval: time.Millisecond, PublicBaseURL: "https://app.test"}
+	mc := ModelCenterOptions{Creds: creds.NewClient(credSrv.URL, "t"), PollInterval: time.Millisecond, PublicBaseURL: "https://app.test", ImageModelCode: "img-code"}
 	executeImageViaModelCenter(context.Background(), store, mc, imageJob(`{"runtime":{"prompt":"p"}}`))
 	done, ok, _, msg := store.snapshot()
 	if !done || ok || !strings.Contains(msg, "未配置模型中心访问 Key") {
@@ -313,11 +313,50 @@ func TestModelCenterMissingKeyIsTerminal(t *testing.T) {
 // 019 没跑（读 gateway_task_id 报错）：必须失败并指向迁移，不能当作「没提交过」去重发。
 func TestModelCenterMissingMigrationIsTerminal(t *testing.T) {
 	store := &fakeMCStore{gatewayErr: io.EOF}
-	mc := ModelCenterOptions{Creds: creds.NewClient("http://x.invalid", "t"), PublicBaseURL: "https://app.test"}
+	mc := ModelCenterOptions{Creds: creds.NewClient("http://x.invalid", "t"), PublicBaseURL: "https://app.test", ImageModelCode: "img-code"}
 	executeImageViaModelCenter(context.Background(), store, mc, imageJob(`{"runtime":{"prompt":"p"}}`))
 	done, ok, _, msg := store.snapshot()
 	if !done || ok || !strings.Contains(msg, "migration 019") {
 		t.Fatalf("应为终态且指向 019，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+}
+
+// 任务里带来 model_code（阶段上选的）：提交必须用它，而不是部署配置里的 ImageModelCode。
+func TestModelCenterUsesRuntimeModelCode(t *testing.T) {
+	h := newMCHarness(t, func(o *ModelCenterOptions) {}, func(w http.ResponseWriter, r *http.Request, h *mcHarness) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/tasks/t-1"):
+			_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"succeeded","files":[{"file_id":"out-1","width":8,"height":8,"bytes":9}]}`)
+		case strings.HasSuffix(r.URL.Path, "/files/out-1/download"):
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("PRODUCT"))
+		default:
+			t.Errorf("modelcenter: unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(404)
+		}
+	})
+	executeImageViaModelCenter(context.Background(), h.store, h.opts,
+		imageJob(`{"modelId":"ignored","runtime":{"prompt":"雾夜钟楼","model_code":"stage-pick"}}`))
+
+	if _, ok, _, msg := h.store.snapshot(); !ok {
+		t.Fatalf("应成功，msg=%q", msg)
+	}
+	if h.submitBody["model_code"] != "stage-pick" {
+		t.Fatalf("提交体应使用任务里的 model_code，实际 = %+v", h.submitBody)
+	}
+}
+
+// 任务和部署配置都没有模型码：明确失败，不猜一个模型去花钱，也不提交。
+func TestModelCenterMissingModelCodeIsTerminal(t *testing.T) {
+	h := newMCHarness(t, func(o *ModelCenterOptions) { o.ImageModelCode = "" }, nil)
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, imageJob(`{"runtime":{"prompt":"雾夜钟楼"}}`))
+	done, ok, _, msg := h.store.snapshot()
+	if !done || ok || !strings.Contains(msg, "image model code is not configured") {
+		t.Fatalf("应为终态并说明缺模型码，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+	if got := atomic.LoadInt32(&h.submits); got != 0 {
+		t.Fatalf("缺模型码不应提交，submits=%d", got)
 	}
 }
 

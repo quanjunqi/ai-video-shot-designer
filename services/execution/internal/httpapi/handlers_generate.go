@@ -40,14 +40,7 @@ func (h Handler) generate(w http.ResponseWriter, r *http.Request) {
 	requestID := genRequestID()
 	startTime := time.Now()
 	r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
-	var in struct {
-		ModelID    string         `json:"modelId"`
-		Modality   string         `json:"modality"`
-		Mode       string         `json:"mode"`
-		Input      map[string]any `json:"input"`
-		Parameters map[string]any `json:"parameters"`
-		Metadata   map[string]any `json:"metadata"`
-	}
+	var in generateRequest
 	var (
 		product   string
 		projectID string
@@ -97,11 +90,6 @@ func (h Handler) generate(w http.ResponseWriter, r *http.Request) {
 			alertCancel()
 		}
 	}
-	if h.Catalog == nil || h.Creds == nil || h.EngineClient == nil {
-		writeAudit("failed", nil, "execution engine not configured", "", "")
-		writeError(w, 503, "EXECUTION_UNAVAILABLE", "execution engine not configured")
-		return
-	}
 	// Extract product context from metadata
 	product = ""
 	projectID = ""
@@ -141,6 +129,20 @@ func (h Handler) generate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if h.checkQuotaAndBudget(r.Context(), w, ws, writeAudit) {
+		return
+	}
+
+	// 图片走模型网关：阶段选出来的模型直接随 job 交给 worker 的 modelcenter 执行器，
+	// 本进程不再解析本地目录。放在配额之后、目录之前 —— 配额对所有图片一视同仁。
+	if h.GatewayImages && (in.Modality == "" || in.Modality == "image") {
+		h.generateImageViaGateway(w, r, ws, actor, in, projectID, episodeID, assetID,
+			func(status, jobID, errMsg string) { writeAudit(status, nil, errMsg, jobID, "") })
+		return
+	}
+
+	if h.Catalog == nil || h.Creds == nil || h.EngineClient == nil {
+		writeAudit("failed", nil, "execution engine not configured", "", "")
+		writeError(w, 503, "EXECUTION_UNAVAILABLE", "execution engine not configured")
 		return
 	}
 

@@ -211,6 +211,7 @@
 | P1-c | 图片任务的 modelcenter 执行分支（`internal/worker/upstream_modelcenter.go`）：取工作区 Key → 参考图/原图/蒙版上传成模型中心私有文件 → 提交（202）→ **立刻落 `gateway_task_id`** → 轮询（`unknown` 不判终态、读失败不算任务失败）→ 下载（64MiB 上限）→ 转存 asset → 结果写成 `output.image_urls.N`（绝对 URL 走 BFF `/api/v1/assets/{id}/content`）。配套：`modelcenter.UploadFile`（multipart `model_code`+`file`）、`artifact.PersistContent`（无 URL，直接建会话-上传-提交）、`job.GatewayTask/RecordGatewayTask`、`worker.Options` 与 `Run` 装配 | `go build/vet ./...` 全绿；新增 9 例（multipart 契约、PersistContent 不下载、主路径 edit+file_id+产物键与「结果里没有 modelId」、续跑不重发、提交未知不重发不重试、未配 Key 终态、019 未应用终态） |
 | P1-e | **文本执行单轨化（2026-11-30）**：`POST /internal/v1/tasks/run` 的 `messages` 分支直接转模型中心 `POST /internal/ai/v1/chat`（`modelcenter.Chat` 非流式 + `httpapi/handlers_run_chat.go`），不再按本地目录解析 `modelId`；响应保持旧形状，网关结果映射成 `extracted["choices.0.message.content"]`。未绑 Key 409、网关未配置 503、网关错误透传、不重试；对话用独立 5min 客户端 | `go build/vet ./...`、`go test ./...`（execution 全包绿）；新增 6 例（chat 契约请求体/可选参数不下发/本地校验/错误明细保留/空内容判失败 + 路由到网关/409/503/422 形状） |
 | P2 | 前端只保留漫剧导演工坊：删 5 个模型中心页 + 3 个通用创作页 + `features/models`、`features/model-center`、`features/genworkbench`（仅保留 `result-utils.ts`，漫剧阶段与任务详情在用）、`CurationPanel/curation`、创作草稿 store/hook 与 23 个相关测试；首页去「创作启动区/创作广场」；侧栏 5 个入口；旧深链 `/create/*`、`/models/*` → `/comic/projects`；设置中心旧重定向表的 8 条模型中心落点改指 `/comic/projects` | `npm run gate`（0 error / 0 warning）、`npm run ui:check`（42 组件 / 死组件 21，`collapsible` 转零业务引用已记债）、`npm test`（node 51 全绿）、`npm run build`、`npm run api:check` 全绿 |
+| P1-f | **图片单轨化（2026-11-30）**：`POST /v1/generate` 在 `EXECUTION_UPSTREAM=modelcenter` 且配了网关地址时（`Handler.GatewayImages`）跳过目录解析，直接落 `kind="image"` job 返回 202 `{task_id,status,poll_url}`，交付复用 P1-c（不在 handler 里另写同步生图）。阶段选的 `model_code` 随 runtime 下发，worker `mcModelCode` 优先用它、缺省回落 `IMAGE_MODEL_CODE`、两者皆空判终态失败（不猜模型）；参考图上传用同一模型码。前端 `useFakeGeneration` 改 `api.generate` + 轮询 + `resolveTaskResult`。回滚：`EXECUTION_UPSTREAM=legacy` 或清空网关地址 | `go build/vet/test ./...` 全绿；新增 4 例（runtime 模型码优先、缺模型码终态且不提交、202 建 job 透传归因/参数、缺 prompt 422）；前端 `gate`/`test`/`build`/`ui:check`/`api:check` 全绿 |
 
 P0 的原则（比接口更重要）：**应用侧不认识模型**。没有模型清单、没有能力矩阵、没有价格；
 `/api/v1/models` 这类接口一律不做，P2 会连带删掉前端 5 个模型页（含 `ModelMarket`）。
@@ -221,8 +222,8 @@ P0 与原计划的差异：①原第 3 条 BFF 模型库代理已按 Owner 第 5
 `MODEL_GATEWAY_KEY` 改为**每工作区一条 Key、加密存在 workspace 库**（env 只留基址），
 Key 永不进 env 文件、不进日志、不回显（只露末 4 位）。
 
-未做（仍按上表阶段推进）：P1-d（双跑对照）、图片的同步测试路径迁模型中心（`/tasks/run` 的非 `messages`
-payload 仍走 legacy 目录解析；P1-e 只迁了文本）、后端网关控制面与表物理删除（P3）、生产灰度（P4）。
+未做（仍按上表阶段推进）：P1-d（双跑对照）；`/tasks/run` 的非 `messages` 图片 payload 仍按旧目录解析
+（P1-f 只迁了 `/v1/generate` 这条主路径，测试入口的同步图片调用未动）；后端网关控制面与表物理删除（P3）、生产灰度（P4）。
 
 P1-a 的开关默认拒绝而不是「先跑起来再说」：`worker` 目前只有 legacy 一条执行路径，
 若 `modelcenter` 被接受后仍走 legacy，运维会以为已经切过去——这比启动失败更难发现。

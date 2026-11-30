@@ -205,7 +205,17 @@
   失败语义：未绑 Key → 409 `GATEWAY_KEY_MISSING`，网关未配置 → 503 `GATEWAY_NOT_CONFIGURED`，
   网关错误码/文案原样透传（如 404 `MODEL_NOT_FOUND`），**不重试**（文本重发即重复计费）。
   对话走单独的 `5min` HTTP 客户端（路由外层仍是 300s ctx），避免清单用的 30s 掐断长文本。
-  已知边界：图片的同步测试路径（`prompt` payload）仍走 legacy 目录解析，图片单轨化未做。
+  已知边界：图片当时仍走 legacy 目录解析（2026-11-30 已收口：见下一条「图片单轨化」）。
+- **图片单轨化（2026-11-30）**：`POST /v1/generate` 在 `EXECUTION_UPSTREAM=modelcenter` 且配了网关地址时
+  （`Handler.GatewayImages`），图片请求**不再解析本地目录**，直接落 `kind="image"` job 返回 202
+  `{task_id,status,poll_url}`，由 worker 的 modelcenter 执行器跑提交 → 轮询 → 下载 → 转存 ——
+  交付只保留这一份实现，handler 不另写同步生图（避免第二条会分叉的路径）。
+  **阶段选的模型随任务走**：runtime 带 `model_code`，worker 优先用它（`mcModelCode`），缺省才回落
+  `IMAGE_MODEL_CODE`；两者都空 ⇒ 终态失败「image model code is not configured」，不猜模型去花钱。
+  参考图/原图/蒙版上传也用同一个模型码（模型中心按模型校验上传权限）。
+  前端 `useFakeGeneration` 由同步 `runModelTest` 改为 `api.generate` + 轮询 `getTask` +
+  `resolveTaskResult` 取 `output.image_urls.0`，与角色变体立绘同一条路径；顺带删掉调试 `console.log`。
+  回滚：`EXECUTION_UPSTREAM=legacy` 或清空网关地址即回到旧同步路径。
 - **模型选择器的真实渲染缺陷（1440 视口实拍才暴露）**：`StageModelPicker` 由 `w-auto` 改定宽
   `172px` + 省略（闭合态只显示 `display_name`，`model_code` 只在展开列表里看），去掉自加的重复
   `ChevronDown`；`CharacterStage` 头部改 `flex-wrap`、左侧统计与标签 `whitespace-nowrap`、工具组

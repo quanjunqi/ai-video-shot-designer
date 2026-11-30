@@ -107,6 +107,13 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 		mcFail(ctx, s, j, "missing prompt in payload.runtime")
 		return
 	}
+	// 用哪个图片模型：任务里带来的 model_code 优先（阶段上选的就是它），否则退回部署配置。
+	// 空值明确失败——不猜、不回落到别的模型（猜模型 = 悄悄换供应商花钱）。
+	modelCode, err := mcModelCode(mc, runtime)
+	if err != nil {
+		mcFail(ctx, s, j, err.Error())
+		return
+	}
 
 	// 断点续跑锚点：先读 019 两列。列不存在（迁移没跑）就直接失败并说清怎么修，
 	// 绝不因为读不到就当作没提交过——那会重发、重复计费。
@@ -136,7 +143,7 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 	}
 
 	// 参考图 / 原图 / 蒙版先上传成模型中心文件。这一步失败发生在提交之前，可安全重试。
-	sourceID, maskID, refIDs, err := mcUploadImages(ctx, mc, client, runtime)
+	sourceID, maskID, refIDs, err := mcUploadImages(ctx, mc, client, runtime, modelCode)
 	if err != nil {
 		mcRetry(ctx, s, j, "modelcenter: upload reference images: "+err.Error())
 		return
@@ -156,7 +163,7 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 	}
 	in := mcImageInput(runtime, prompt, refIDs, sourceID, maskID)
 
-	task, err := client.CreateImageTask(ctx, mc.ImageModelCode, operation, in)
+	task, err := client.CreateImageTask(ctx, modelCode, operation, in)
 	if err != nil {
 		var apiErr *modelcenter.APIError
 		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 && !apiErr.ExecutionUncertain {
@@ -281,23 +288,24 @@ func mcDeliver(ctx context.Context, s mcStore, mc ModelCenterOptions, client *mo
 }
 
 // mcUploadImages 把参考图/原图/蒙版上传成模型中心文件。返回的顺序与输入一致。
-func mcUploadImages(ctx context.Context, mc ModelCenterOptions, client *modelcenter.Client, runtime map[string]interface{}) (sourceID, maskID string, refIDs []string, err error) {
+// modelCode 与提交时用的是同一个：模型中心按模型校验上传权限，两边不一致会被拒。
+func mcUploadImages(ctx context.Context, mc ModelCenterOptions, client *modelcenter.Client, runtime map[string]interface{}, modelCode string) (sourceID, maskID string, refIDs []string, err error) {
 	refs := mcURLList(runtime, "reference_images")
 	for i, u := range refs {
-		id, upErr := mcUploadOne(ctx, mc, client, u, fmt.Sprintf("reference-%d", i+1))
+		id, upErr := mcUploadOne(ctx, mc, client, u, fmt.Sprintf("reference-%d", i+1), modelCode)
 		if upErr != nil {
 			return "", "", nil, fmt.Errorf("reference[%d]: %w", i, upErr)
 		}
 		refIDs = append(refIDs, id)
 	}
 	if u, ok := runtime["source_image"].(string); ok && strings.TrimSpace(u) != "" {
-		sourceID, err = mcUploadOne(ctx, mc, client, u, "source")
+		sourceID, err = mcUploadOne(ctx, mc, client, u, "source", modelCode)
 		if err != nil {
 			return "", "", nil, fmt.Errorf("source_image: %w", err)
 		}
 	}
 	if u, ok := runtime["mask_image"].(string); ok && strings.TrimSpace(u) != "" {
-		maskID, err = mcUploadOne(ctx, mc, client, u, "mask")
+		maskID, err = mcUploadOne(ctx, mc, client, u, "mask", modelCode)
 		if err != nil {
 			return "", "", nil, fmt.Errorf("mask_image: %w", err)
 		}
@@ -305,16 +313,29 @@ func mcUploadImages(ctx context.Context, mc ModelCenterOptions, client *modelcen
 	return sourceID, maskID, refIDs, nil
 }
 
-func mcUploadOne(ctx context.Context, mc ModelCenterOptions, client *modelcenter.Client, rawURL, name string) (string, error) {
+func mcUploadOne(ctx context.Context, mc ModelCenterOptions, client *modelcenter.Client, rawURL, name, modelCode string) (string, error) {
 	content, contentType, err := mcFetchImage(ctx, mc.Downloader, rawURL, mc.MaxImageBytes(), mc.PublicBaseURL)
 	if err != nil {
 		return "", err
 	}
-	f, err := client.UploadFile(ctx, mc.ImageModelCode, name, content, contentType)
+	f, err := client.UploadFile(ctx, modelCode, name, content, contentType)
 	if err != nil {
 		return "", err
 	}
 	return f.FileID, nil
+}
+
+// mcModelCode 决定这次用网关上的哪个图片模型。
+// 任务 runtime 里的 model_code 优先（阶段上选的就是它）；没有才退回部署配置。
+// 两者都空 ⇒ 明确失败，绝不猜一个模型去花钱。
+func mcModelCode(mc ModelCenterOptions, runtime map[string]interface{}) (string, error) {
+	if v, ok := runtime["model_code"].(string); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v), nil
+	}
+	if code := strings.TrimSpace(mc.ImageModelCode); code != "" {
+		return code, nil
+	}
+	return "", errors.New("modelcenter: image model code is not configured (job runtime has no model_code)")
 }
 
 // MaxImageBytes 是参考图上限（测试与调用方共用同一口径）。

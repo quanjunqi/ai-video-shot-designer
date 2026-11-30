@@ -302,6 +302,9 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 		// 只在配置了模型中心地址时开放该路由；否则 503，不退回本地目录。
 		GatewayBaseURL: cfg.ModelGatewayURL,
 		GatewayHTTP:    &http.Client{Timeout: 30 * time.Second},
+		// 图片生成也走网关：仅在开启 modelcenter 执行且配置了网关地址时。
+		// 否则 503/旧行为，不把 job 交给解析不到模型的执行器。
+		GatewayImages: cfg.Upstream == worker.UpstreamModelCenter && cfg.ModelGatewayURL != "",
 	}
 	return &App{
 		cfg:           cfg,

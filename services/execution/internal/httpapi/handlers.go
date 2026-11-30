@@ -61,6 +61,9 @@ type Handler struct {
 	GatewayBaseURL string
 	// GatewayHTTP 用于读取模型清单；为 nil 时用默认超时客户端。
 	GatewayHTTP *http.Client
+	// GatewayImages 为真时图片生成也交给网关（EXECUTION_UPSTREAM=modelcenter 且配置了网关）。
+	// 为假时走本地目录的旧行为，便于回滚。
+	GatewayImages bool
 }
 
 type Store interface {
