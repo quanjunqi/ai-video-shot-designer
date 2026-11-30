@@ -163,7 +163,8 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 	}
 	in := mcImageInput(runtime, prompt, refIDs, sourceID, maskID)
 
-	task, err := client.CreateImageTask(ctx, modelCode, operation, in)
+	// 幂等键用执行 Job 的 ID：同一 Job 重跑只会拿回同一个网关任务，不会二次计费。
+	task, err := client.CreateImageTask(ctx, modelCode, operation, in, j.ID)
 	if err != nil {
 		var apiErr *modelcenter.APIError
 		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 && !apiErr.ExecutionUncertain {

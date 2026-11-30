@@ -186,7 +186,10 @@ func (e *APIError) Error() string {
 //
 // 调用方必须在持久化受理记录后再对外返回成功——模型中心的 task_id 是唯一
 // 可回查依据，丢它就等于丢失任务。
-func (c *Client) CreateImageTask(ctx context.Context, modelCode, operation string, input ImageInput) (ImageTask, error) {
+//
+// idempotencyKey 必须是同一业务任务稳定不变的值（本仓库用执行 Job 的 ID）：
+// 模型中心按 Key + 请求指纹去重，重试同一 Job 会拿回同一个 task_id，不会二次计费。
+func (c *Client) CreateImageTask(ctx context.Context, modelCode, operation string, input ImageInput, idempotencyKey string) (ImageTask, error) {
 	var out ImageTask
 	if !c.Configured() {
 		return out, ErrNotConfigured
@@ -194,12 +197,15 @@ func (c *Client) CreateImageTask(ctx context.Context, modelCode, operation strin
 	if operation != "generate" && operation != "edit" {
 		return out, fmt.Errorf("modelcenter: unsupported image operation %q", operation)
 	}
+	if strings.TrimSpace(idempotencyKey) == "" {
+		return out, errors.New("modelcenter: idempotency key is required")
+	}
 	payload := struct {
 		ModelCode string     `json:"model_code"`
 		Operation string     `json:"operation"`
 		Input     ImageInput `json:"input"`
 	}{ModelCode: modelCode, Operation: operation, Input: input}
-	if err := c.doJSON(ctx, http.MethodPost, BasePath+"/images", payload, &out); err != nil {
+	if err := c.doJSONWithIdempotency(ctx, http.MethodPost, BasePath+"/images", payload, &out, idempotencyKey); err != nil {
 		return ImageTask{}, err
 	}
 	return out, nil
@@ -362,6 +368,30 @@ func (c *Client) doJSON(ctx context.Context, method, path string, payload any, o
 }
 
 func (c *Client) send(ctx context.Context, method, path string, payload any) (*http.Response, error) {
+	return c.sendWithIdempotency(ctx, method, path, payload, "")
+}
+
+// doJSONWithIdempotency 在 doJSON 基础上附带 Idempotency-Key（模型中心图片提交必填）。
+func (c *Client) doJSONWithIdempotency(ctx context.Context, method, path string, payload any, out any, idempotencyKey string) error {
+	resp, err := c.sendWithIdempotency(ctx, method, path, payload, idempotencyKey)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return decodeAPIError(resp)
+	}
+	if out == nil || resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	dec := json.NewDecoder(io.LimitReader(resp.Body, 8<<20))
+	if err := dec.Decode(out); err != nil {
+		return fmt.Errorf("modelcenter: decode %s %s: %w", method, path, err)
+	}
+	return nil
+}
+
+func (c *Client) sendWithIdempotency(ctx context.Context, method, path string, payload any, idempotencyKey string) (*http.Response, error) {
 	var body io.Reader
 	if payload != nil {
 		raw, err := json.Marshal(payload)
@@ -381,6 +411,9 @@ func (c *Client) send(ctx context.Context, method, path string, payload any) (*h
 	}
 	if rid := observability.RequestIDFrom(ctx); rid != "" {
 		req.Header.Set(observability.HeaderRequestID, rid)
+	}
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

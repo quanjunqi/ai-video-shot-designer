@@ -28,6 +28,9 @@ func TestCreateImageTaskPostsContractPayload(t *testing.T) {
 		if ct := r.Header.Get("Content-Type"); ct != "application/json" {
 			t.Errorf("content-type = %q", ct)
 		}
+		if key := r.Header.Get("Idempotency-Key"); key != "job-1" {
+			t.Errorf("idempotency-key = %q, want job-1", key)
+		}
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &body)
 		w.Header().Set("Content-Type", "application/json")
@@ -38,7 +41,7 @@ func TestCreateImageTaskPostsContractPayload(t *testing.T) {
 
 	w := 1024
 	hgt := 1536
-	task, err := client.CreateImageTask(context.Background(), "gpt-image-2", "generate", ImageInput{Prompt: "雾夜钟楼", Width: &w, Height: &hgt})
+	task, err := client.CreateImageTask(context.Background(), "gpt-image-2", "generate", ImageInput{Prompt: "雾夜钟楼", Width: &w, Height: &hgt}, "job-1")
 	if err != nil {
 		t.Fatalf("CreateImageTask: %v", err)
 	}
@@ -59,7 +62,7 @@ func TestCreateImageTaskPostsContractPayload(t *testing.T) {
 
 func TestCreateImageTaskRejectsUnknownOperation(t *testing.T) {
 	client := New("http://example.invalid", "k", nil)
-	if _, err := client.CreateImageTask(context.Background(), "m-1", "upscale", ImageInput{Prompt: "x"}); err == nil {
+	if _, err := client.CreateImageTask(context.Background(), "m-1", "upscale", ImageInput{Prompt: "x"}, "job-2"); err == nil {
 		t.Fatal("expected error for unsupported operation")
 	}
 }
@@ -72,7 +75,7 @@ func TestAPIErrorKeepsContractDetail(t *testing.T) {
 	}))
 	defer closeSrv()
 
-	_, err := client.CreateImageTask(context.Background(), "gpt-image-2", "generate", ImageInput{Prompt: "x"})
+	_, err := client.CreateImageTask(context.Background(), "gpt-image-2", "generate", ImageInput{Prompt: "x"}, "job-3")
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("err type = %T (%v)", err, err)
