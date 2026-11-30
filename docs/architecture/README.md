@@ -13,6 +13,11 @@
 | [data-model.md](data-model.md) | ER 图（4 个库、23 张表） | 数据存在哪？表之间怎么关联？ |
 | [state-machines.md](state-machines.md) | 状态机 | 任务与产物如何流转？哪些状态是终态？ |
 | [deployment.md](deployment.md) | 部署拓扑 | 本地怎么跑？目标生产形态是什么？ |
+| [remove-gateway-migration.md](remove-gateway-migration.md) | 去网关迁移方案（待确认） | 哪些是网关、删什么、怎么分阶段切到模型中心？ |
+| [app-service-after-model-center.md](app-service-after-model-center.md) | 去网关后的业务架构（Mermaid + 导出图） | 改完之后谁调谁？模型知识去了哪？一次生成走哪条路？ |
+
+> `app-service-after-model-center.md` 另附 [`diagrams/`](diagrams/) 下的 SVG（纯文本，无渲染依赖）与 PNG 快照，
+> 供离线评审；**权威版本是 md 里的 Mermaid**，图与代码不一致时按本文「阅读约定」处理。
 
 ## 阅读约定
 

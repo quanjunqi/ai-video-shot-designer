@@ -47,12 +47,25 @@ func wsOf(j job.Job) string {
 	return j.WorkspaceID
 }
 
+// 执行面枚举（ADR-011 P1）。空值视为 legacy：老部署不写这个变量也要照常跑。
+const (
+	UpstreamLegacy      = "legacy"
+	UpstreamModelCenter = "modelcenter"
+)
+
+// Options 是执行面的装配结果。零值 = legacy，行为与切换前完全一致。
+type Options struct {
+	Upstream    string
+	ModelCenter ModelCenterOptions
+}
+
 // Run 是 worker 主循环：轮询队列 → 翻转 queued→running → 执行 → 审计终态。
 // 由 cmd 以 goroutine 启动（并发闸门与容量由调用方装配）。
 // brk 是单元熔断 Store（T4）；为 nil 时熔断语义不生效（fail-open）。
 // holds 是预算预扣/结算状态机（T3）；为 nil 时不预扣（fail-open）。
 // Run 启动 worker 主循环。alertEval 为 nil 时 T11 告警不生效（fail-open）。
-func Run(s job.Store, cat *catalog.Client, cred *creds.Client, client *http.Client, gate *job.Semaphore, as *audit.Store, brk *breaker.Store, holds budget.HoldsStore, alertEval *alert.Evaluator) {
+// opts 决定执行面（legacy / modelcenter）；零值即 legacy。
+func Run(s job.Store, cat *catalog.Client, cred *creds.Client, client *http.Client, gate *job.Semaphore, as *audit.Store, brk *breaker.Store, holds budget.HoldsStore, alertEval *alert.Evaluator, opts Options) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	// Track jobs currently being executed to avoid duplicate dispatch
@@ -94,7 +107,7 @@ func Run(s job.Store, cat *catalog.Client, cred *creds.Client, client *http.Clie
 				defer gate.Release()
 				defer executing.Delete(job.ID)
 				Logger.Info("goroutine finished", "job_id", job.ID)
-				executeJob(ctx, s, cat, cred, client, job, as, brk, holds, alertEval)
+				executeJob(ctx, s, cat, cred, client, job, as, brk, holds, alertEval, opts)
 			}(j, jobCtx, jobCancel)
 		}
 	}
@@ -103,7 +116,7 @@ func Run(s job.Store, cat *catalog.Client, cred *creds.Client, client *http.Clie
 // executeJob runs a single job through the engine and updates its status.
 // brk 为 nil 时熔断语义不生效（fail-open）；holds 为 nil 时不预扣（fail-open）；
 // alertEval 为 nil 时 T11 告警不生效（fail-open）。
-func executeJob(ctx context.Context, s job.Store, cat *catalog.Client, cred *creds.Client, client *http.Client, j job.Job, as *audit.Store, brk *breaker.Store, holds budget.HoldsStore, alertEval *alert.Evaluator) {
+func executeJob(ctx context.Context, s job.Store, cat *catalog.Client, cred *creds.Client, client *http.Client, j job.Job, as *audit.Store, brk *breaker.Store, holds budget.HoldsStore, alertEval *alert.Evaluator, opts Options) {
 	// holdID 在模型解析后填入；panic/终态时据此退扣（fail-open：退扣失败只告警不阻断）。
 	var holdID string
 	defer func() {
@@ -123,12 +136,21 @@ func executeJob(ctx context.Context, s job.Store, cat *catalog.Client, cred *cre
 		}
 	}()
 
+	// ADR-011 P1-c：执行面分流。只有图片任务迁到模型中心；其它 kind 仍走 legacy，
+	// 并且**逐条打日志**说明没迁移——不做静默换路径（运维必须能看出来）。
+	if opts.Upstream == UpstreamModelCenter {
+		if j.Kind == "image" {
+			executeImageViaModelCenter(ctx, s, opts.ModelCenter, j)
+			return
+		}
+		Logger.Info("upstream: kind not migrated to model center yet, using legacy path", "job_id", j.ID, "kind", j.Kind)
+	}
+
 	if cat == nil || cred == nil {
 		auditTerminal(ctx, as, j, false, "execution engine not configured", nil)
 		_ = s.Complete(ctx, j.ID, false, nil, "execution engine not configured")
 		return
 	}
-
 	// Parse payload
 	var payload jobPayload
 	if len(j.IntentPayload) > 0 && string(j.IntentPayload) != "null" {

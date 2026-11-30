@@ -113,7 +113,33 @@ func (c *Client) Persist(ctx context.Context, opts PersistOptions) (PersistResul
 		return PersistResult{}, fmt.Errorf("artifact: source exceeds %d bytes", max)
 	}
 
-	// 2. 创建上传会话。
+	// 2~4. 建上传会话 → 上传内容 → 提交（与 PersistContent 共用同一段）。
+	return c.PersistContent(ctx, opts, body, contentType)
+}
+
+// PersistContent 把**已经在内存里**的产物落进 asset（建会话 → 上传 → 提交）。
+//
+// 存在的理由（ADR-011 P1-c）：模型中心的产物是私有文件，只能带 Key 从
+// /internal/ai/v1/files/{id}/download 读，浏览器拿不到；同时它不是 URL，
+// 所以 Persist（先下载再转存）用不上。调用方负责读流并限制大小。
+func (c *Client) PersistContent(ctx context.Context, opts PersistOptions, content []byte, contentType string) (PersistResult, error) {
+	if c.AssetBaseURL == "" || c.Token == "" {
+		return PersistResult{}, fmt.Errorf("artifact: asset client not configured (base_url/token empty)")
+	}
+	if c.AssetHTTP == nil {
+		return PersistResult{}, fmt.Errorf("artifact: asset http client not configured")
+	}
+	if len(content) == 0 {
+		return PersistResult{}, fmt.Errorf("artifact: empty content")
+	}
+	max := c.MaxBytes
+	if max <= 0 {
+		max = DefaultMaxBytes
+	}
+	if int64(len(content)) > max {
+		return PersistResult{}, fmt.Errorf("artifact: content exceeds %d bytes", max)
+	}
+
 	kind := strings.TrimSpace(opts.Kind)
 	if kind == "" {
 		kind = "other"
@@ -121,6 +147,9 @@ func (c *Client) Persist(ctx context.Context, opts PersistOptions) (PersistResul
 	name := strings.TrimSpace(opts.Name)
 	if name == "" {
 		name = "artifact-" + time.Now().Format("20060102-150405")
+	}
+	if strings.TrimSpace(contentType) == "" {
+		contentType = "application/octet-stream"
 	}
 	up, err := c.createUpload(ctx, uploadInput{
 		ProjectID: opts.ProjectID,
@@ -135,12 +164,10 @@ func (c *Client) Persist(ctx context.Context, opts PersistOptions) (PersistResul
 		return PersistResult{}, fmt.Errorf("artifact: create upload: %w", err)
 	}
 
-	// 3. 上传内容。
-	if err := c.putContent(ctx, up.ID, body, contentType, opts.WorkspaceID); err != nil {
+	if err := c.putContent(ctx, up.ID, content, contentType, opts.WorkspaceID); err != nil {
 		return PersistResult{}, fmt.Errorf("artifact: put content: %w", err)
 	}
 
-	// 4. 提交（asset 校验哈希、落库、建 MinIO 对象）。
 	as, err := c.commit(ctx, up.ID, opts.WorkspaceID)
 	if err != nil {
 		return PersistResult{}, fmt.Errorf("artifact: commit: %w", err)

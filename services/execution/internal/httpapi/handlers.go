@@ -56,6 +56,11 @@ type Handler struct {
 	BudgetHolds budget.HoldsStore
 	// Alert 是 T11 告警评估器（错误率突增/熔断/同步失败 → webhook）。为 nil 时告警路由 503。
 	Alert *alert.Evaluator
+	// GatewayBaseURL 是模型中心运行接口根地址（A：阶段上配置「用网关上的哪一个模型」）。
+	// 为空时 gateway-models 路由 503，不静默退回本地目录。
+	GatewayBaseURL string
+	// GatewayHTTP 用于读取模型清单；为 nil 时用默认超时客户端。
+	GatewayHTTP *http.Client
 }
 
 type Store interface {
@@ -93,6 +98,9 @@ func (h Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /internal/v1/audit/health", h.listHealth)
 	// T11 告警配置（错误率阈值/窗口/冷却/webhook）：读取即默认，PUT 落库。
 	mux.HandleFunc("GET /internal/v1/alerts/config", h.getAlertConfig)
+	// A（Owner 2026-11-24）：读取网关「本工作区可用模型」清单，供阶段配置用哪一个模型。
+	// 只读 model_code / 显示名 / 能力 / 执行模式；不含供应商、渠道、单价。
+	mux.HandleFunc("GET /internal/v1/gateway-models", h.gatewayModels)
 	mux.HandleFunc("PUT /internal/v1/alerts/config", h.putAlertConfig)
 	// T11 同步失败告警触发（BFF channelSync 转发失败时上报）。
 	mux.HandleFunc("POST /internal/v1/alerts/sync-failure", h.notifySyncFailure)

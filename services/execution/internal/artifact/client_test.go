@@ -223,3 +223,59 @@ func TestPersistNotConfigured(t *testing.T) {
 		t.Fatal("expected not-configured error")
 	}
 }
+
+// PersistContent 是 modelcenter 分支专用的入口（产物在内存里，没有 URL 可下载）。
+// 这里只锁「不下载就直接建会话→上传→提交」这条路径，以及空内容的拒绝。
+func TestPersistContentSkipsDownload(t *testing.T) {
+	var downloadHits int32
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&downloadHits, 1)
+		_, _ = io.WriteString(w, "x")
+	}))
+	defer src.Close()
+
+	var putBody string
+	asset := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/uploads"):
+			w.WriteHeader(201)
+			_, _ = io.WriteString(w, `{"id":"upl_c","object_key":"k","status":"uploading"}`)
+		case r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/content"):
+			raw, _ := io.ReadAll(r.Body)
+			putBody = string(raw)
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/commit"):
+			w.WriteHeader(200)
+			_, _ = io.WriteString(w, `{"id":"ast_c","object_key":"k","byte_size":7,"status":"ready"}`)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer asset.Close()
+
+	c := &Client{
+		AssetBaseURL: asset.URL,
+		Token:        "t",
+		AssetHTTP:    asset.Client(),
+		Downloader:   src.Client(),
+		CheckURL:     func(string) error { return nil },
+	}
+	res, err := c.PersistContent(context.Background(), PersistOptions{WorkspaceID: "ws", ActorID: "u", Kind: "image", Name: "n"}, []byte("IMG"), "image/png")
+	if err != nil {
+		t.Fatalf("PersistContent: %v", err)
+	}
+	if res.AssetID != "ast_c" {
+		t.Fatalf("asset id = %q", res.AssetID)
+	}
+	if putBody != "IMG" {
+		t.Fatalf("上传内容 = %q", putBody)
+	}
+	if atomic.LoadInt32(&downloadHits) != 0 {
+		t.Fatal("PersistContent 不应下载任何 URL")
+	}
+
+	if _, err := c.PersistContent(context.Background(), PersistOptions{}, nil, ""); err == nil {
+		t.Fatal("空内容应被拒绝")
+	}
+}

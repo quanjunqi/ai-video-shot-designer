@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"shotdesigner/services/execution/internal/alert"
@@ -57,6 +58,20 @@ type Config struct {
 	PurgeInterval   time.Duration
 	AssetBaseURL    string
 	AssetToken      string
+	// ModelGatewayURL 是模型中心运行接口基地址（/internal/ai/v1 所在基址，ADR-011）。
+	// P1 起供执行面使用；为空时无法切到 modelcenter（不影响 legacy）。
+	ModelGatewayURL string
+	// Upstream 是生成任务的执行面开关（ADR-011 P1）：
+	// legacy = 现有自建网关路径（默认，行为不变）；modelcenter = 走模型中心。
+	Upstream string
+	// ImageModelCode / TextModelCode 是「能力 → 模型标识」的部署配置（ADR-011）。
+	// 只用于发请求，不进页面、不进接口响应、不进日志；模型中心契约当前要求
+	// 请求体带 model_code，等它支持按能力路由后这两项连同读取处一起删除。
+	ImageModelCode string
+	TextModelCode  string
+	// PublicBaseURL 是浏览器可达的应用根地址（如 https://qjqhs.fun）。modelcenter
+	// 分支把产物转存进 asset 后，要用它拼出前端能直接加载的绝对 URL。
+	PublicBaseURL string
 }
 
 // ConfigFromEnv 读环境变量并套默认值。**默认值与原 main 完全一致**：
@@ -80,6 +95,11 @@ func ConfigFromEnv() Config {
 		PurgeInterval:   envDuration("EXECUTION_AUDIT_PURGE_INTERVAL", 24*time.Hour),
 		AssetBaseURL:    os.Getenv("ASSET_BASE_URL"),
 		AssetToken:      os.Getenv("ASSET_INTERNAL_TOKEN"),
+		ModelGatewayURL: os.Getenv("MODEL_GATEWAY_BASE_URL"),
+		Upstream:        os.Getenv("EXECUTION_UPSTREAM"),
+		ImageModelCode:  os.Getenv("MODEL_GATEWAY_IMAGE_MODEL_CODE"),
+		TextModelCode:   os.Getenv("MODEL_GATEWAY_TEXT_MODEL_CODE"),
+		PublicBaseURL:   os.Getenv("APP_PUBLIC_BASE_URL"),
 	}
 }
 
@@ -99,6 +119,8 @@ type App struct {
 	breakerStore  *breaker.Store
 	budgetHolds   budget.HoldsStore
 	alertEval     *alert.Evaluator
+	// workerOpts 是执行面开关与模型中心分支依赖（ADR-011 P1）。
+	workerOpts worker.Options
 }
 
 // New 完成全部依赖构造与装配校验。
@@ -106,6 +128,44 @@ type App struct {
 // ★ 失败时的**日志与原文案逐字一致**，且已在此处打出（main 只负责 os.Exit(1)）——
 // 这样既不把文案拆到两个文件，也不给原本无字段的日志多加字段。
 func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
+	// ADR-011 P1：先定执行面，再连库。顺序有意为之——开关配错属于「部署错误」，
+	// 不该等到数据库连上才暴露，这样也能在没有库的环境里直接测到失败语义。
+	upstream, err := normalizeUpstream(cfg.Upstream)
+	if err != nil {
+		worker.Logger.Error("EXECUTION_UPSTREAM invalid; expecting legacy or modelcenter", "value", cfg.Upstream)
+		return nil, err
+	}
+	if upstream == UpstreamModelCenter {
+		// modelcenter 分支缺任何一项都会在运行时变成「任务莫名失败」，所以启动就拦住，
+		// 并逐项说明缺什么（运维看日志就能修，不用翻代码）。
+		var missing []string
+		if cfg.ModelGatewayURL == "" {
+			missing = append(missing, "MODEL_GATEWAY_BASE_URL")
+		}
+		if cfg.ImageModelCode == "" {
+			missing = append(missing, "MODEL_GATEWAY_IMAGE_MODEL_CODE")
+		}
+		if cfg.PublicBaseURL == "" {
+			missing = append(missing, "APP_PUBLIC_BASE_URL")
+		}
+		if cfg.AssetBaseURL == "" {
+			missing = append(missing, "ASSET_BASE_URL")
+		}
+		if cfg.AssetToken == "" {
+			missing = append(missing, "ASSET_INTERNAL_TOKEN")
+		}
+		if cfg.WorkspaceURL == "" {
+			missing = append(missing, "EXECUTION_WORKSPACE_URL")
+		}
+		if cfg.WorkspaceToken == "" {
+			missing = append(missing, "WORKSPACE_INTERNAL_TOKEN")
+		}
+		if len(missing) > 0 {
+			worker.Logger.Error("EXECUTION_UPSTREAM=modelcenter is missing required config", "missing", strings.Join(missing, ","))
+			return nil, ErrUpstreamNotConfigured
+		}
+	}
+
 	if cfg.DSN == "" || cfg.Token == "" {
 		worker.Logger.Error("EXECUTION_DATABASE_URL and EXECUTION_INTERNAL_TOKEN must be set")
 		return nil, ErrMissingRequired
@@ -213,6 +273,24 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 	// T0 价格校准台账：对账端点（POST /internal/v1/reconcile）写入 price_calibration_logs
 	reconcileStore := &reconcile.Store{Pool: pool}
 	metrics := observability.NewMetrics()
+
+	// ADR-011 P1-c：执行面装配。零值即 legacy（行为不变）；modelcenter 只在显式开关下装配，
+	// 且上面已校验过依赖齐全 —— 这里不再做二次兜底，避免「配了一半也能跑」。
+	workerOpts := worker.Options{Upstream: upstream}
+	if upstream == worker.UpstreamModelCenter {
+		workerOpts.ModelCenter = worker.ModelCenterOptions{
+			BaseURL:        cfg.ModelGatewayURL,
+			ImageModelCode: cfg.ImageModelCode,
+			PublicBaseURL:  cfg.PublicBaseURL,
+			Creds:          credsClient,
+			// 模型中心是内网目标：不套 SSRF 防护（否则自断链路）；参考图 URL 由用户提供，
+			// 仍走 upstreamPolicy 的防护（见 mcFetchImage）。
+			HTTP:       &http.Client{Timeout: 90 * time.Second},
+			Downloader: upstreamPolicy.NewClient(60 * time.Second),
+			Artifacts:  artifactClient,
+		}
+		worker.Logger.Info("execution upstream enabled", "upstream", "modelcenter", "gateway", cfg.ModelGatewayURL)
+	}
 	h := httpapi.Handler{
 		Store: store, Token: cfg.Token, Ready: pool.Ping,
 		Catalog: catalogClient, Creds: credsClient, EngineClient: engineClient,
@@ -220,6 +298,10 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 		Artifacts: artifactClient, ReconcileStore: reconcileStore,
 		Breaker: breakerStore, Budget: budgetChecker, BudgetHolds: budgetHolds,
 		Alert: alertEval,
+		// A（Owner 2026-11-24）：阶段上配置「用网关上的哪一个模型」时读网关模型清单。
+		// 只在配置了模型中心地址时开放该路由；否则 503，不退回本地目录。
+		GatewayBaseURL: cfg.ModelGatewayURL,
+		GatewayHTTP:    &http.Client{Timeout: 30 * time.Second},
 	}
 	return &App{
 		cfg:           cfg,
@@ -234,13 +316,14 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 		breakerStore:  breakerStore,
 		budgetHolds:   budgetHolds,
 		alertEval:     alertEval,
+		workerOpts:    workerOpts,
 	}, nil
 }
 
 // Start 起后台协程（worker / 保留期清理），语义与顺序同原 main。
 func (a *App) Start() {
 	go worker.Run(a.store, a.catalogClient, a.credsClient, a.engineClient, a.gate,
-		a.auditStore, a.breakerStore, a.budgetHolds, a.alertEval)
+		a.auditStore, a.breakerStore, a.budgetHolds, a.alertEval, a.workerOpts)
 
 	// D6：审计保留期清理。**默认关闭**（天数未设置 = 0）—— 清理是破坏性操作，
 	// 在没有人类显式配置之前不启动，避免"部署一次就默默删掉历史审计"。
@@ -294,7 +377,28 @@ func envInt(key string, def int) int {
 var (
 	ErrMissingRequired   = errApp("EXECUTION_DATABASE_URL and EXECUTION_INTERNAL_TOKEN must be set")
 	ErrMissingAssetToken = errApp("ASSET_INTERNAL_TOKEN must be set when ASSET_BASE_URL is set")
+	ErrUpstreamInvalid   = errApp("EXECUTION_UPSTREAM must be legacy or modelcenter")
+	// ErrUpstreamNotConfigured：开关已切到 modelcenter，但依赖配置没配齐（日志里逐项列出）。
+	ErrUpstreamNotConfigured = errApp("EXECUTION_UPSTREAM=modelcenter requires model gateway url, image model code, public base url, asset and workspace config")
 )
+
+// 执行面枚举（ADR-011 P1）。空值视为 legacy：老部署不写这个变量也要照常跑。
+const (
+	UpstreamLegacy      = "legacy"
+	UpstreamModelCenter = "modelcenter"
+)
+
+// normalizeUpstream 把环境值收敛成两个合法取值；空值与空白视为 legacy。
+func normalizeUpstream(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", UpstreamLegacy:
+		return UpstreamLegacy, nil
+	case UpstreamModelCenter:
+		return UpstreamModelCenter, nil
+	default:
+		return "", ErrUpstreamInvalid
+	}
+}
 
 type errApp string
 

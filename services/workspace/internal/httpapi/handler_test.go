@@ -40,6 +40,14 @@ type fakeStore struct {
 	budgetRulesErr error
 	upsertedRule   store.BudgetRule
 	deletedPeriod  string
+
+	// ADR-011：模型中心访问 Key
+	gatewayStatus    store.GatewayAccessStatus
+	gatewayStatusErr error
+	gatewayPutErr    error
+	gatewayKey       string
+	gatewayKeyErr    error
+	lastGatewayKey   string
 }
 
 func (s *fakeStore) ListBudgetRules(_ context.Context, workspaceID string) ([]store.BudgetRule, error) {
@@ -114,6 +122,29 @@ func (s *fakeStore) RevealKey(_ context.Context, _, _ string) (store.RevealedCre
 		AuthHeader: s.revealAuthHeader, AuthPrefix: s.revealAuthPrefix,
 		APIKey: "sk-plain",
 	}, nil
+}
+
+func (s *fakeStore) GatewayAccessStatusOf(_ context.Context, workspaceID string) (store.GatewayAccessStatus, error) {
+	s.lastWorkspace = workspaceID
+	return s.gatewayStatus, s.gatewayStatusErr
+}
+
+func (s *fakeStore) PutGatewayAccess(_ context.Context, workspaceID, apiKey, _ string) (store.GatewayAccessStatus, error) {
+	s.lastWorkspace, s.lastGatewayKey = workspaceID, apiKey
+	if s.gatewayPutErr != nil {
+		return store.GatewayAccessStatus{}, s.gatewayPutErr
+	}
+	return store.GatewayAccessStatus{Configured: true, KeyHint: store.KeyHint(apiKey), KeyVersion: 1, UpdatedAt: "2026-11-24T00:00:00Z"}, nil
+}
+
+func (s *fakeStore) RevealGatewayKey(_ context.Context, workspaceID string) (string, error) {
+	s.lastWorkspace = workspaceID
+	return s.gatewayKey, s.gatewayKeyErr
+}
+
+func (s *fakeStore) DeleteGatewayAccess(_ context.Context, workspaceID string) error {
+	s.lastWorkspace = workspaceID
+	return nil
 }
 
 func workspaceRequest(method, path string) *http.Request {

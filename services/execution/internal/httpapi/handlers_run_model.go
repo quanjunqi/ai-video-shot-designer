@@ -51,6 +51,10 @@ import (
 // credentials + protocol template from the directory, assembles the real HTTP
 // request per source classification and returns the extracted result. It
 // never fakes a dispatch and never returns credentials.
+//
+// 例外（2026-11-30）：runtime 带 messages 的对话请求不再走上面这条目录链路，
+// 直接转模型中心 /internal/ai/v1/chat（见 handlers_run_chat.go）。原因：阶段上配置
+// 的是模型中心的 model_code，本地目录解析不到；文本是唯一已迁到网关的能力。
 func (h Handler) runModel(w http.ResponseWriter, r *http.Request) {
 	if !h.auth(w, r) {
 		return
@@ -58,10 +62,6 @@ func (h Handler) runModel(w http.ResponseWriter, r *http.Request) {
 	ws, actor, ok := ctxOf(r)
 	if !ok {
 		writeError(w, 400, "INVALID_CONTEXT", "workspace and actor are required")
-		return
-	}
-	if h.Catalog == nil || h.Creds == nil || h.EngineClient == nil {
-		writeError(w, 503, "EXECUTION_UNAVAILABLE", "execution engine not configured")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 256*1024+4096)
@@ -81,6 +81,20 @@ func (h Handler) runModel(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ModelID == "" {
 		writeError(w, 422, "INVALID_RUN", "modelId is required")
+		return
+	}
+	// 文本执行单轨化（ADR-011 / Owner「A」）：runtime 带 messages 就是对话请求，
+	// 一律走模型中心 /internal/ai/v1/chat。判定放在目录解析之前，因为阶段选出的
+	// 是 model_code，本地目录里必然解析不到（旧行为：404 MODEL_NOT_FOUND）。
+	if msgs, isChat, chatErr := chatMessagesOf(in.Runtime); chatErr != nil {
+		writeError(w, 422, "INVALID_CHAT", chatErr.Error())
+		return
+	} else if isChat {
+		h.runChat(w, r, ws, in.ModelID, msgs)
+		return
+	}
+	if h.Catalog == nil || h.Creds == nil || h.EngineClient == nil {
+		writeError(w, 503, "EXECUTION_UNAVAILABLE", "execution engine not configured")
 		return
 	}
 	dir, err := h.Catalog.Get(r.Context(), ws, actor, r.Header.Get("X-Actor-Role"))

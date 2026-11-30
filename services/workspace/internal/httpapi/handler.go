@@ -28,6 +28,11 @@ type WorkspaceStore interface {
 	Status(context.Context, string) ([]store.CredentialStatus, error)
 	DeleteCredential(context.Context, string, string) error
 	RevealKey(context.Context, string, string) (store.RevealedCredential, error)
+	// ADR-011：应用 → 模型中心的访问 Key（每工作区一条）。
+	GatewayAccessStatusOf(context.Context, string) (store.GatewayAccessStatus, error)
+	PutGatewayAccess(context.Context, string, string, string) (store.GatewayAccessStatus, error)
+	RevealGatewayKey(context.Context, string) (string, error)
+	DeleteGatewayAccess(context.Context, string) error
 	ListUserChannels(context.Context, string) ([]store.UserChannel, error)
 	UpsertUserChannel(context.Context, string, store.UserChannel) (store.UserChannel, error)
 	DeleteUserChannel(context.Context, string, string) error
@@ -66,6 +71,12 @@ func (h Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /internal/v1/workspaces/{workspace_id}/credentials", h.credentialsStatus)
 	mux.HandleFunc("DELETE /internal/v1/workspaces/{workspace_id}/credentials/{channel_id}", h.deleteCredential)
 	mux.HandleFunc("GET /internal/v1/workspaces/{workspace_id}/credentials/{channel_id}/reveal", h.revealCredential)
+	// ADR-011：模型中心访问 Key（每工作区一条）。reveal 只对内部服务开放，
+	// 浏览器侧永远只能看到 configured/hint/version。
+	mux.HandleFunc("GET /internal/v1/workspaces/{workspace_id}/model-gateway-access", h.gatewayAccessStatus)
+	mux.HandleFunc("PUT /internal/v1/workspaces/{workspace_id}/model-gateway-access", h.putGatewayAccess)
+	mux.HandleFunc("DELETE /internal/v1/workspaces/{workspace_id}/model-gateway-access", h.deleteGatewayAccess)
+	mux.HandleFunc("GET /internal/v1/workspaces/{workspace_id}/model-gateway-access/reveal", h.revealGatewayKey)
 	mux.HandleFunc("GET /internal/v1/workspaces/{workspace_id}/channels", h.listUserChannels)
 	mux.HandleFunc("PUT /internal/v1/workspaces/{workspace_id}/channels/{channel_id}", h.putUserChannel)
 	mux.HandleFunc("DELETE /internal/v1/workspaces/{workspace_id}/channels/{channel_id}", h.deleteUserChannel)

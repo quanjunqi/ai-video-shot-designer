@@ -681,6 +681,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gateway-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 网关可用模型清单
+         * @description 转发到 execution `GET /internal/v1/gateway-models`，后者再去模型中心
+         *     `GET /internal/ai/v1/models` 读「本工作区访问 Key 可用模型」。
+         *
+         *     用途只有一件：阶段/项目设置里选「用网关上的哪一个模型」。
+         *     只返回 `model_code` / `display_name` / `capability` / `execution_mode`，
+         *     **不含供应商、渠道、单价、路由** —— 工作台不感知模型怎么接的。
+         *
+         *     上游错误：`409 GATEWAY_KEY_MISSING`（工作区未绑定模型中心访问 Key，
+         *     属未接入而非故障）、`503 GATEWAY_NOT_CONFIGURED` / `GATEWAY_UNAVAILABLE`。
+         *
+         */
+        get: operations["listGatewayModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/models": {
         parameters: {
             query?: never;
@@ -1886,6 +1915,23 @@ export interface components {
              * @description UTC RFC3339。
              */
             probedAt: string;
+        };
+        /** @description 网关「本工作区可用模型」清单的一项（模型中心 runtime-r1 `Model` 的应用侧子集）。
+         *     刻意不含供应商/渠道/单价/路由：工作台不感知模型怎么接的。
+         *      */
+        GatewayModel: {
+            model_code: string;
+            display_name: string;
+            contract_version?: string;
+            /** @description 能力标识，如 `image.text_to_image`、`image.image_to_image`、`chat.text`。 */
+            capability: string;
+            /** @description 网关侧执行方式：synchronous 或 asynchronous（仅用于提示等待语义）。 */
+            execution_mode?: string;
+        };
+        GatewayModelList: {
+            items: components["schemas"]["GatewayModel"][];
+            /** @description 下一页游标；为 null 表示已到末页。 */
+            next_cursor?: string | null;
         };
         /** @description 平台共享模型目录快照（channels / models / templates）。 */
         CatalogDirectory: {
@@ -3690,6 +3736,40 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
+            503: components["responses"]["UpstreamUnavailable"];
+        };
+    };
+    listGatewayModels: {
+        parameters: {
+            query?: {
+                /** @description 按能力筛选（如 `image.text_to_image`、`chat.text`）；缺省不筛。 */
+                capability?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可用模型清单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayModelList"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description 工作区未绑定模型中心访问 Key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["UpstreamUnavailable"];
         };
     };

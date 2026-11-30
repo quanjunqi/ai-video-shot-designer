@@ -73,6 +73,8 @@ func (s *server) Routes() http.Handler {
 	// T11 渠道健康面板：供给单元健康聚合 + 告警配置（透传 execution）
 	mux.HandleFunc("/api/v1/audit/health", s.auditHealthProxy)
 	mux.HandleFunc("/api/v1/alerts/config", s.alertConfigProxy)
+	// A（Owner 2026-11-24）：网关可用模型清单，供阶段配置「用网关上的哪一个模型」。
+	mux.HandleFunc("/api/v1/gateway-models", s.gatewayModelsProxy)
 	mux.HandleFunc("/api/v1/generate", s.generate)
 	mux.HandleFunc("/api/v1/channels/", s.channelProbe)
 	// 更具体的模式优先于上面的 "/api/v1/channels/"（Go 1.22 ServeMux 的最具体匹配）

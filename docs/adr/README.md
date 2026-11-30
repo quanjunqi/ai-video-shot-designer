@@ -17,6 +17,7 @@
 | 008 | [protocol-docs-alignment.md](./protocol-docs-alignment.md) | 协议配置保留为上游文档镜像 + 契约核对基准 | 2026-10-10 | 已接受 |
 | 009 | [workspace-scoped-supply-pool.md](./workspace-scoped-supply-pool.md) | 租户级供给池 | 2026-10-10 | 提议 |
 | 010 | [single-machine-release-pipeline.md](./single-machine-release-pipeline.md) | 单机生产部署：systemd + 不可变 release + 软链切换 | 2026-10-26 | 已接受 |
+| 011 | [app-service-remove-model-gateway.md](./app-service-remove-model-gateway.md) | 应用服务边界：工作台不再自建模型网关，统一交给模型中心 | 2026-11-24 | 已确认 |
 
 > 状态含义：**已接受** = 决策生效且已落地；**已确认** = Owner 确认但落地中；
 > **提议** = 待 Owner 确认，不作为实现依据。
@@ -26,6 +27,8 @@
 | 编号 | 标题 | 弃用日期 | 替代方案 |
 |---|---|---|---|
 | — | — | — | — |
+
+> 011 确认后，001 / 003 / 004 / 009 中「模型网关 / 路由 / 供给池」部分视为被 011 替代；这些 ADR 的产品域结论不受影响。
 
 ---
 

@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1780" height="1010" viewBox="0 0 1780 1010">
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#7c8698"/>
+  </marker>
+  <marker id="arrowAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#b45309"/>
+  </marker>
+</defs>
+<rect width="1780" height="1010" fill="#ffffff"/>
+<text x="40" y="44" font-size="24" font-weight="700" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">漫剧工坊 · 去网关后的业务架构（AI 工作台 + 独立模型中心）</text>
+<text x="40" y="70" font-size="13" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">ADR-011 ｜ 本仓库只做应用：模型接入统一走模型中心 /internal/ai/v1 ｜ 工作台不感知模型</text>
+<text x="40" y="106" font-size="11" font-weight="600" fill="#5b6472" text-anchor="start" letter-spacing="1.5"font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">使用端</text>
+<text x="300" y="106" font-size="11" font-weight="600" fill="#5b6472" text-anchor="start" letter-spacing="1.5"font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">接入层</text>
+<text x="560" y="106" font-size="11" font-weight="600" fill="#5b6472" text-anchor="start" letter-spacing="1.5"font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">应用服务（本仓库，5 个可部署单元）</text>
+<text x="1020" y="106" font-size="11" font-weight="600" fill="#5b6472" text-anchor="start" letter-spacing="1.5"font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">模型中心（外部系统）</text>
+<text x="1410" y="106" font-size="11" font-weight="600" fill="#5b6472" text-anchor="start" letter-spacing="1.5"font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">上游供应商</text>
+<rect x="40" y="122" width="220" height="210" rx="10" fill="#f9fafb" stroke="#e3e8ef" stroke-width="1" />
+<text x="56" y="148" font-size="13" font-weight="600" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">浏览器 · React 19 + TS</text>
+<rect x="56" y="162" width="188" height="26" rx="6" fill="#eef3ff" stroke="#dbe4ff" stroke-width="1" />
+<text x="70" y="179" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">漫剧工坊（项目/剧集/分镜）</text>
+<rect x="56" y="194" width="188" height="26" rx="6" fill="#eef3ff" stroke="#dbe4ff" stroke-width="1" />
+<text x="70" y="211" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">创作工作台（意图 → 生成）</text>
+<rect x="56" y="226" width="188" height="26" rx="6" fill="#eef3ff" stroke="#dbe4ff" stroke-width="1" />
+<text x="70" y="243" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">任务中心（进度/结果/重试）</text>
+<rect x="56" y="258" width="188" height="26" rx="6" fill="#eef3ff" stroke="#dbe4ff" stroke-width="1" />
+<text x="70" y="275" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">工作区设置（成员/Key）</text>
+<text x="56" y="300" font-size="11" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">无模型选择 · 无能力矩阵 · 无价格</text>
+<text x="56" y="318" font-size="11" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">（P2 删除 5 个模型中心页后）</text>
+<rect x="40" y="348" width="220" height="100" rx="8" fill="#fbfbfc" stroke="#e3e8ef" stroke-width="1" />
+<text x="56" y="372" font-size="12" font-weight="600" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">前端只做三件事</text>
+<text x="56" y="392" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">① 描述创作意图（提示词/尺寸/张数）</text>
+<text x="56" y="410" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">② 看任务状态与产物</text>
+<text x="56" y="428" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">③ 处理失败（重试/取消/联系）</text>
+<rect x="300" y="122" width="220" height="326" rx="10" fill="#fff" stroke="#1d4ed8" stroke-width="1.3" />
+<text x="316" y="148" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">web-bff</text>
+<text x="316" y="166" font-size="11.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="ui-monospace, Consolas, monospace">:8080（前端唯一入口）</text>
+<text x="316" y="194" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">· 只暴露 /api/v1/*</text>
+<text x="316" y="213" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">· 身份 + 角色守卫</text>
+<text x="316" y="232" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">   （workspace authorize）</text>
+<text x="316" y="251" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">· 注入内部令牌与</text>
+<text x="316" y="270" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">   X-Workspace-Id / X-Actor-Id</text>
+<text x="316" y="289" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">· 不代理模型目录</text>
+<text x="316" y="308" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">· 不缓存、不改写错误码</text>
+<rect x="312" y="340" width="196" height="70" rx="6" fill="#f6f8fb" stroke="#e3e8ef" stroke-width="1" />
+<text x="324" y="360" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">唯一出站：execution</text>
+<text x="324" y="380" font-size="11" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">只有它去模型中心</text>
+<text x="324" y="398" font-size="11" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">其它服务不出网</text>
+<rect x="560" y="122" width="420" height="112" rx="10" fill="#fff" stroke="#c9d1dc" stroke-width="1" />
+<text x="576" y="146" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start" font-family="ui-monospace, Consolas, monospace">workspace</text>
+<text x="664" y="146" font-size="11.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="ui-monospace, Consolas, monospace">:8082</text>
+<text x="576" y="165" font-size="11.5" font-weight="600" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">工作区与身份</text>
+<text x="576" y="186" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">成员 / 角色 / 授权</text>
+<text x="576" y="202" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">访问 Key：AES-GCM 密文</text>
+<text x="576" y="218" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">reveal 仅内部，只露末 4 位</text>
+<rect x="560" y="238" width="420" height="112" rx="10" fill="#fff" stroke="#c9d1dc" stroke-width="1" />
+<text x="576" y="262" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start" font-family="ui-monospace, Consolas, monospace">production</text>
+<text x="664" y="262" font-size="11.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="ui-monospace, Consolas, monospace">:8081</text>
+<text x="576" y="281" font-size="11.5" font-weight="600" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">创作内容</text>
+<text x="576" y="302" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">项目 / 剧集 / 分镜 / 角色</text>
+<text x="576" y="318" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">规则模板 / 生成意图</text>
+<text x="576" y="334" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">资产与产物登记</text>
+<rect x="560" y="354" width="420" height="112" rx="10" fill="#f7f9ff" stroke="#1d4ed8" stroke-width="1.3" />
+<text x="576" y="378" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start" font-family="ui-monospace, Consolas, monospace">execution</text>
+<text x="664" y="378" font-size="11.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="ui-monospace, Consolas, monospace">:8085</text>
+<text x="576" y="397" font-size="11.5" font-weight="600" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">生成执行</text>
+<text x="576" y="418" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">任务 / attempt / 幂等</text>
+<text x="576" y="434" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">唯一出站到模型中心</text>
+<text x="576" y="450" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">能力 → model_code：部署配置，页面不出现</text>
+<rect x="560" y="470" width="420" height="112" rx="10" fill="#fff" stroke="#c9d1dc" stroke-width="1" />
+<text x="576" y="494" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start" font-family="ui-monospace, Consolas, monospace">asset</text>
+<text x="664" y="494" font-size="11.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="ui-monospace, Consolas, monospace">:18084</text>
+<text x="576" y="513" font-size="11.5" font-weight="600" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">媒体资产</text>
+<text x="576" y="534" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">上传 / 媒体校验</text>
+<text x="576" y="550" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">S3(MinIO) 预签名</text>
+<text x="576" y="566" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">体积与格式边界</text>
+<rect x="560" y="586" width="420" height="112" rx="10" fill="#fff" stroke="#c9d1dc" stroke-width="1" />
+<text x="576" y="610" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start" font-family="ui-monospace, Consolas, monospace">outbox-relay</text>
+<text x="664" y="610" font-size="11.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="ui-monospace, Consolas, monospace"></text>
+<text x="576" y="629" font-size="11.5" font-weight="600" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">事件外发（无对外端口）</text>
+<text x="576" y="650" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">事务外盒（outbox）</text>
+<text x="576" y="666" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">事件投递与重试</text>
+<text x="576" y="682" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">不承接模型调用</text>
+<rect x="1020" y="122" width="350" height="578" rx="10" fill="#f7f9ff" stroke="#1d4ed8" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="1038" y="150" font-size="13.5" font-weight="700" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">模型中心（D:\ai-worker）</text>
+<text x="1038" y="168" font-size="11" font-weight="400" fill="#5b6472" text-anchor="start" font-family="ui-monospace, Consolas, monospace">独立部署 · 独立库 · /internal/ai/v1</text>
+<rect x="1036" y="186" width="318" height="92" rx="8" fill="#fff" stroke="#d7e0f5" stroke-width="1" />
+<text x="1050" y="209" font-size="12.3" font-weight="600" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">鉴权与 Key 范围</text>
+<text x="1050" y="232" font-size="10.6" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">每工作区一条 Key；Key 限定模型 / 能力</text>
+<rect x="1036" y="294" width="318" height="92" rx="8" fill="#fff" stroke="#d7e0f5" stroke-width="1" />
+<text x="1050" y="317" font-size="12.3" font-weight="600" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">模型注册与启用</text>
+<text x="1050" y="340" font-size="10.6" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">候选 → 基础测试 → 启用（不可原地改）</text>
+<rect x="1036" y="402" width="318" height="92" rx="8" fill="#fff" stroke="#d7e0f5" stroke-width="1" />
+<text x="1050" y="425" font-size="12.3" font-weight="600" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">能力契约归一化</text>
+<text x="1050" y="448" font-size="10.6" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">capability + 统一输入面，屏蔽供应商差异</text>
+<rect x="1036" y="510" width="318" height="92" rx="8" fill="#fff" stroke="#d7e0f5" stroke-width="1" />
+<text x="1050" y="533" font-size="12.3" font-weight="600" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">任务 · 文件 · 额度</text>
+<text x="1050" y="556" font-size="10.6" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">异步任务、私有文件、月度额度与限流</text>
+<text x="1038" y="660" font-size="10.8" font-weight="400" fill="#1d4ed8" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">供应商差异（协议 / 鉴权 / 参数）只在这一层收口；</text>
+<text x="1038" y="678" font-size="10.8" font-weight="400" fill="#1d4ed8" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">应用侧的调用面永远固定。</text>
+<rect x="1410" y="122" width="330" height="156" rx="10" fill="#fbfbfa" stroke="#e7e4df" stroke-width="1" />
+<text x="1424" y="148" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">文本 &amp; 图片</text>
+<text x="1424" y="170" font-size="11.5" font-weight="600" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">PearAPI / OpenAI 兼容</text>
+<text x="1424" y="190" font-size="10.6" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">gpt-image-2 · 同步或异步</text>
+<rect x="1410" y="298" width="330" height="156" rx="10" fill="#fbfbfa" stroke="#e7e4df" stroke-width="1" />
+<text x="1424" y="324" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">其他</text>
+<text x="1424" y="346" font-size="11.5" font-weight="600" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">官方 API / 本地 ComfyUI</text>
+<text x="1424" y="366" font-size="10.6" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">新增渠道不改应用代码</text>
+<rect x="1410" y="474" width="330" height="156" rx="10" fill="#fbfbfa" stroke="#e7e4df" stroke-width="1" />
+<text x="1424" y="500" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">视频</text>
+<text x="1424" y="522" font-size="11.5" font-weight="600" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">AutoDL ComfyUI</text>
+<text x="1424" y="542" font-size="10.6" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">minimax_h3_zm_u24 工作流</text>
+<line x1="260" y1="220" x2="300" y2="220" stroke="#7c8698" stroke-width="1.7" marker-end="url(#arrow)"/>
+<circle cx="280" cy="206" r="9" fill="#fff" stroke="#9aa4b2" stroke-width="1.2"/>
+<text x="280" y="210" font-size="10.5" font-weight="700" fill="#5b6472" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">1</text>
+<line x1="520" y1="220" x2="560" y2="220" stroke="#7c8698" stroke-width="1.7" marker-end="url(#arrow)"/>
+<circle cx="540" cy="206" r="9" fill="#fff" stroke="#9aa4b2" stroke-width="1.2"/>
+<text x="540" y="210" font-size="10.5" font-weight="700" fill="#5b6472" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">2</text>
+<line x1="980" y1="400" x2="1020" y2="400" stroke="#7c8698" stroke-width="1.7" marker-end="url(#arrow)"/>
+<circle cx="1000" cy="386" r="9" fill="#fff" stroke="#9aa4b2" stroke-width="1.2"/>
+<text x="1000" y="390" font-size="10.5" font-weight="700" fill="#5b6472" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">3</text>
+<line x1="1370" y1="220" x2="1410" y2="220" stroke="#7c8698" stroke-width="1.7" marker-end="url(#arrow)"/>
+<circle cx="1390" cy="206" r="9" fill="#fff" stroke="#9aa4b2" stroke-width="1.2"/>
+<text x="1390" y="210" font-size="10.5" font-weight="700" fill="#5b6472" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">4</text>
+<text x="40" y="726" font-size="11" font-weight="600" fill="#5b6472" text-anchor="start" letter-spacing="1.5"font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">存储（各服务只写自己的库，不跨服务）</text>
+<rect x="40" y="740" width="520" height="108" rx="10" fill="#f9fafb" stroke="#e3e8ef" stroke-width="1" />
+<text x="56" y="766" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">PostgreSQL 16</text>
+<text x="56" y="790" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">production：项目 / 规则 / 意图</text>
+<text x="306" y="790" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">workspace：成员 / Key 密文</text>
+<text x="56" y="810" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">execution：任务 / attempt</text>
+<text x="306" y="810" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">asset：资产元数据</text>
+<text x="56" y="838" font-size="10.3" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">迁移只增不改：workspace 已到 010 · production 069 · execution 018</text>
+<rect x="580" y="740" width="400" height="108" rx="10" fill="#f9fafb" stroke="#e3e8ef" stroke-width="1" />
+<text x="596" y="766" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">MinIO / S3</text>
+<text x="596" y="790" font-size="10.8" font-weight="400" fill="#0f172a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">资产与产物字节，asset 出具预签名</text>
+<text x="596" y="810" font-size="10.8" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">local compose 与生产同协议</text>
+<line x1="500" y1="740" x2="500" y2="712" stroke="#b6becb" stroke-width="1.4" stroke-dasharray="4 4"/>
+<line x1="880" y1="740" x2="880" y2="712" stroke="#b6becb" stroke-width="1.4" stroke-dasharray="4 4"/>
+<circle cx="700" cy="726" r="9" fill="#fff" stroke="#9aa4b2" stroke-width="1.2"/>
+<text x="700" y="730" font-size="10.5" font-weight="700" fill="#5b6472" text-anchor="middle" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">5</text>
+<path d="M980,430 L1004,430 L1004,712 L1420,712 L1420,634" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#arrowAmber)"/>
+<rect x="1020" y="764" width="720" height="52" rx="8" fill="#fff8ec" stroke="#b45309" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="1036" y="786" font-size="11.5" font-weight="600" fill="#b45309" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">过渡期例外：legacy 视频直连 —— execution 不经模型中心，直连 AutoDL ComfyUI</text>
+<text x="1036" y="804" font-size="10.6" font-weight="400" fill="#b45309" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">仅 env 配置、无渠道/凭据 UI；模型中心覆盖视频后连同包一起删除（不保留双事实源）</text>
+<rect x="1020" y="830" width="720" height="140" rx="10" fill="#fcfcfc" stroke="#d9d9df" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="1038" y="856" font-size="12.3" font-weight="700" fill="#52525b" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">ADR-011 已移除：通道与治理整体迁出，不再属于本仓库</text>
+<text x="1038" y="882" font-size="10.6" font-weight="400" fill="#71717a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">运行时  ｜  渠道管理 · 上游凭证 · 协议模板 · 逻辑路由 · 加价</text>
+<text x="1038" y="902" font-size="10.6" font-weight="400" fill="#71717a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">治理  ｜  成本台账 · 审计日志 · 健康探针 · 告警 · 配额 / 预算</text>
+<text x="1038" y="922" font-size="10.6" font-weight="400" fill="#71717a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">前端  ｜  模型广场 · 渠道 · 成本 · 审计 · 健康（5 页）</text>
+<text x="1038" y="942" font-size="10.6" font-weight="400" fill="#71717a" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">交互  ｜  无限画布（ComfyUI 节点编排）· store / 深链（→ 首页）</text>
+<rect x="40" y="872" width="940" height="96" rx="8" fill="#fff" stroke="#eeeeef" stroke-width="1" />
+<text x="56" y="896" font-size="11.5" font-weight="700" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">图例 / 连线说明</text>
+<text x="56" y="918" font-size="10.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">① HTTPS：浏览器只与 BFF 通信</text>
+<text x="56" y="936" font-size="10.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">② 内部接口：Bearer INTERNAL_TOKEN + X-Workspace-Id / X-Actor-Id</text>
+<text x="56" y="954" font-size="10.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">③ 模型调用：Bearer 工作区访问 Key → /internal/ai/v1（只有 execution）</text>
+<text x="560" y="918" font-size="10.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">④ 供应商适配：协议 / 鉴权差异在模型中心收口</text>
+<text x="560" y="936" font-size="10.5" font-weight="400" fill="#5b6472" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">⑤ 存储：SQL 与 S3（各服务只写自己的库）</text>
+<text x="560" y="962" font-size="10" font-weight="400" fill="#a1a1aa" text-anchor="start" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif">事实来源：.env.example / compose.yaml / 各服务 Routes() / migrations / ADR-011</text>
+</svg>

@@ -24,6 +24,7 @@ import { buildSplitCandidates } from '@/mocks/episodes';
 import { useRuleTemplateStore } from '@/stores/useRuleTemplateStore';
 import { resolveSplitOverrides } from '@/lib/ruleResolver';
 import { useSettingsStore } from '@/stores/useSettingsStore';
+import { filterByKind, useGatewayModels } from '@/features/comic/useGatewayModels';
 import StylePickerDialog from '@/features/comic/StylePickerDialog';
 import { api, ApiError } from '@/lib/api/client';
 import { toast } from 'sonner';
@@ -67,36 +68,26 @@ export default function NewProjectDialog({ open, onOpenChange }: Props) {
   const previewSceneMarks = (pasteText.match(/(?:^|\n)\s*#{0,3}\s*(?:场次|场景)[:：]?\s*\d+[-\s\d]*/g) || []).length;
   const previewEpisodeMarks = (pasteText.match(/(?:^|\n)\s*#{0,3}\s*第\s*[一二三四五六七八九十百\d]+\s*[集回话]/g) || []).length;
   const [submitting, setSubmitting] = useState(false);
-  // 默认模型预填应用全局默认（settings.preferences），可改；创建后进入项目参数继续调整
-  // 文本模型从模型目录取（真实可执行文本模型），图片/视频沿用既有静态选项
-  const catalogModels = useSettingsStore((s) => s.models);
-  const textModelOptions = useMemo(
-    () => catalogModels.filter((m) => m.type === 'text' && m.status === 'enabled').sort((a, b) => a.sort - b.sort),
-    [catalogModels],
-  );
-  const imageModelOptions = useMemo(
-    () => catalogModels.filter((m) => m.type === 'image' && m.status === 'enabled').sort((a, b) => a.sort - b.sort),
-    [catalogModels],
-  );
-  const videoModelOptions = useMemo(
-    () => catalogModels.filter((m) => m.type === 'video' && m.status === 'enabled').sort((a, b) => a.sort - b.sort),
-    [catalogModels],
-  );
-  const [textModel, setTextModel] = useState<string>(() =>
-    appPrefs.defaultTextModel
-      ? appPrefs.defaultTextModel
-      : textModelOptions[0]?.name ?? '',
-  );
-  const [imageModel, setImageModel] = useState<string>(() =>
-    imageModelOptions.some((m) => m.name === appPrefs.defaultImageModel) ? appPrefs.defaultImageModel : imageModelOptions[0]?.name ?? '',
-  );
-  const [videoModel, setVideoModel] = useState<string>(() =>
-    videoModelOptions.some((m) => m.name === appPrefs.defaultVideoModel) ? appPrefs.defaultVideoModel : videoModelOptions[0]?.name ?? '',
-  );
+  // 默认模型：文本/图片/视频全部取自网关模型清单（A），存 model_code；可改，创建后进入项目参数继续调整
+  const gateway = useGatewayModels();
+  const textModelOptions = useMemo(() => filterByKind(gateway.models, 'text'), [gateway.models]);
+  const imageModelOptions = useMemo(() => filterByKind(gateway.models, 'image'), [gateway.models]);
+  const videoModelOptions = useMemo(() => filterByKind(gateway.models, 'video'), [gateway.models]);
+  const resolveCode = (pref: string | undefined, options: { model_code: string }[]) =>
+    pref && options.some((m) => m.model_code === pref) ? pref : options[0]?.model_code ?? '';
+  // 对话框打开时网关清单可能还在加载（初始 state 拿到的是空清单）：所以 state 只存「用户选过的」，
+  // 落值用派生值 —— 用户选过就认它，否则回落到清单首项。派生而非 effect 回写，免得 setState-in-effect 抖动。
+  const [textModelChoice, setTextModel] = useState<string>(() => resolveCode(appPrefs.defaultTextModel, textModelOptions));
+  const [imageModelChoice, setImageModel] = useState<string>(() => resolveCode(appPrefs.defaultImageModel, imageModelOptions));
+  const [videoModelChoice, setVideoModel] = useState<string>(() => resolveCode(appPrefs.defaultVideoModel, videoModelOptions));
+  const textModel = textModelChoice || textModelOptions[0]?.model_code || '';
+  const imageModel = imageModelChoice || imageModelOptions[0]?.model_code || '';
+  const videoModel = videoModelChoice || videoModelOptions[0]?.model_code || '';
 
   const reset = () => {
     setTitle('');
-    setStyleId('');
+    // 与「打开即默认选中首个可用风格」保持一致：关闭再打开不该退化成空占位
+    setStyleId(allStyles.find((s) => s.enabled)?.id ?? '');
     setTab('upload');
     setPasteText('');
     setFileName('');
@@ -107,9 +98,9 @@ export default function NewProjectDialog({ open, onOpenChange }: Props) {
     setStyleOpen(false);
     if (fileRef.current) fileRef.current.value = '';
     setSubmitting(false);
-    setTextModel(appPrefs.defaultTextModel ? appPrefs.defaultTextModel : textModelOptions[0]?.name ?? '');
-    setImageModel(imageModelOptions.some((m) => m.name === appPrefs.defaultImageModel) ? appPrefs.defaultImageModel : imageModelOptions[0]?.name ?? '');
-    setVideoModel(videoModelOptions.some((m) => m.name === appPrefs.defaultVideoModel) ? appPrefs.defaultVideoModel : videoModelOptions[0]?.name ?? '');
+    setTextModel(resolveCode(appPrefs.defaultTextModel, textModelOptions));
+    setImageModel(resolveCode(appPrefs.defaultImageModel, imageModelOptions));
+    setVideoModel(resolveCode(appPrefs.defaultVideoModel, videoModelOptions));
   };
 
   const close = (v: boolean) => {
@@ -228,7 +219,7 @@ export default function NewProjectDialog({ open, onOpenChange }: Props) {
               )}
               <span className="truncate text-xs">{currentStyle?.name ?? '选择风格'}</span>
               {currentStyle && (
-                <span className="ml-auto shrink-0 font-mono text-3xs text-muted-foreground">{currentStyle.version}</span>
+                <span className="ml-auto shrink-0 font-mono text-2xs text-muted-foreground">{currentStyle.version}</span>
               )}
               <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             </Button>
@@ -284,7 +275,7 @@ export default function NewProjectDialog({ open, onOpenChange }: Props) {
                 {pasteText.trim().length > 0 && (
                   <div className="mt-2 rounded-lg border border-border bg-muted/30 p-2">
                     <div className="mb-1.5 flex items-center gap-2">
-                      <Label className="text-3xs text-muted-foreground">生效规则</Label>
+                      <Label className="text-2xs text-muted-foreground">生效规则</Label>
                       <select
                         value={ruleId}
                         onChange={(e) => setRuleId(e.target.value)}
@@ -297,11 +288,11 @@ export default function NewProjectDialog({ open, onOpenChange }: Props) {
                       </select>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      <Badge variant="secondary" className="text-3xs">章节标记 {previewEpisodeMarks} 处</Badge>
-                      <Badge variant="secondary" className="text-3xs">场次标记 {previewSceneMarks} 处</Badge>
-                      <Badge variant="secondary" className="text-3xs">按平台默认规则拆出 {splitPreview.length} 集</Badge>
+                      <Badge variant="secondary" className="text-2xs">章节标记 {previewEpisodeMarks} 处</Badge>
+                      <Badge variant="secondary" className="text-2xs">场次标记 {previewSceneMarks} 处</Badge>
+                      <Badge variant="secondary" className="text-2xs">按平台默认规则拆出 {splitPreview.length} 集</Badge>
                       {previewSceneMarks === 0 && (
-                        <Badge variant="outline" className="text-3xs">无场次结构 → 段落粗分组</Badge>
+                        <Badge variant="outline" className="text-2xs">无场次结构 → 段落粗分组</Badge>
                       )}
                     </div>
                     <div className="mt-1.5 space-y-1">
@@ -316,18 +307,18 @@ export default function NewProjectDialog({ open, onOpenChange }: Props) {
                             <span className="shrink-0 text-primary">第 {c.index} 集</span>
                             <span className="truncate text-muted-foreground">{c.title}</span>
                             {scenes && scenes.length > 0 && (
-                              <span className="hidden shrink-0 font-mono text-3xs text-muted-foreground md:inline">
+                              <span className="hidden shrink-0 font-mono text-2xs text-muted-foreground md:inline">
                                 {scenes.join(' · ')}
                               </span>
                             )}
-                            <span className="ml-auto shrink-0 font-mono text-3xs text-muted-foreground">
+                            <span className="ml-auto shrink-0 font-mono text-2xs text-muted-foreground">
                               [{c.span.start}–{c.span.end}]
                             </span>
                           </div>
                         );
                       })}
                     </div>
-                    <p className="mt-1.5 text-3xs text-muted-foreground">
+                    <p className="mt-1.5 text-2xs text-muted-foreground">
                       切点只落在章节/场次边界；所选规则创建即生效，之后可到项目参数随时更换
                     </p>
                   </div>
@@ -343,56 +334,62 @@ export default function NewProjectDialog({ open, onOpenChange }: Props) {
             <div className="flex items-center gap-2 text-xs font-medium">
               <Clapperboard className="h-3.5 w-3.5 text-primary" />
               默认模型
-              <span className="ml-auto text-3xs text-muted-foreground">预填应用默认；创建后可在项目参数中随时调整</span>
+              <span className="ml-auto text-2xs text-muted-foreground">预填应用默认；创建后可在项目参数中随时调整</span>
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs text-muted-foreground">默认文本模型</Label>
-                <Select value={textModel} onValueChange={setTextModel}>
-                  <SelectTrigger className="h-9 w-full min-w-0">
-                    <SelectValue />
+                <Select value={textModel} onValueChange={setTextModel} disabled={textModelOptions.length === 0}>
+                  <SelectTrigger className="h-9 w-full min-w-0" title={textModelOptions.find((m) => m.model_code === textModel)?.display_name ?? textModel}>
+                    <SelectValue placeholder="网关模型不可用" />
                   </SelectTrigger>
                   <SelectContent>
                     {textModelOptions.map((m) => (
-                      <SelectItem key={m.id} value={m.name}>
-                        {m.name}
+                      <SelectItem key={m.model_code} value={m.model_code}>
+                        {m.display_name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-3xs text-muted-foreground">用于导演解读和单元 Prompt</p>
+                <p className="truncate text-2xs text-muted-foreground" title="用于导演解读和单元 Prompt">
+                  用于解读与单元 Prompt
+                </p>
               </div>
               <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs text-muted-foreground">默认图片模型</Label>
-                <Select value={imageModel} onValueChange={setImageModel}>
-                  <SelectTrigger className="h-9 w-full min-w-0">
-                    <SelectValue />
+                <Select value={imageModel} onValueChange={setImageModel} disabled={imageModelOptions.length === 0}>
+                  <SelectTrigger className="h-9 w-full min-w-0" title={imageModelOptions.find((m) => m.model_code === imageModel)?.display_name ?? imageModel}>
+                    <SelectValue placeholder="网关模型不可用" />
                   </SelectTrigger>
                   <SelectContent>
                     {imageModelOptions.map((m) => (
-                      <SelectItem key={m.id} value={m.name}>
-                        {m.name}
+                      <SelectItem key={m.model_code} value={m.model_code}>
+                        {m.display_name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-3xs text-muted-foreground">用于角色图、场景图和镜头出图</p>
+                <p className="truncate text-2xs text-muted-foreground" title="用于角色图、场景图和镜头出图">
+                  用于角色/场景/镜头出图
+                </p>
               </div>
               <div className="min-w-0 space-y-1.5">
                 <Label className="text-xs text-muted-foreground">默认视频模型</Label>
-                <Select value={videoModel} onValueChange={setVideoModel}>
-                  <SelectTrigger className="h-9 w-full min-w-0">
-                    <SelectValue />
+                <Select value={videoModel} onValueChange={setVideoModel} disabled={videoModelOptions.length === 0}>
+                  <SelectTrigger className="h-9 w-full min-w-0" title={videoModelOptions.find((m) => m.model_code === videoModel)?.display_name ?? videoModel}>
+                    <SelectValue placeholder="网关模型不可用" />
                   </SelectTrigger>
                   <SelectContent>
                     {videoModelOptions.map((m) => (
-                      <SelectItem key={m.id} value={m.name}>
-                        {m.name}
+                      <SelectItem key={m.model_code} value={m.model_code}>
+                        {m.display_name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-3xs text-muted-foreground">本剧专属；单集工坊执行目标预选此值</p>
+                <p className="truncate text-2xs text-muted-foreground" title="本剧专属；单集工坊执行目标预选此值">
+                  用于分镜与成片执行
+                </p>
               </div>
             </div>
           </div>

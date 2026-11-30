@@ -1043,6 +1043,42 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '503': {$ref: '#/components/responses/UpstreamUnavailable'}
 
+  /api/v1/gateway-models:
+    get:
+      operationId: listGatewayModels
+      tags: [模型网关]
+      summary: 网关可用模型清单
+      description: |
+        转发到 execution `GET /internal/v1/gateway-models`，后者再去模型中心
+        `GET /internal/ai/v1/models` 读「本工作区访问 Key 可用模型」。
+
+        用途只有一件：阶段/项目设置里选「用网关上的哪一个模型」。
+        只返回 `model_code` / `display_name` / `capability` / `execution_mode`，
+        **不含供应商、渠道、单价、路由** —— 工作台不感知模型怎么接的。
+
+        上游错误：`409 GATEWAY_KEY_MISSING`（工作区未绑定模型中心访问 Key，
+        属未接入而非故障）、`503 GATEWAY_NOT_CONFIGURED` / `GATEWAY_UNAVAILABLE`。
+      x-upstream: {service: execution, method: GET, path: '/internal/v1/gateway-models'}
+      parameters:
+        - name: capability
+          in: query
+          required: false
+          description: 按能力筛选（如 `image.text_to_image`、`chat.text`）；缺省不筛。
+          schema: {type: string}
+      responses:
+        '200':
+          description: 可用模型清单
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GatewayModelList'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: 工作区未绑定模型中心访问 Key
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503': {$ref: '#/components/responses/UpstreamUnavailable'}
+
   /api/v1/catalog/models:
     post:
       operationId: createCatalogModel
@@ -2860,6 +2896,34 @@ components:
         detail: {type: string, description: 中文说明文案（如「网络不可达：...」）。}
         probedAt: {type: string, format: date-time, description: UTC RFC3339。}
       additionalProperties: false
+
+    GatewayModel:
+      type: object
+      description: |
+        网关「本工作区可用模型」清单的一项（模型中心 runtime-r1 `Model` 的应用侧子集）。
+        刻意不含供应商/渠道/单价/路由：工作台不感知模型怎么接的。
+      required: [model_code, display_name, capability]
+      properties:
+        model_code: {type: string}
+        display_name: {type: string}
+        contract_version: {type: string}
+        capability:
+          type: string
+          description: 能力标识，如 `image.text_to_image`、`image.image_to_image`、`chat.text`。
+        execution_mode:
+          type: string
+          description: "网关侧执行方式：synchronous 或 asynchronous（仅用于提示等待语义）。"
+
+    GatewayModelList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/GatewayModel'}
+        next_cursor:
+          type: [string, 'null']
+          description: 下一页游标；为 null 表示已到末页。
 
     CatalogDirectory:
       type: object

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -299,6 +300,58 @@ func (s Store) ListRunning(ctx context.Context, limit int) ([]Job, error) {
 		out = append(out, j)
 	}
 	return out, rows.Err()
+}
+
+// GatewayTask 读取本任务在模型中心那边的关联（019 两列，ADR-011 P1）。
+//
+// 只在 modelcenter 执行分支调用：legacy 部署可能尚未应用 019，把这个查询放在
+// ListRunning 的公共扫描里会让老部署直接读不了任务列表，所以它是独立查询。
+//
+// 返回空 taskID 表示「这个任务还没提交给模型中心」。错误（含 019 未应用时的
+// 42703）原样上抛，由调用方给出可操作的失败原因，绝不因此改走 legacy 重发。
+func (s Store) GatewayTask(ctx context.Context, id string) (string, []string, error) {
+	if strings.TrimSpace(id) == "" {
+		return "", nil, errors.New("job id is required")
+	}
+	var taskID string
+	var raw json.RawMessage
+	err := s.Pool.QueryRow(ctx, `SELECT gateway_task_id, gateway_file_ids FROM jobs WHERE id=$1`, id).Scan(&taskID, &raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, ErrNotFound
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	var ids []string
+	if len(raw) > 0 && strings.TrimSpace(string(raw)) != "null" {
+		if err := json.Unmarshal(raw, &ids); err != nil {
+			return "", nil, fmt.Errorf("job %s: gateway_file_ids is not a string array: %w", id, err)
+		}
+	}
+	return taskID, ids, nil
+}
+
+// RecordGatewayTask 记录模型中心任务 id 与用到的模型中心文件 id（幂等覆盖写）。
+// 必须在**提交成功后立即**调用：否则进程崩溃就等于丢失唯一可回查依据。
+func (s Store) RecordGatewayTask(ctx context.Context, id, taskID string, fileIDs []string) error {
+	if strings.TrimSpace(id) == "" {
+		return errors.New("job id is required")
+	}
+	if fileIDs == nil {
+		fileIDs = []string{}
+	}
+	raw, err := json.Marshal(fileIDs)
+	if err != nil {
+		return err
+	}
+	cmd, err := s.Pool.Exec(ctx, `UPDATE jobs SET gateway_task_id=$2, gateway_file_ids=$3, updated_at=now() WHERE id=$1`, id, taskID, raw)
+	if err != nil {
+		return err
+	}
+	if cmd.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // rowScanner 同时被 pgx.Row（QueryRow）与 pgx.Rows（Query）满足。

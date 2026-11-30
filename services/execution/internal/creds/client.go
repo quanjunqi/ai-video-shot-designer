@@ -3,6 +3,7 @@ package creds
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -61,6 +62,43 @@ func (c *Client) ListCredentialStatus(ctx context.Context, workspaceID string) (
 		return nil, err
 	}
 	return out.Items, nil
+}
+
+// ErrGatewayKeyMissing 表示工作区尚未配置模型中心访问 Key（ADR-011）。
+// 这不是故障：属于「未接入」状态，调用方应给出可操作的提示而不是 5xx。
+var ErrGatewayKeyMissing = errors.New("model gateway key not configured")
+
+// GatewayKey 取工作区在模型中心的访问 Key（明文只在内存中存在）。
+// 该 Key 由 workspace 加密存储，只有内部服务可读取。
+func (c *Client) GatewayKey(ctx context.Context, workspaceID string) (string, error) {
+	url := fmt.Sprintf("%s/internal/v1/workspaces/%s/model-gateway-access/reveal", c.WorkspaceURL, workspaceID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("creds: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if resp.StatusCode == http.StatusNotFound {
+		return "", ErrGatewayKeyMissing
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("creds: gateway access upstream %d: %s", resp.StatusCode, truncate(body, 200))
+	}
+	var out struct {
+		APIKey string `json:"apiKey"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(out.APIKey) == "" {
+		return "", ErrGatewayKeyMissing
+	}
+	return out.APIKey, nil
 }
 
 // getJSON 是带内部令牌的 GET + JSON 解码（workspace 内部端点）。

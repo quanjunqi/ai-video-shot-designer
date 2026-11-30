@@ -1,0 +1,357 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"shotdesigner/services/execution/internal/artifact"
+	"shotdesigner/services/execution/internal/creds"
+	"shotdesigner/services/execution/internal/job"
+	"shotdesigner/services/execution/internal/modelcenter"
+)
+
+// fakeMCStore 是 mcStore 的内存实现：只记录这条分支真正用到的四个动作。
+type fakeMCStore struct {
+	mu          sync.Mutex
+	taskID      string
+	fileIDs     []string
+	gatewayErr  error
+	recordErr   error
+	recordCalls int
+	completed   bool
+	succeeded   bool
+	result      json.RawMessage
+	errMsg      string
+	retryCalls  int
+	retryResult bool
+}
+
+func (f *fakeMCStore) GatewayTask(context.Context, string) (string, []string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.taskID, f.fileIDs, f.gatewayErr
+}
+
+func (f *fakeMCStore) RecordGatewayTask(_ context.Context, _ string, taskID string, fileIDs []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.recordErr != nil {
+		return f.recordErr
+	}
+	f.taskID, f.fileIDs = taskID, fileIDs
+	f.recordCalls++
+	return nil
+}
+
+func (f *fakeMCStore) Complete(_ context.Context, _ string, succeeded bool, result json.RawMessage, errMsg string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.completed, f.succeeded, f.result, f.errMsg = true, succeeded, result, errMsg
+	return nil
+}
+
+func (f *fakeMCStore) FailOrRetry(context.Context, string, string, float64) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.retryCalls++
+	return f.retryResult, nil
+}
+
+func (f *fakeMCStore) snapshot() (bool, bool, json.RawMessage, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.completed, f.succeeded, f.result, f.errMsg
+}
+
+// mcHarness 组装三个被调方：workspace（reveal Key）、模型中心、asset；参考图单独一台。
+type mcHarness struct {
+	store      *fakeMCStore
+	opts       ModelCenterOptions
+	submitBody map[string]any
+	submits    int32
+	polls      int32
+	closeFns   []func()
+}
+
+func newMCHarness(t *testing.T, opts func(*ModelCenterOptions), mcHandler func(w http.ResponseWriter, r *http.Request, h *mcHarness)) *mcHarness {
+	t.Helper()
+	h := &mcHarness{store: &fakeMCStore{}}
+
+	credSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/model-gateway-access/reveal") {
+			t.Errorf("creds: unexpected %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"apiKey":"k-1"}`)
+	}))
+	h.closeFns = append(h.closeFns, credSrv.Close)
+
+	refSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte("REFERENCE"))
+	}))
+	h.closeFns = append(h.closeFns, refSrv.Close)
+
+	assetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/uploads"):
+			w.WriteHeader(201)
+			_, _ = io.WriteString(w, `{"id":"upl_1","object_key":"k","status":"uploading"}`)
+		case r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/content"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/commit"):
+			_, _ = io.WriteString(w, `{"id":"ast_1","object_key":"k","byte_size":9,"status":"ready"}`)
+		default:
+			t.Errorf("asset: unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	h.closeFns = append(h.closeFns, assetSrv.Close)
+
+	mcSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == modelcenter.BasePath+"/files":
+			if err := r.ParseMultipartForm(4 << 20); err != nil {
+				t.Errorf("files: %v", err)
+			}
+			w.WriteHeader(201)
+			_, _ = io.WriteString(w, `{"file_id":"ref-1","width":8,"height":8,"bytes":9,"mime":"image/png"}`)
+		case r.Method == http.MethodPost && r.URL.Path == modelcenter.BasePath+"/images":
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &h.submitBody)
+			atomic.AddInt32(&h.submits, 1)
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"queued","error_code":null}`)
+		default:
+			atomic.AddInt32(&h.polls, 1)
+			mcHandler(w, r, h)
+		}
+	}))
+	h.closeFns = append(h.closeFns, mcSrv.Close)
+
+	h.opts = ModelCenterOptions{
+		BaseURL:        mcSrv.URL,
+		ImageModelCode: "img-code",
+		PublicBaseURL:  "https://app.test",
+		Creds:          creds.NewClient(credSrv.URL, "internal-token"),
+		HTTP:           mcSrv.Client(),
+		Downloader:     refSrv.Client(),
+		Artifacts: &artifact.Client{
+			AssetBaseURL: assetSrv.URL,
+			Token:        "asset-token",
+			AssetHTTP:    assetSrv.Client(),
+		},
+		PollInterval: 5 * time.Millisecond,
+	}
+	if opts != nil {
+		opts(&h.opts)
+	}
+	// 供 handler 拼参考图地址（避免测试里再起一台）。
+	h.opts.Downloader = refSrv.Client()
+	t.Cleanup(func() {
+		for _, f := range h.closeFns {
+			f()
+		}
+	})
+	return h
+}
+
+func imageJob(payload string) job.Job {
+	if payload == "" {
+		payload = `{"modelId":"logical-image-model","runtime":{"prompt":"雾夜钟楼","aspect_ratio":"16:9","reference_images":[{"url":"` + "%REF%" + `","role":"identity"}]}}`
+	}
+	return job.Job{
+		ID:            "job_1",
+		Kind:          "image",
+		WorkspaceID:   "ws_1",
+		ProjectID:     "p_1",
+		IntentPayload: json.RawMessage(payload),
+	}
+}
+
+// 主路径：参考图先上传拿 file_id → 提交用 edit + reference_file_ids → 轮询到 succeeded →
+// 下载 → 转存 → 结果里是浏览器可达的绝对 URL，且不出现 modelId（应用不感知模型）。
+func TestModelCenterImageHappyPath(t *testing.T) {
+	var refURL string
+	h := newMCHarness(t, func(o *ModelCenterOptions) {}, func(w http.ResponseWriter, r *http.Request, h *mcHarness) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/tasks/t-1") {
+			if atomic.LoadInt32(&h.polls) < 2 {
+				_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"processing"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"succeeded","files":[{"file_id":"out-1","width":1024,"height":576,"bytes":9}]}`)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/files/out-1/download") {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("PRODUCT"))
+			return
+		}
+		t.Errorf("modelcenter: unexpected %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(404)
+	})
+	// 参考图地址用 harness 内部的 ref 服务：这里直接塞一个字面 data URL 更稳，不依赖外部。
+	refURL = "data:image/png;base64," + b64("REFERENCE")
+	j := imageJob(`{"modelId":"logical-image-model","runtime":{"prompt":"雾夜钟楼","aspect_ratio":"16:9","reference_images":[{"url":"` + refURL + `","role":"identity"}]}}`)
+
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, j)
+
+	done, ok, raw, msg := h.store.snapshot()
+	if !done || !ok {
+		t.Fatalf("应成功完成，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+	if got := atomic.LoadInt32(&h.submits); got != 1 {
+		t.Fatalf("提交次数 = %d，应为 1", got)
+	}
+	if h.submitBody["model_code"] != "img-code" || h.submitBody["operation"] != "edit" {
+		t.Fatalf("提交体 = %+v", h.submitBody)
+	}
+	in, _ := h.submitBody["input"].(map[string]any)
+	if in["aspect_ratio"] != "16:9" || in["prompt"] != "雾夜钟楼" {
+		t.Fatalf("input = %+v", in)
+	}
+	ids, _ := in["reference_file_ids"].([]any)
+	if len(ids) != 1 || ids[0] != "ref-1" {
+		t.Fatalf("reference_file_ids = %+v（必须是模型中心返回的 file_id，不是本地 asset id）", in["reference_file_ids"])
+	}
+	if h.store.taskID != "t-1" || len(h.store.fileIDs) != 1 || h.store.fileIDs[0] != "ref-1" {
+		t.Fatalf("落库锚点 = task:%q files:%+v", h.store.taskID, h.store.fileIDs)
+	}
+
+	var payload mcResultPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("result payload: %v", err)
+	}
+	if payload.Result["output.image_urls.0"] != "https://app.test/api/v1/assets/ast_1/content" {
+		t.Fatalf("产物 URL = %v", payload.Result["output.image_urls.0"])
+	}
+	var probe map[string]any
+	_ = json.Unmarshal(raw, &probe)
+	if _, exists := probe["modelId"]; exists {
+		t.Fatal("结果里不应出现 modelId（应用不感知模型）")
+	}
+}
+
+// 续跑：库里已有 task_id 时只查不提交 —— 这是「重启不重复计费」的唯一保障。
+func TestModelCenterResumesWithoutResubmitting(t *testing.T) {
+	h := newMCHarness(t, func(o *ModelCenterOptions) {}, func(w http.ResponseWriter, r *http.Request, h *mcHarness) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/tasks/t-9") {
+			_, _ = io.WriteString(w, `{"task_id":"t-9","config_id":"c-1","state":"failed","error_code":"UPSTREAM_REJECTED"}`)
+			return
+		}
+		t.Errorf("modelcenter: unexpected %s %s", r.Method, r.URL.Path)
+	})
+	h.store.taskID = "t-9"
+	j := imageJob(`{"runtime":{"prompt":"p","reference_images":[{"url":"data:image/png;base64,` + b64("X") + `"}]}}`)
+
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, j)
+
+	if got := atomic.LoadInt32(&h.submits); got != 0 {
+		t.Fatalf("续跑时提交次数 = %d，必须为 0", got)
+	}
+	done, ok, _, msg := h.store.snapshot()
+	if !done || ok || !strings.Contains(msg, "UPSTREAM_REJECTED") {
+		t.Fatalf("应落失败且带上游错误码，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+}
+
+// 提交结果未知（网络层就断了）：**不能重发**，必须落失败、不走重试、并把「未重发」写进错误文案。
+func TestModelCenterSubmitUnknownIsNotResubmitted(t *testing.T) {
+	store := &fakeMCStore{}
+	credSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"apiKey":"k-1"}`)
+	}))
+	defer credSrv.Close()
+	mc := ModelCenterOptions{
+		BaseURL:        "https://mc.test",
+		ImageModelCode: "img-code",
+		PublicBaseURL:  "https://app.test",
+		Creds:          creds.NewClient(credSrv.URL, "t"),
+		HTTP: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, io.ErrUnexpectedEOF
+		})},
+		PollInterval: time.Millisecond,
+	}
+	executeImageViaModelCenter(context.Background(), store, mc, imageJob(`{"runtime":{"prompt":"p"}}`))
+	done, ok, _, msg := store.snapshot()
+	if !done || ok || !strings.Contains(msg, "NOT resubmitted") {
+		t.Fatalf("提交未知应落失败且声明不重发，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+	if store.retryCalls != 0 {
+		t.Fatalf("提交未知绝不能走重试（retryCalls=%d）", store.retryCalls)
+	}
+}
+
+// 工作区没配 Key：配置类失败，不给重试机会（重试也不会变好），提示要可操作。
+func TestModelCenterMissingKeyIsTerminal(t *testing.T) {
+	credSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(404)
+	}))
+	defer credSrv.Close()
+	store := &fakeMCStore{}
+	mc := ModelCenterOptions{Creds: creds.NewClient(credSrv.URL, "t"), PollInterval: time.Millisecond, PublicBaseURL: "https://app.test"}
+	executeImageViaModelCenter(context.Background(), store, mc, imageJob(`{"runtime":{"prompt":"p"}}`))
+	done, ok, _, msg := store.snapshot()
+	if !done || ok || !strings.Contains(msg, "未配置模型中心访问 Key") {
+		t.Fatalf("应为终态配置失败，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+	if store.retryCalls != 0 {
+		t.Fatalf("配置类失败不应重试，retryCalls=%d", store.retryCalls)
+	}
+}
+
+// 019 没跑（读 gateway_task_id 报错）：必须失败并指向迁移，不能当作「没提交过」去重发。
+func TestModelCenterMissingMigrationIsTerminal(t *testing.T) {
+	store := &fakeMCStore{gatewayErr: io.EOF}
+	mc := ModelCenterOptions{Creds: creds.NewClient("http://x.invalid", "t"), PublicBaseURL: "https://app.test"}
+	executeImageViaModelCenter(context.Background(), store, mc, imageJob(`{"runtime":{"prompt":"p"}}`))
+	done, ok, _, msg := store.snapshot()
+	if !done || ok || !strings.Contains(msg, "migration 019") {
+		t.Fatalf("应为终态且指向 019，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func b64(s string) string {
+	// 测试用最小实现：标准 base64，避免再引一个包到测试文件顶部。
+	const table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	var b strings.Builder
+	data := []byte(s)
+	for i := 0; i < len(data); i += 3 {
+		var n uint32
+		rem := len(data) - i
+		n = uint32(data[i]) << 16
+		if rem > 1 {
+			n |= uint32(data[i+1]) << 8
+		}
+		if rem > 2 {
+			n |= uint32(data[i+2])
+		}
+		b.WriteByte(table[(n>>18)&63])
+		b.WriteByte(table[(n>>12)&63])
+		if rem > 1 {
+			b.WriteByte(table[(n>>6)&63])
+		} else {
+			b.WriteByte('=')
+		}
+		if rem > 2 {
+			b.WriteByte(table[n&63])
+		} else {
+			b.WriteByte('=')
+		}
+	}
+	return b.String()
+}

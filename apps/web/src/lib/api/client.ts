@@ -217,6 +217,9 @@ export interface CuratedModelResponse {
   version: number;
 }export type ServerLogicalModel = ApiSchemas['LogicalModel'];export type CreateLogicalModelRequest = ApiSchemas['CreateLogicalModelRequest'];export type UpdateLogicalModelRequest = ApiSchemas['UpdateLogicalModelRequest'];export type ServerLogicalModelCandidate = ApiSchemas['LogicalModelCandidate'];export type BindLogicalModelCandidatesRequest = ApiSchemas['BindLogicalModelCandidatesRequest'];
 
+export type GatewayModel = ApiSchemas['GatewayModel'];
+export type GatewayModelList = ApiSchemas['GatewayModelList'];
+
 export const api = {
   listProjects: () => request<{ items: ServerProject[] }>('/api/v1/comic-projects'),
   getProject: (id: string) => request<ServerProject>(`/api/v1/comic-projects/${encodeURIComponent(id)}`),
@@ -340,6 +343,14 @@ export const api = {
   deleteBudgetRule: (period: 'day' | 'month') =>
     request<void>(`/api/v1/workspace/budget/rules/${period}`, { method: 'DELETE' }),
   getCatalog: () => request<ServerCatalogDirectory>('/api/v1/catalog'),
+  // A（Owner 2026-11-24）：网关「本工作区可用模型」清单 → 阶段/项目设置里的模型下拉。
+  // 只读 model_code / display_name / capability / execution_mode；
+  // 不含供应商、渠道、单价 —— 工作台不感知模型怎么接的。
+  // 失败语义：409 GATEWAY_KEY_MISSING 表示工作区还没绑定模型中心 Key（未接入，不是故障）。
+  listGatewayModels: (capability?: string) => {
+    const query = capability ? `?capability=${encodeURIComponent(capability)}` : '';
+    return request<GatewayModelList>(`/api/v1/gateway-models${query}`);
+  },
   // 策展（O-1 Phase D）：列出某渠道的上游供给 + 把其中一条加入产品目录。
   // 注意 query 必须经 BFF 透传 —— catalogProxy 曾漏掉 RawQuery（已在 #157 修好并加护栏）。
   listSupply: (channelId: string, includeMissing = false) => {

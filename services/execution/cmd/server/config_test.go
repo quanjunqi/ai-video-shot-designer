@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -20,6 +21,8 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 		"EXECUTION_AUDIT_RETENTION_DAYS", "EXECUTION_AUDIT_FAILURE_RETENTION_DAYS",
 		"EXECUTION_AUDIT_PURGE_INTERVAL", "EXECUTION_DATABASE_URL", "EXECUTION_INTERNAL_TOKEN",
 		"ASSET_BASE_URL", "ASSET_INTERNAL_TOKEN",
+		"EXECUTION_UPSTREAM", "MODEL_GATEWAY_BASE_URL",
+		"MODEL_GATEWAY_IMAGE_MODEL_CODE", "MODEL_GATEWAY_TEXT_MODEL_CODE",
 	} {
 		t.Setenv(k, "")
 	}
@@ -51,9 +54,81 @@ func TestConfigFromEnvHonorsExplicitValues(t *testing.T) {
 	t.Setenv("EXECUTION_AUDIT_RETENTION_DAYS", "30")
 	t.Setenv("EXECUTION_AUDIT_PURGE_INTERVAL", "1h")
 
-	cfg := ConfigFromEnv()
+		cfg := ConfigFromEnv()
 	if cfg.Addr != "127.0.0.1:9999" || cfg.MaxConcurrent != 3 ||
 		cfg.AuditSuccess != 30 || cfg.PurgeInterval != time.Hour {
 		t.Fatalf("显式配置未被采用：%+v", cfg)
+	}
+}
+
+// ADR-011 P1-a：执行面开关。三条不变量合起来才算「开关骨架落地」——
+//  1. 不写就是 legacy（老部署/老 env 一个键都不加也照旧跑，默认值不得改变既有行为）；
+//  2. 只认两个值，拼错就启动失败（不能把 "modelCenter"/"model-center" 猜成某个分支）；
+//  3. modelcenter 在 P1-c 落地前**必须明确拒绝启动**，而不是「启动成功但任务照旧走 legacy」。
+func TestNormalizeUpstream(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+		ok   bool
+	}{
+		{"", UpstreamLegacy, true},
+		{"legacy", UpstreamLegacy, true},
+		{"  Legacy  ", UpstreamLegacy, true},
+		{"modelcenter", UpstreamModelCenter, true},
+		{"MODELCENTER", UpstreamModelCenter, true},
+		{"model-center", "", false},
+		{"gateway", "", false},
+	}
+	for _, c := range cases {
+		got, err := normalizeUpstream(c.raw)
+		if c.ok && (err != nil || got != c.want) {
+			t.Fatalf("normalizeUpstream(%q) = (%q, %v)，期望 %q", c.raw, got, err, c.want)
+		}
+		if !c.ok && err != ErrUpstreamInvalid {
+			t.Fatalf("normalizeUpstream(%q) 应返回 ErrUpstreamInvalid，得到 %v", c.raw, err)
+		}
+	}
+}
+
+func TestConfigFromEnvUpstream(t *testing.T) {
+	t.Setenv("EXECUTION_UPSTREAM", "")
+	t.Setenv("MODEL_GATEWAY_IMAGE_MODEL_CODE", "")
+	t.Setenv("MODEL_GATEWAY_TEXT_MODEL_CODE", "")
+	if cfg := ConfigFromEnv(); cfg.Upstream != "" || cfg.ImageModelCode != "" || cfg.TextModelCode != "" {
+		t.Fatalf("未配置时应为空串：%+v", cfg)
+	}
+
+	t.Setenv("EXECUTION_UPSTREAM", "legacy")
+	t.Setenv("MODEL_GATEWAY_IMAGE_MODEL_CODE", "img-code-a")
+	t.Setenv("MODEL_GATEWAY_TEXT_MODEL_CODE", "txt-code-a")
+	cfg := ConfigFromEnv()
+	if cfg.Upstream != "legacy" || cfg.ImageModelCode != "img-code-a" || cfg.TextModelCode != "txt-code-a" {
+		t.Fatalf("显式配置未被采用：%+v", cfg)
+	}
+}
+
+// New 的开关分支必须在连库之前判定，因此这里不需要真实数据库也能锁住行为。
+func TestNewValidatesUpstreamBeforeDB(t *testing.T) {
+	// 开关切了但依赖没配齐：必须启动失败（否则任务会在运行时莫名失败），且不静默回落 legacy。
+	if _, err := New(context.Background(), Config{Upstream: "modelcenter"}, nil); err != ErrUpstreamNotConfigured {
+		t.Fatalf("modelcenter 缺依赖应返回 ErrUpstreamNotConfigured，得到 %v", err)
+	}
+	if _, err := New(context.Background(), Config{Upstream: "model-center"}, nil); err != ErrUpstreamInvalid {
+		t.Fatalf("非法取值应返回 ErrUpstreamInvalid，得到 %v", err)
+	}
+	// 依赖齐全的 modelcenter 必须继续走「连库」这条线，而不是在开关处被拒：
+	// 这里没有 DB，所以期望得到的是连库失败之前的必填校验（DSN/Token 缺失）。
+	full := Config{
+		Upstream:        "modelcenter",
+		ModelGatewayURL: "http://127.0.0.1:8082",
+		ImageModelCode:  "img-code",
+		PublicBaseURL:   "https://example.test",
+		AssetBaseURL:    "http://127.0.0.1:8084",
+		AssetToken:      "t",
+		WorkspaceURL:    "http://127.0.0.1:8082",
+		WorkspaceToken:  "t",
+	}
+	if _, err := New(context.Background(), full, nil); err != ErrMissingRequired {
+		t.Fatalf("依赖齐全时应走到必填校验（ErrMissingRequired），得到 %v", err)
 	}
 }

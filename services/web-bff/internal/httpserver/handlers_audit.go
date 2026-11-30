@@ -109,6 +109,12 @@ func (s *server) alertConfigProxy(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, resp.Body)
 }
 
+// gatewayModelsProxy 转发 A（Owner 2026-11-24 拍板）：模型中心「本工作区可用模型」清单。
+// 前端用它填阶段上的「使用哪个模型」下拉；只读 model_code/显示名/能力/执行模式。
+func (s *server) gatewayModelsProxy(w http.ResponseWriter, r *http.Request) {
+	s.auditGetProxy("/internal/v1/gateway-models", w, r)
+}
+
 // auditGetProxy 是审计读端点的通用透传（logs/stats/trend 共用同一守卫与转发逻辑，
 // 只换上游路径；与 auditExport 的区别：不解析响应体，只透传状态码与流）。
 func (s *server) auditGetProxy(upstreamPath string, w http.ResponseWriter, r *http.Request) {
