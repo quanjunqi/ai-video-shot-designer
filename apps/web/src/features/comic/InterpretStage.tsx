@@ -165,6 +165,11 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
       const outputContract =
         '\n\n【输出格式（严格输出以下 JSON，不要任何其他文字）】\n' +
         jsonSchema +
+        '\n\n【解读深度必须匹配剧本信息量（优先于"填满字段"）】\n' +
+        '1. 剧本有效内容少于 200 字时，只输出最小决策集：主题与核心冲突（各不超过 30 字）、1–2 个有事实依据的人物弧光、3–5 个情绪节点、一段视觉基调、实际存在的场次；' +
+        'narrativeStructure、scenePriorityAndTransitions、performanceDirection、soundDesign 可整体省略或给空数组。\n' +
+        '2. 不得为了填满 Schema 新增剧本没有的场次、人物、故事线或节拍；场次数量必须等于剧本事实层里的场次数，beats 不超过场次数×3（至少 3 条）。\n' +
+        '3. 可选字段没有事实支撑就不写，宁缺不编；任何文本字段不超过 60 字，directorNote 不超过 50 字。\n' +
         '\n\n【导演决策原则】\n' +
         '1. 遇到剧本模糊点（如呈现方式、视觉细节、角色状态），直接做出合理决策并写入对应板块，不要列"待确认项"\n' +
         '2. 视觉呈现问题写入 visualTone；场景处理问题写入 keySceneFocus；节奏问题写入 rhythmDesign\n' +
@@ -773,15 +778,13 @@ function InterpretCard({ icon, title, hasContent, children }: {
   hasContent: boolean;
   children: ReactNode;
 }) {
+  // 空板块直接不渲染：短剧本本来就用不上全部板块，留一排「待生成」占位只会让解读看着更臃肿。
+  if (!hasContent) return null;
   return (
-    <div className={cn(
-      'rounded-xl border bg-card p-4 transition-colors',
-      hasContent ? 'border-border' : 'border-border/40 opacity-70',
-    )}>
+    <div className="rounded-xl border border-border bg-card p-4 transition-colors">
       <div className="mb-3 flex items-center gap-2 text-xs font-medium">
         <span className="text-sm">{icon}</span>
         {title}
-        {!hasContent && <span className="ml-auto text-2xs text-muted-foreground/50">待生成</span>}
       </div>
       {children}
     </div>
