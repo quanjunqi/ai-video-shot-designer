@@ -33,6 +33,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useFakeGeneration } from '@/hooks/useFakeGeneration';
 import StageModelPicker from '@/features/comic/StageModelPicker';
 import { useStageModel } from '@/features/comic/useGatewayModels';
+import { getEpisodeScriptText } from '@/config/script/script-parser';
+import { extractProfilesFromScript, hasUsableProfile } from '@/lib/character-profile-extract';
 import VersionCompareButton from '@/features/comic/asset/VersionCompareButton';
 import type { ArtifactStatus, Asset, AssetVersion, Episode, Project, ProjectCharacter, ShotCard, StyleEntry } from '@/types';
 import { cn } from '@/lib/utils';
@@ -1196,6 +1198,15 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
   // 项目级角色库
   const allProjectCharacters = useProjectCharacterStore(useShallow((s) => s.characters));
   const projectCharacters = allProjectCharacters.filter((c) => c.projectId === episode.projectId);
+  // 补角色设定用的文本模型（网关 chat.text）：档案空着就画不出剧本里的人
+  const { code: textModelId } = useStageModel('characters', 'text', episode.id);
+  // 缺外形设定的角色：这些人现在点生成只会画出一张和剧本无关的脸，先提示补设定
+  const charsMissingProfile = chars.filter((c) => {
+    const profile =
+      projectCharacters.find((pc) => pc.id === c.projectCharacterId) ??
+      projectCharacters.find((pc) => pc.name === c.name);
+    return !hasUsableProfile(profile);
+  });
 
   // 分镜需求统计（纯函数 + React Compiler 自动 memo）
   // 提到前面：自动派生资产与手动提取都依赖它
@@ -1251,7 +1262,10 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
   // 后者只是把「选谁、引用哪个档案」按名字自动定好，不再拦一次确认。
   const applyExtract = useCallback((names: Set<string>, libraryIdMap: Record<string, string>) => {
     const existingMap = new Map(chars.map((c) => [c.name, c]));
-    const libraryByIdMap = new Map(projectCharacters.map((pc) => [pc.id, pc]));
+    // 档案一律以 store 当前状态为准：自动补设定刚写入的档案要能立刻生效，
+    // 否则这次派生用的还是上一次渲染的旧空档案，提示词又只剩名字。
+    const libraryChars = useProjectCharacterStore.getState().characters.filter((pc) => pc.projectId === episode.projectId);
+    const libraryByIdMap = new Map(libraryChars.map((pc) => [pc.id, pc]));
     const selectedStats = shotStats.filter((s) => names.has(s.name));
     const assetsToUpsert = selectedStats.map((s) => {
       const existing = existingMap.get(s.name);
@@ -1259,7 +1273,7 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
       const selectedLibraryId = libraryIdMap[s.name];
       const libraryChar = selectedLibraryId
         ? libraryByIdMap.get(selectedLibraryId)
-        : projectCharacters.find((pc) => pc.name === s.name);
+        : libraryChars.find((pc) => pc.name === s.name);
       const appearanceInfo = [
         s.emotions.length > 0 ? `情绪变化：${s.emotions.join('、')}` : '',
         s.costumeStates.length > 0 ? `服装变化：${s.costumeStates.join('、')}` : '',
@@ -1337,34 +1351,12 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     const updatedCount = assetsToUpsert.length - newCount;
 
     upsertAssets(assetsToUpsert);
-    // 抽取即登记项目角色库：角色表是持久档案，单集资产只是引用。
-    // 不登记的话，刷新/换设备后角色只在本地资产里，立绘也没法绑定正式档案。
-    const libraryState = useProjectCharacterStore.getState();
-    const knownLibraryNames = new Set(projectCharacters.map((pc) => pc.name));
-    assetsToUpsert.forEach((a) => {
-      if (a.projectCharacterId || knownLibraryNames.has(a.name)) return;
-      knownLibraryNames.add(a.name);
-      void libraryState.addCharacter(episode.projectId, {
-        name: a.name,
-        gender: '',
-        age: '',
-        identity: '',
-        hairstyle: '',
-        eyeColor: '',
-        facialFeatures: '',
-        specialMarks: '',
-        bodyType: '',
-        skinTexture: '',
-        top: '',
-        bottom: '',
-        shoes: '',
-        clothingStyle: '',
-        performance: '',
-      });
-    });
+    // 不再在这里登记「空档案」：以前角色表里从此多出一条只有名字的记录，
+    // 界面上看着像「已引用角色库」，实际一个设定字段都没有，出图照样瞎编。
+    // 档案的补全统一走 fillProfilesFromScript（文本模型按剧本原文抽）。
 
     return { total: assetsToUpsert.length, newCount, updatedCount };
-  }, [chars, shotStats, projectCharacters, episode.id, episode.projectId, upsertAssets]);
+  }, [chars, shotStats, episode.id, episode.projectId, upsertAssets]);
 
   const confirmExtract = () => {
     if (selectedExtractNames.size === 0) {
@@ -1459,8 +1451,78 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     };
   }, [episode.projectId, episode.id, loadAssetsFromServer]);
 
+  // 角色立绘的提示词完全来自角色档案。档案空着，提示词就只剩「名字，四视图…」，
+  // 模型只能自己编一张脸——这就是「生成的角色跟剧本完全不像」的根因。
+  // 所以这里在派生/生成之前，先用文本模型按剧本原文把设定抽出来入库。
+  const [fillingProfiles, setFillingProfiles] = useState(false);
+  const project = useProjectStore((s) => s.projects.find((p) => p.id === episode.projectId));
+  const scriptText = useMemo(
+    () => (project ? getEpisodeScriptText(episode, project.sourceVersions, project.currentSourceVersion) : ''),
+    [project, episode],
+  );
+
+  const fillProfilesFromScript = useCallback(
+    async (names: string[]): Promise<number> => {
+      const needed = names.filter((name) => {
+        const profile = useProjectCharacterStore.getState().characters.find(
+          (pc) => pc.projectId === episode.projectId && pc.name === name,
+        );
+        return !hasUsableProfile(profile);
+      });
+      if (needed.length === 0) return 0;
+      if (!textModelId) {
+        toast.error('没有可用的文本模型，无法从剧本补角色设定；可到模型配置启用文本模型后重试');
+        return 0;
+      }
+      if (scriptText.trim().length < 50) {
+        toast.error('本集剧本原文过短，抽不出角色设定，请手动补全角色档案');
+        return 0;
+      }
+      setFillingProfiles(true);
+      try {
+        const profiles = await extractProfilesFromScript(textModelId, scriptText);
+        const picked = profiles.filter((p) => needed.includes(p.name));
+        if (picked.length === 0) {
+          toast.warning('没能从剧本里抽出这些角色的设定，请到项目角色库手动补全后再生成');
+          return 0;
+        }
+        const store = useProjectCharacterStore.getState();
+        for (const profile of picked) {
+          const existing = store.characters.find(
+            (pc) => pc.projectId === episode.projectId && pc.name === profile.name,
+          );
+          if (existing) {
+            // 已有档案但有字段空着：只补空字段，不覆盖用户手填的内容
+            const patch: Record<string, string> = {};
+            (Object.keys(profile) as Array<keyof typeof profile>).forEach((key) => {
+              const next = profile[key];
+              const current = existing[key as keyof typeof existing];
+              if (typeof next === 'string' && next.trim() && typeof current === 'string' && !current.trim()) {
+                patch[key as string] = next;
+              }
+            });
+            if (Object.keys(patch).length > 0) {
+              await store.updateCharacter(existing.id, patch);
+            }
+          } else {
+            await store.addCharacter(episode.projectId, profile);
+          }
+          // 设定变了，之前用空档案画出来的立绘就不再可信
+          chars
+            .filter((c) => c.name === profile.name && (c.imageUrl || c.versions.some((v) => v.imageUrl)))
+            .forEach((c) => updateAsset(c.id, { stale: true }));
+        }
+        toast.success(`已从剧本补全 ${picked.length} 个角色设定，立绘会按设定重画`);
+        return picked.length;
+      } finally {
+        setFillingProfiles(false);
+      }
+    },
+    [chars, episode, scriptText, textModelId, updateAsset],
+  );
+
   // 分镜里有、本集资产里没有的角色，进页面就自动补齐（原来要「点从分镜提取 → 勾选 → 选档案 → 确认」四步）。
-  // 必须等服务端资产列表回来再跑，否则会在列表未到时抢先建壳子；档案按名字自动匹配，匹配不到就走空档案规则。
+  // 必须等服务端资产列表回来再跑，否则会在列表未到时抢先建壳子；档案按名字自动匹配，匹配不到就先补设定。
   const autoExtractedEpisode = useRef<string | null>(null);
   useEffect(() => {
     if (assetsLoadedFor !== episode.id || shotStats.length === 0) return;
@@ -1469,14 +1531,35 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     const missing = shotStats.filter((s) => !existingNames.has(s.name));
     if (missing.length === 0) return;
     autoExtractedEpisode.current = episode.id;
-    const libraryMap: Record<string, string> = {};
-    missing.forEach((s) => {
-      const match = projectCharacters.find((pc) => pc.name === s.name);
-      libraryMap[s.name] = match ? match.id : 'new';
-    });
-    const { newCount } = applyExtract(new Set(missing.map((s) => s.name)), libraryMap);
-    if (newCount > 0) toast.info(`已按分镜自动补上 ${newCount} 个角色资产，可直接生成`);
-  }, [assetsLoadedFor, shotStats, chars, projectCharacters, episode.id, applyExtract]);
+    void (async () => {
+      // 先补档案再派生：applyExtract 读 store 当前档案，补完的设定会直接进提示词
+      await fillProfilesFromScript(missing.map((s) => s.name));
+      const library = useProjectCharacterStore
+        .getState()
+        .characters.filter((pc) => pc.projectId === episode.projectId);
+      const libraryMap: Record<string, string> = {};
+      missing.forEach((s) => {
+        const match = library.find((pc) => pc.name === s.name);
+        libraryMap[s.name] = match ? match.id : 'new';
+      });
+      const { newCount } = applyExtract(new Set(missing.map((s) => s.name)), libraryMap);
+      if (newCount > 0) toast.info(`已按分镜自动补上 ${newCount} 个角色资产，可直接生成`);
+    })();
+  }, [assetsLoadedFor, shotStats, chars, episode.id, episode.projectId, applyExtract, fillProfilesFromScript]);
+
+  // 已有资产但档案是空的老数据（升级前派生的）：进页面自动补一次设定，
+  // 并把已经画过的图标记为过期，让「这张脸是瞎编的」这件事在界面上说得清。
+  const profilesFilledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (assetsLoadedFor !== episode.id) return;
+    if (profilesFilledFor.current === episode.id) return;
+    if (charsMissingProfile.length === 0) return;
+    profilesFilledFor.current = episode.id;
+    const names = charsMissingProfile.map((c) => c.name);
+    // 放到下一帧再跑：补设定会拉文本模型并更新 store，不在 effect 里同步改状态
+    const timer = window.setTimeout(() => void fillProfilesFromScript(names), 0);
+    return () => window.clearTimeout(timer);
+  }, [assetsLoadedFor, episode.id, charsMissingProfile, fillProfilesFromScript]);
 
   // 角色库的基准图是异步回来的，可能晚于自动派生（那时档案还是空的，派生出来的资产没图）。
   // 这里补一次：本集资产没图、但同名角色库有基准图的，直接把库图记到资产上。
@@ -1525,24 +1608,38 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
   // 生效图片生成模型：阶段覆盖 → 项目默认 → 网关图片能力首项（A：选项只来自网关清单）
   const { code: imageModelId, name: imageModelName } = useStageModel('characters', 'image', episode.id);
 
-  const runGenerate = (id: string) => {
-    if (getTaskByAsset(id)) return Promise.resolve(false);
+  const runGenerate = async (id: string): Promise<boolean> => {
+    if (getTaskByAsset(id)) return false;
     const target = chars.find((c) => c.id === id);
+    if (!target) return false;
+    const findProfile = () =>
+      projectCharacters.find((pc) => pc.id === target.projectCharacterId) ??
+      projectCharacters.find((pc) => pc.name === target.name);
+    let profile = findProfile();
+
+    // 没有设定就先暂停生成：拿「名字 + 四视图模板」去画，出来的只是模型随手编的一张脸，
+    // 和剧本里这个人毫无关系，用户还得回头删。先尝试从剧本补，补不到就明确拦下来。
+    if (!hasUsableProfile(profile)) {
+      await fillProfilesFromScript([target.name]);
+      profile =
+        useProjectCharacterStore.getState().characters.find(
+          (pc) => pc.projectId === episode.projectId && pc.name === target.name,
+        ) ?? findProfile();
+      if (!hasUsableProfile(profile)) {
+        toast.error(`「${target.name}」还没有外形设定，先到项目角色库补全再生成（否则画出来和剧本没关系）`);
+        return false;
+      }
+    }
+
     // 生成前按「当前角色档案」重组 prompt：资产上存的只是上次派生时的快照，
     // 设定补全后再用旧快照重出图，出来的还是同一张脸。
-    const profile = target
-      ? projectCharacters.find((pc) => pc.id === target.projectCharacterId) ??
-        projectCharacters.find((pc) => pc.name === target.name)
-      : undefined;
-    const built = target ? buildCharacterPrompt(target.name, profile) : null;
-    if (target && built) {
-      upsertAssets([{ ...target, prompt: built.prompt, negativePrompt: built.negativePrompt }]);
-    }
+    const built = buildCharacterPrompt(target.name, profile);
+    upsertAssets([{ ...target, prompt: built.prompt, negativePrompt: built.negativePrompt }]);
     return generate(id, {
       modelId: imageModelId,
       modelName: imageModelName,
-      prompt: built?.prompt,
-      negativePrompt: built?.negativePrompt,
+      prompt: built.prompt,
+      negativePrompt: built.negativePrompt,
     });
   };
 
@@ -1647,6 +1744,29 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
           </Button>
         </div>
       </div>
+
+      {/* 缺设定提示：没有档案就没有外形，出图等于瞎编，先把话说明白 */}
+      {charsMissingProfile.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5">
+          <p className="text-xs text-amber-600 dark:text-amber-400">
+            {charsMissingProfile.length} 个角色还没有外形设定（
+            {charsMissingProfile.slice(0, 4).map((c) => c.name).join('、')}
+            {charsMissingProfile.length > 4 ? ' 等' : ''}
+            ）。空设定生成出来的立绘只是模型随手编的脸，和剧本里的人对不上。
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="ml-auto h-8 shrink-0 text-xs"
+            disabled={fillingProfiles}
+            onClick={() => void fillProfilesFromScript(charsMissingProfile.map((c) => c.name))}
+          >
+            {fillingProfiles ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
+            {fillingProfiles ? '正在按剧本补设定' : '从剧本补全设定'}
+          </Button>
+        </div>
+      )}
 
       {/* 完成状态提示 */}
       {allDone && (

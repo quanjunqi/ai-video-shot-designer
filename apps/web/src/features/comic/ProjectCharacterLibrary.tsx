@@ -31,6 +31,7 @@ import { useStyleStore } from '@/stores/useStyleStore';
 import { DEFAULT_STYLE_OPTIONS } from '@/mocks/styles';
 import { useShallow } from 'zustand/react/shallow';
 import { api } from '@/lib/api/client';
+import { extractProfilesFromScript } from '@/lib/character-profile-extract';
 import { resolveTaskResult } from '@/features/genworkbench/result-utils';
 import type { ProjectCharacter, ProjectCharacterForm } from '@/types';
 import { toast } from 'sonner';
@@ -354,7 +355,7 @@ export default function ProjectCharacterLibrary({ projectId }: { projectId: stri
   // 获取默认文本模型（网关文本能力首项）
   const textModelId = textModels[0]?.model_code ?? '';
 
-  // 从剧本提取角色设定
+  // 从剧本提取角色设定（与单集角色资产共用同一套 prompt / 解析，避免两边漂移）
   const handleExtractFromScript = async () => {
     if (!textModelId) {
       toast.error('未找到可用的文本模型，请先在模型配置启用文本模型');
@@ -367,77 +368,15 @@ export default function ProjectCharacterLibrary({ projectId }: { projectId: stri
 
     setExtracting(true);
     try {
-      const prompt =
-        '你是「漫剧导演工作台」的角色设定分析师。职责：从剧本原文中提取所有有名字的角色的基本设定。\n\n' +
-        '【提取规则】\n' +
-        '1. 只提取有具体名字的角色，不提取群体角色（如"众人"、"士兵们"、"队友们"等）\n' +
-        '2. 只提取剧本中明确描述的内容，不确定的字段留空，不要编造\n' +
-        '3. 外貌描述包括：发型、发色、瞳色、面部特征、体型\n' +
-        '4. 服装描述包括：上装、下装、鞋子、配饰、服装风格\n' +
-        '5. 性格特征从角色的言行举止中推断\n' +
-        '6. 身份/职业从角色的称呼、行为中推断\n\n' +
-        '【输出格式（严格输出以下 JSON 数组，不要任何其他文字）】\n' +
-        '[\n' +
-        '  {\n' +
-        '    "name": "角色名称",\n' +
-        '    "gender": "男/女",\n' +
-        '    "age": "如：25岁",\n' +
-        '    "identity": "身份/职业",\n' +
-        '    "hairstyle": "发型",\n' +
-        '    "hairColor": "发色",\n' +
-        '    "eyeColor": "瞳色",\n' +
-        '    "facialFeatures": "面部特征",\n' +
-        '    "bodyType": "体型",\n' +
-        '    "height": "身高",\n' +
-        '    "top": "上装",\n' +
-        '    "bottom": "下装",\n' +
-        '    "shoes": "鞋子",\n' +
-        '    "accessories": "配饰",\n' +
-        '    "clothingStyle": "服装风格",\n' +
-        '    "personality": "性格关键词",\n' +
-        '    "typicalExpression": "典型表情",\n' +
-        '    "behavior": "行为习惯",\n' +
-        '    "specialMarks": "特殊标记",\n' +
-        '    "background": "背景故事"\n' +
-        '  }\n' +
-        ']\n\n' +
-        '【剧本原文】\n' +
-        scriptText.slice(0, 8000); // 限制长度，避免超出模型上下文
-
-      const res = await api.runModelTest(textModelId, {
-        messages: [{ role: 'user', content: prompt }],
-      });
-      const note = res.run?.extracted?.['choices.0.message.content'];
-      if (res.ok && typeof note === 'string' && note.trim()) {
-        const raw = note.trim();
-        // 解析 JSON：支持纯 JSON 或被 ```json 包裹的情况
-        const jsonStr = raw.startsWith('```')
-          ? raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
-          : raw;
-        try {
-          const parsed: unknown = JSON.parse(jsonStr);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            // 过滤掉没有名字的角色
-            const valid = (parsed as ProjectCharacterForm[]).filter((c) => c.name && c.name.trim());
-            if (valid.length > 0) {
-              setExtractedCharacters(valid);
-              setSelectedExtractIds(new Set(valid.map((_, i: number) => i)));
-              setExtractOpen(true);
-              toast.success(`已从剧本提取 ${valid.length} 个角色设定，请确认后入库`);
-            } else {
-              toast.info('剧本中未找到有名字的角色');
-            }
-          } else {
-            toast.error('提取结果格式异常，请重试');
-          }
-        } catch {
-          toast.error('提取结果解析失败，请重试');
-        }
+      const valid = await extractProfilesFromScript(textModelId, scriptText);
+      if (valid.length > 0) {
+        setExtractedCharacters(valid);
+        setSelectedExtractIds(new Set(valid.map((_, i: number) => i)));
+        setExtractOpen(true);
+        toast.success(`已从剧本提取 ${valid.length} 个角色设定，请确认后入库`);
       } else {
-        toast.error('文本模型调用失败，请检查模型配置后重试');
+        toast.error('文本模型调用失败或未提取到角色，请检查模型配置后重试');
       }
-    } catch {
-      toast.error('从剧本提取角色设定失败，请稍后重试');
     } finally {
       setExtracting(false);
     }
