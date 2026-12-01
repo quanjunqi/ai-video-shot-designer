@@ -121,12 +121,17 @@ func (c *Client) Persist(ctx context.Context, opts PersistOptions) (PersistResul
 //
 // 用途只有一件：视频参考图要交给上游自己拉，而资产在本机/内网，需要先读出字节
 // 转存到公网对象存储。返回字节、Content-Type 与错误。
-func (c *Client) ReadContent(ctx context.Context, assetID string) ([]byte, string, error) {
+//
+// asset 的内部接口要求 X-Workspace-Id（缺了会被拒），所以调用方必须给出工作区。
+func (c *Client) ReadContent(ctx context.Context, assetID, workspaceID string) ([]byte, string, error) {
 	if c.AssetBaseURL == "" || c.Token == "" {
 		return nil, "", fmt.Errorf("artifact: asset client not configured (base_url/token empty)")
 	}
 	if strings.TrimSpace(assetID) == "" {
 		return nil, "", fmt.Errorf("artifact: empty asset id")
+	}
+	if strings.TrimSpace(workspaceID) == "" {
+		return nil, "", fmt.Errorf("artifact: empty workspace id")
 	}
 	max := c.MaxBytes
 	if max <= 0 {
@@ -138,6 +143,7 @@ func (c *Client) ReadContent(ctx context.Context, assetID string) ([]byte, strin
 		return nil, "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("X-Workspace-Id", workspaceID)
 	client := c.AssetHTTP
 	if client == nil {
 		client = &http.Client{Timeout: 60 * time.Second}

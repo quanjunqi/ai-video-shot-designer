@@ -9,20 +9,20 @@ import (
 // 参考图出公网：已公网的原样透传；本机资产地址需要对象存储，没配就明确失败。
 func TestMCPublishReferenceImages(t *testing.T) {
 	public := []string{"https://cdn.example.com/a.png"}
-	out, err := mcPublishReferenceImages(context.Background(), ModelCenterOptions{}, "job-1", public)
+	out, err := mcPublishReferenceImages(context.Background(), ModelCenterOptions{}, "job-1", "ws_dev", public)
 	if err != nil || len(out) != 1 || out[0] != public[0] {
 		t.Fatalf("公网地址应原样透传: out=%v err=%v", out, err)
 	}
 
 	// 本机资产地址 + 未配置对象存储 ⇒ 明确失败，不提交注定失败的任务。
-	_, err = mcPublishReferenceImages(context.Background(), ModelCenterOptions{}, "job-1",
+	_, err = mcPublishReferenceImages(context.Background(), ModelCenterOptions{}, "job-1", "ws_dev",
 		[]string{"http://127.0.0.1:8081/api/v1/assets/ast_123/content"})
 	if err == nil || !strings.Contains(err.Error(), "对象存储") {
 		t.Fatalf("应提示未配置对象存储，实际 %v", err)
 	}
 
 	// 既不是公网、也不是资产地址 ⇒ 直接拒绝，不猜。
-	_, err = mcPublishReferenceImages(context.Background(), ModelCenterOptions{}, "job-1",
+	_, err = mcPublishReferenceImages(context.Background(), ModelCenterOptions{}, "job-1", "ws_dev",
 		[]string{"http://127.0.0.1:9000/foo/bar.png"})
 	if err == nil || !strings.Contains(err.Error(), "可转存") {
 		t.Fatalf("应拒绝无法转存的地址，实际 %v", err)

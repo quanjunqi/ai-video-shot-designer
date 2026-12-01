@@ -56,7 +56,7 @@ func executeVideoViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 	}
 	// 本机/内网地址上游取不到：先把字节转存到公网对象存储，再把公网地址交给上游。
 	// 已经是公网地址的按原样透传，不做无意义的二次搬运。
-	publicRefs, err := mcPublishReferenceImages(ctx, mc, j.ID, refImages)
+	publicRefs, err := mcPublishReferenceImages(ctx, mc, j.ID, j.WorkspaceID, refImages)
 	if err != nil {
 		mcFail(ctx, s, j, err.Error())
 		return
@@ -152,7 +152,7 @@ func mcVideoInput(runtime map[string]interface{}, prompt string, refImages, refA
 //   - 本机/内网资产地址（形如 …/assets/{id}/content）：读 asset 内容 → 上传对象存储 → 返回公网地址。
 //
 // 任何一步失败都直接失败：绝不放行一个上游注定取不到的地址，白扣一次上游排队。
-func mcPublishReferenceImages(ctx context.Context, mc ModelCenterOptions, jobID string, urls []string) ([]string, error) {
+func mcPublishReferenceImages(ctx context.Context, mc ModelCenterOptions, jobID, workspaceID string, urls []string) ([]string, error) {
 	out := make([]string, 0, len(urls))
 	for i, raw := range urls {
 		if err := mcRequirePublicURL(raw); err == nil {
@@ -170,7 +170,7 @@ func mcPublishReferenceImages(ctx context.Context, mc ModelCenterOptions, jobID 
 		if mc.Artifacts == nil {
 			return nil, errors.New("参考图在本机，但 asset 客户端未配置，无法读取立绘内容")
 		}
-		data, mime, err := mc.Artifacts.ReadContent(ctx, assetID)
+		data, mime, err := mc.Artifacts.ReadContent(ctx, assetID, workspaceID)
 		if err != nil {
 			return nil, fmt.Errorf("读取参考图[%d]失败: %w", i+1, err)
 		}
