@@ -133,15 +133,15 @@ export const useSettingsStore = create<SettingsState>()(
 
       hydrateCatalog(dir) {
         // 平台目录合并本地用户渠道（自定义渠道不因目录拉取而丢失）
-        const builtin = dir.channels.map(serverChannelToLocal);
+        const builtin = (dir.channels ?? []).map(serverChannelToLocal);
         const byId = new Map<string, ChannelConfig>();
         for (const c of builtin) byId.set(c.id, c);
         for (const c of get().channels.filter((c) => !builtin.some((b) => b.id === c.id))) byId.set(c.id, c);
-        const dirModelIds = new Set(dir.models.map((m) => m.id));
+        const dirModelIds = new Set((dir.models ?? []).map((m) => m.id));
         set({
           channels: [...byId.values()].filter((c) => !get().hiddenBuiltinIds.includes(c.id)),
-          models: [...dir.models.map(serverModelToLocal), ...get().models.filter((m) => !dirModelIds.has(m.id) && !BUILTIN_MODEL_IDS.has(m.id))],
-          templates: dir.templates.map(serverTemplateToLocal),
+          models: [...(dir.models ?? []).map(serverModelToLocal), ...get().models.filter((m) => !dirModelIds.has(m.id) && !BUILTIN_MODEL_IDS.has(m.id))],
+          templates: (dir.templates ?? []).map(serverTemplateToLocal),
           catalogSource: 'server',
         });
       },
@@ -151,22 +151,22 @@ export const useSettingsStore = create<SettingsState>()(
       async syncCatalog() {
         try {
           const [dir, user] = await Promise.all([api.getCatalog(), api.listUserChannels()]);
-          const builtin = dir.channels.map(serverChannelToLocal);
+          const builtin = (dir.channels ?? []).map(serverChannelToLocal);
           const builtinById = new Map(builtin.map((c) => [c.id, c] as const));
           // 平台行作为 fallback：用户渠道覆盖同名 id 时，仍保留平台拥有的同步状态（T1）
-          const userCh = user.items.map((c) => userChannelToLocal(c, builtinById.get(c.id)));
+          const userCh = (user.items ?? []).map((c) => userChannelToLocal(c, builtinById.get(c.id)));
           // 合并：用户渠道优先（覆盖内置同名 id），再过滤本地隐藏的内置渠道
           const byId = new Map<string, ChannelConfig>();
           for (const c of builtin) byId.set(c.id, c);
           for (const c of userCh) byId.set(c.id, c);
           const channels = [...byId.values()].filter((c) => !get().hiddenBuiltinIds.includes(c.id)).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
           // 模型：目录为准，保留本地非目录来源（克隆副本/自定义渠道模型）
-          const dirModelIds = new Set(dir.models.map((m) => m.id));
+          const dirModelIds = new Set((dir.models ?? []).map((m) => m.id));
           const localExtra = get().models.filter((m) => !dirModelIds.has(m.id) && !BUILTIN_MODEL_IDS.has(m.id));
           set({
             channels,
-            models: [...dir.models.map(serverModelToLocal), ...localExtra],
-            templates: dir.templates.map(serverTemplateToLocal),
+            models: [...(dir.models ?? []).map(serverModelToLocal), ...localExtra],
+            templates: (dir.templates ?? []).map(serverTemplateToLocal),
             catalogSource: 'server',
           });
         } catch (err) {

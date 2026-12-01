@@ -59,6 +59,23 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
+/**
+ * 清洗持久化/远端来的资产数组：只要不是数组、或条目缺 id/name，就丢弃。
+ * `versions` 保证是数组（卡片、详情页都直接 `.some/.find`），否则同样会整页崩。
+ */
+function sanitizeAssets(value: unknown): Asset[] {
+  if (!Array.isArray(value)) return [];
+  const out: Asset[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue;
+    const asset = raw as Partial<Asset>;
+    if (typeof asset.id !== 'string' || !asset.id) continue;
+    if (typeof asset.name !== 'string') continue;
+    out.push({ ...(asset as Asset), versions: Array.isArray(asset.versions) ? asset.versions : [] });
+  }
+  return out;
+}
+
 function fromServerAsset(input: ServerAsset): Asset {
   const kind = input.kind === 'character' || input.kind === 'prop' || input.kind === 'scene' ? input.kind : 'scene';
   const scope = input.scope === 'global' ? 'global' : 'episode';
@@ -434,22 +451,35 @@ export const useAssetStore = create<AssetState>()(
     }),
     {
       name: 'mdp:assets',
-      version: 4,
+      version: 5,
+      // 清洗：localStorage 里可能残留旧版本写下的畸形数据（assets 为 null、
+      // 资产缺 versions 等）。不洗就直接合并，store 的 assets 会变成 null，
+      // TopBar/角色页的 `assets.map/filter` 当场 TypeError，整页被 error boundary
+      // 打掉——表现出来就是"隔三差五整页报错、刷新也不好"。
+      merge(persisted, current) {
+        const previous = (persisted ?? {}) as Partial<AssetState>;
+        return {
+          ...current,
+          assets: sanitizeAssets(previous.assets),
+          auditLog: Array.isArray(previous.auditLog) ? previous.auditLog : [],
+        };
+      },
       migrate(persisted, currentVersion) {
-        const previous = persisted as Partial<AssetState>;
-        // v4：清空所有旧 mock 数据，角色资产只从分镜真实派生
+        const previous = (persisted ?? {}) as Partial<AssetState>;
+        // v4 起清空所有旧 mock 数据，角色资产只从分镜真实派生；
+        // v5 起统一走上面的 merge 清洗，旧数据只需补齐字段。
         if (currentVersion < 4) {
           return { assets: [], auditLog: [] };
         }
-        const assets = (previous.assets ?? []).map((asset) => ({
+        const assets = sanitizeAssets(previous.assets).map((asset) => ({
           ...asset,
-          versions: asset.versions.map((v) => v.version === asset.currentVersion ? { ...v, status: asset.status } : v),
+          versions: asset.versions.map((v) => (v.version === asset.currentVersion ? { ...v, status: asset.status } : v)),
         }));
         const existingIds = new Set(assets.map((asset) => asset.id));
         INITIAL_ASSETS.forEach((asset) => {
           if (!existingIds.has(asset.id)) assets.push(asset);
         });
-        return { ...previous, assets, auditLog: previous.auditLog ?? [] };
+        return { ...previous, assets, auditLog: Array.isArray(previous.auditLog) ? previous.auditLog : [] };
       },
     },
   ),
