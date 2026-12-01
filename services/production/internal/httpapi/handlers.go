@@ -426,6 +426,19 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// ensureSlice 把空集合序列化成 []，而不是 null。
+//
+// 为什么必须有：Go 的 nil slice 编码成 JSON 的 null，而前端大量使用
+// `const { items } = await api.xxx(); items.map(...)`。只要某张表当时为空，
+// 接口就吐 null，前端立刻 TypeError 并被 error boundary 打成"页面出错了"，
+// 表现成"时好时坏、反复出现"的假故障。集合型响应一律过这一层。
+func ensureSlice[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
+
 // ---- ProtocolTemplate endpoints ----
 
 // ==================== Episodes ====================

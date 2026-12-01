@@ -53,6 +53,11 @@ func (h Handler) getCatalog(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "CATALOG_UNAVAILABLE", "model catalog could not be loaded")
 		return
 	}
+	// 空目录（新装/未接渠道）时 Database 返回 nil slice，编码成 null 会让前端
+	// `dir.channels.map` 直接 TypeError；这里统一收敛成 []。
+	dir.Channels = ensureSlice(dir.Channels)
+	dir.Models = ensureSlice(dir.Models)
+	dir.Templates = ensureSlice(dir.Templates)
 	writeJSON(w, http.StatusOK, dir)
 }
 
@@ -308,7 +313,7 @@ func (h Handler) listSupply(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "SUPPLY_UNAVAILABLE", "supply could not be loaded")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, map[string]any{"items": ensureSlice(items)})
 }
 
 // curate 把一条供给策展成产品面的模型（**只有走到这里，模型才可能对外可见**）。

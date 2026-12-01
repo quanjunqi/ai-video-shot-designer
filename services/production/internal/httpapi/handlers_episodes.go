@@ -79,7 +79,7 @@ func (h Handler) listEpisodes(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "list episodes failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"items": episodes})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"items": ensureSlice(episodes)})
 }
 
 func (h Handler) getEpisode(w http.ResponseWriter, r *http.Request) {
@@ -208,7 +208,7 @@ func (h Handler) listEpisodeAssets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "list episode assets failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"items": assets})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"items": ensureSlice(assets)})
 }
 
 func (h Handler) getEpisodeAsset(w http.ResponseWriter, r *http.Request) {

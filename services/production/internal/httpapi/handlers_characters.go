@@ -85,7 +85,7 @@ func (h Handler) listProjectCharacters(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "list project characters failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"items": characters})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"items": ensureSlice(characters)})
 }
 
 func (h Handler) getProjectCharacter(w http.ResponseWriter, r *http.Request) {

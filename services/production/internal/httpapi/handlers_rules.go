@@ -78,7 +78,7 @@ func (h Handler) listRuleTemplates(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "list rule templates failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"items": templates})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"items": ensureSlice(templates)})
 }
 
 func (h Handler) getRuleTemplate(w http.ResponseWriter, r *http.Request) {
