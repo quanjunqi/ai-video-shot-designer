@@ -29,7 +29,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useAssetStore } from '@/stores/useAssetStore';
-import { buildDirecting } from '@/mocks/directing';
+import { buildDirecting, buildExecutableUnits } from '@/mocks/directing';
 import { applyDefaultCamera, applyCannedCamera, CANNED_CAMERA_LANGUAGE } from '@/config/rules/camera-defaults';
 import type { Episode, ShotCard, ArtifactStatus } from '@/types';
 import { cn } from '@/lib/utils';
@@ -173,6 +173,8 @@ function CoreEditor({ card, onPatch, onConfirm }: { card: ShotCard; onPatch: (p:
                 onChange={(e) => onPatch({ base: { ...card.base, estSeconds: Number(e.target.value) || 1 } })}
                 className="w-full rounded border border-border bg-muted/30 px-2 py-1 text-2xs text-foreground outline-none focus:border-primary/50"
               />
+              {/* 时长由规则给出的默认值，不是模型随便写的：有对白 8s / 无对白 6s；改这里会直接影响单元时长与一次生成的花费 */}
+              <span className="mt-0.5 block text-2xs text-muted-foreground/80">默认：有对白 8s、无对白 6s</span>
             </label>
             <FieldSelect label="故事地点" value={card.base.location} options={[card.base.location, '室内', '室外', '游戏内']} onChange={(v) => onPatch({ base: { ...card.base, location: v } })} />
           </div>
@@ -782,7 +784,16 @@ export default function BlockingStage({ episode }: { episode: Episode }) {
         <Button type="button" size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={deleteShot} disabled={!activeCard || cards.length <= 1} title="删除当前镜头">
           <Trash2 className="h-3.5 w-3.5" />删除镜头
         </Button>
-        <Button type="button" size="sm" variant="outline" onClick={() => { updateEpisode(episode.id, { directing: buildDirecting(episode, episode.executionTarget) }); toast.success('已按最新剧本重新生成分镜'); }}>
+        <Button type="button" size="sm" variant="outline" onClick={() => {
+          // 分镜与单元是同一份剧本的两次派生：重算分镜后单元必须跟着重算，
+          // 否则单元里还挂着旧镜头（含被合并/删除的镜头）和旧时长。纯本地重算，不调用模型、不计费。
+          const base = { ...episode, directing: buildDirecting(episode, episode.executionTarget) };
+          updateEpisode(episode.id, {
+            directing: base.directing,
+            executableUnits: buildExecutableUnits(base, episode.executionTarget),
+          });
+          toast.success('已按最新剧本重新生成分镜，并按新镜头重算单元');
+        }}>
           <Wand2 className="h-3.5 w-3.5" />重新生成分镜
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={applyAutoCamera}>

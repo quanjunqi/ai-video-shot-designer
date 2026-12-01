@@ -54,8 +54,15 @@ function splitScenes(text: string): { title: string; body: string }[] {
   let current: string[] = [];
   let currentTitle = '';
   const flush = () => {
-    if (current.length || currentTitle) {
-      scenes.push({ title: currentTitle, body: current.join('\n') });
+    const body = current.join('\n');
+    // 首个场次标题之前若只有空行/章节行，不能当成一个"空场次"留下：
+    // 那样会多出一个没有地点/人物/动作的幽灵场次，下游分镜只能给它编占位镜头（"场景内的动作（待导演补充）"）。
+    const hasBody = body.trim().length > 0;
+    if (hasBody || currentTitle) {
+      scenes.push({ title: currentTitle, body });
+      current = [];
+      currentTitle = '';
+    } else {
       current = [];
       currentTitle = '';
     }

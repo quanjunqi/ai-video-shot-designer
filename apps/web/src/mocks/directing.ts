@@ -5,6 +5,7 @@ import { buildAssetsFromInterpret, contextFor } from '@/mocks/assets';
 import { parseScript, getEpisodeScriptText } from '@/config/script/script-parser';
 import { useProjectStore } from '@/stores/useProjectStore';
 import { summarizeUnitCamera } from '@/lib/shot-camera';
+import { packShotsByDuration } from '@/lib/unit-packing';
 
 /** 角色表演基调（声音气质 / 肢体特征 / 情绪基线 / 人物弧线）——角色阶段产物 */
 export function buildPerformance(episode: Episode): ConfirmedItem[] {
@@ -33,6 +34,11 @@ export function buildSceneVariants(episode: Episode): ConfirmedItem[] {
       status: 'AWAITING_USER',
     };
   });
+}
+
+/** 剧本动作行带「△」记号；进镜头卡与提示词前去掉，否则会一路带到视频模型。 */
+function stripActionMark(text: string): string {
+  return text.replace(/^\s*△\s*/, '').trim();
 }
 
 /** 分镜设计产物（镜头卡 8 域：基于剧本 Script IR 派生，导演解读填充视觉/表演/镜头语言） */
@@ -108,7 +114,8 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
     // 为每个组生成一个镜头卡
     groups.forEach((group, groupIdx) => {
       shotIndex++;
-      const mainAction = group.actions[0] ?? group.subtitle ?? `${scene.location ?? '场景'}内的事件`;
+      const actionLines = group.actions.map(stripActionMark).filter(Boolean);
+      const mainAction = actionLines[0] ?? group.subtitle ?? `${scene.location ?? '场景'}内的事件`;
       const hasDialogue = group.dialogues.length > 0;
       const isSubtitleOnly = group.actions.length === 0 && group.subtitle;
 
@@ -153,7 +160,7 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
         event: {
           main: isSubtitleOnly ? group.subtitle ?? mainAction : mainAction,
           trigger: '镜头开始时即进入事件',
-          steps: group.actions.length > 1 ? group.actions.slice(0, 3) : ['起势（初始姿态）', '执行核心动作', '完成并定格'],
+          steps: actionLines.length > 1 ? actionLines.slice(0, 3) : ['起势（初始姿态）', '执行核心动作', '完成并定格'],
           complete: '核心动作完成后画面定格',
           endPose: '角色停留在动作结束姿态',
         },
@@ -284,47 +291,56 @@ function buildMockShot(
 /** 可执行单元（EXECUTABLE：由已批准镜头卡按模型容量打包；镜头→单元三种映射 + 连续性台账） */
 export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget): UnitItem[] {
   const maxUnit = target?.maxUnitSeconds ?? 15;
-  const unitCount = maxUnit >= 30 ? 3 : 5;
-  const assets = buildAssetsFromInterpret(episode);
-  const charName = assets.find((a) => a.kind === 'character')?.name ?? '本集角色';
-  const sceneName = assets.find((a) => a.kind === 'scene')?.name ?? '本集场景';
-  const propName = assets.find((a) => a.kind === 'prop')?.name;
   const cards = buildDirecting(episode, target); // 分镜表（镜头卡）
-  const perUnit = Math.ceil(cards.length / unitCount);
+  if (cards.length === 0) return [];
+  const assets = buildAssetsFromInterpret(episode);
+  const fallbackChar = assets.find((a) => a.kind === 'character')?.name ?? '本集角色';
+  const fallbackScene = assets.find((a) => a.kind === 'scene')?.name ?? '本集场景';
+
+  // 按镜头估时装箱：单元时长 = 打包进来的镜头估时之和（不超过模型上限），
+  // 不再用写死的 13/12 秒——否则界面上出现的秒数与任何镜头都对不上。
+  const groups = packShotsByDuration(cards.map((c) => ({ estSeconds: c.base.estSeconds })), maxUnit);
+  const buckets: ShotCard[][] = groups.map((idxs) => idxs.map((i) => cards[i]));
+
   const mkAsset = (u: number, n: string, label: string): ConfirmedItem => ({
     id: `${episode.id}-ua-${u}-${n}`,
     label,
     detail: `计划引用「${n}」；当前为演示引用草稿，实际版本、文件哈希与上传绑定尚未校验。`,
     status: 'AWAITING_USER',
   });
-  return Array.from({ length: unitCount }, (_, u) => {
-    // 镜头→单元映射：连续镜头打包进同一单元（1镜=1单元 / 多镜=1单元；容量不足时 1 镜拆多单元在正式服务中按动作可恢复点再切）
-    const shotIds = cards.slice(u * perUnit, (u + 1) * perUnit).map((c) => c.id);
-    const tail = cards[Math.min((u + 1) * perUnit, cards.length) - 1];
-    const continuityIn = u === 0 ? '本集开场（剧本开篇状态）' : `承接单元 ${u} 收尾：${cards[u * perUnit - 1]?.causal.endState ?? '上一单元尾态'}`;
-    const continuityOut = tail?.causal.endState ?? `${charName}完成本段行动并定格`;
+
+  return buckets.map((shots, u) => {
+    const shotIds = shots.map((c) => c.id);
+    const seconds = Math.max(1, Math.min(maxUnit, shots.reduce((sum, c) => sum + (Math.round(c.base.estSeconds) || 1), 0)));
+    const charNames = [...new Set(shots.flatMap((c) => c.refs.characters))].filter(Boolean);
+    const sceneNames = [...new Set(shots.map((c) => c.base.location).filter(Boolean))];
+    const propNames = [...new Set(shots.flatMap((c) => c.refs.props))].filter(Boolean);
+    const continuityIn = u === 0 ? '本集开场（剧本开篇状态）' : `承接单元 ${u} 收尾：${buckets[u - 1][buckets[u - 1].length - 1]?.causal.endState ?? '上一单元尾态'}`;
+    const continuityOut = shots[shots.length - 1]?.causal.endState ?? `${charNames[0] ?? fallbackChar}完成本段行动并定格`;
     // 本单元各镜头卡的镜头语言（景别/运镜/构图/焦段），合并去重后写进 prompt
-    const cameraLine = summarizeUnitCamera(
-      shotIds.map((id) => cards.find((c) => c.id === id)?.camera),
-    );
+    const cameraLine = summarizeUnitCamera(shots.map((c) => c.camera));
+    // 单元提示词由本单元真实镜头内容拼：地点 + 人物 + 各镜事件，不再是「本集角色完成本段行动」这种模板句
+    const eventLine = shots.map((c) => c.event.main).filter(Boolean).join('；');
+    const who = charNames.length > 0 ? charNames.join('、') : fallbackChar;
+    const where = sceneNames.length > 0 ? sceneNames.join(' / ') : fallbackScene;
     return {
       id: `${episode.id}-unit-${u + 1}`,
       label: `单元 ${u + 1}`,
-      durationSeconds: Math.min(maxUnit, maxUnit >= 30 ? 26 : 13) - (u % 2),
-      coverage: `B${u * 2 + 1}–B${u * 2 + 2}，场次 ${(u % 3) + 1}`,
+      durationSeconds: seconds,
+      coverage: `镜头 ${shots[0].index}–${shots[shots.length - 1].index}，${sceneNames.length > 0 ? sceneNames.join(' / ') : fallbackScene}`,
       shotCount: shotIds.length,
       shotIds,
       continuity: { in: continuityIn, out: continuityOut },
       exitState: continuityOut,
       assets: [
-        mkAsset(u, charName, `角色四视图「${charName}」`),
-        mkAsset(u, sceneName, `场景母版「${sceneName}」`),
-        ...(propName && u % 2 === 0 ? [mkAsset(u, propName, `道具「${propName}」`)] : []),
+        ...charNames.map((n, i) => mkAsset(u, `char-${i}`, `角色四视图「${n}」`)),
+        ...sceneNames.map((n, i) => mkAsset(u, `scene-${i}`, `场景母版「${n}」`)),
+        ...propNames.map((n, i) => mkAsset(u, `prop-${i}`, `道具「${n}」`)),
       ],
       prompt: {
         // 镜头语言以前只显示在分镜卡上、没进过 prompt。这里把本单元各卡的景别/运镜/构图/焦段带进来，
         // 视频模型才有"怎么拍"的依据；同一组合会合并，不重复堆词。
-        text: `${sceneName}，${charName}${propName && u % 2 === 0 ? `完成「${propName}」交接` : '完成本段行动'}；${u === 0 ? '从计划首态进入' : `承接单元 ${u} 的计划尾态`}${cameraLine ? `；镜头：${cameraLine}` : ''}；首尾态、手部与道具状态须人工核实。`,
+        text: `${where}，${who}：${eventLine}${u === 0 ? '；从本集开场状态进入' : `；承接上一单元：${continuityIn}`}${cameraLine ? `；镜头：${cameraLine}` : ''}；真实电影质感，首尾态、手部与道具状态须人工核实。`,
         status: 'AWAITING_USER',
       },
     };

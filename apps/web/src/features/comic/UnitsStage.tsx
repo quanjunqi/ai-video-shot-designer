@@ -2,7 +2,7 @@
 // 单元规划（5.5）：镜头→单元三种映射（1镜=1单元/多镜=1单元/1镜=多单元）→ 连续性台账 → 目标模型 Prompt
 // 容量由执行目标（模型上限）决定；资产与 Prompt 逐项由用户评审，系统不做质量判断
 import { useState } from 'react';
-import { Boxes, Check, X, Cpu, Layers, ChevronDown, Link2 } from 'lucide-react';
+import { Boxes, Check, X, Cpu, Layers, ChevronDown, Link2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -105,6 +105,20 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
         <Badge variant="outline" className="ml-auto font-mono text-2xs">
           {units.filter(unitDone).length}/{units.length} 单元就绪
         </Badge>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            // 单元是分镜卡的确定性派生（按镜头估时装箱、时长=镜头估时之和）。分镜改过之后
+            // 这里必须能重编译一次，否则界面上剩的是旧镜头和旧秒数。纯本地重算，不调模型、不计费。
+            updateEpisode(episode.id, { executableUnits: buildExecutableUnits(episode, episode.executionTarget) });
+            toast.success('已按当前分镜重算单元与时长');
+          }}
+          title="按当前分镜卡重新打包单元：时长取镜头估时之和，提示词取本单元真实镜头内容"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />重算单元
+        </Button>
       </div>
 
       {units.map((u) => (
