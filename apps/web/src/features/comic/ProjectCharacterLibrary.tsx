@@ -199,9 +199,12 @@ export default function ProjectCharacterLibrary({ projectId }: { projectId: stri
     // 图片尺寸：角色立绘默认 9:16 竖版（只传比例，由模型/后端处理像素尺寸）
     const aspectRatio = char.imageAspectRatio || project?.aspectRatio || '9:16';
 
-    // 生成提示词：优先使用用户自定义的，否则自动生成（注入项目风格和尺寸）
+    // 生成提示词一律按「当前角色设定 + 项目风格」重新组装。
+    // 这里曾经写成 customPrompt || char.imagePrompt || autoPrompt：imagePrompt 是上一次生成时
+    // 存下的快照，设定改了它还是旧文本，于是「点了重新生成，出来的还是同一张脸」。
+    // 只有用户在「编辑提示词」里显式改过（走 customPrompt）才覆盖自动组装。
     const { prompt: autoPrompt, negativePrompt } = buildCharacterReferencePrompt(char, stylePrompt, aspectRatio);
-    const prompt = customPrompt || char.imagePrompt || autoPrompt;
+    const prompt = customPrompt || autoPrompt;
 
     setGenerating(char.id, jobId, defaultImageModel.display_name, prompt, negativePrompt);
     // 同步更新 viewing 本地状态

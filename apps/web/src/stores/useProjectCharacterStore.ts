@@ -317,6 +317,19 @@ export const useProjectCharacterStore = create<State>()(
             if (updates.imageError !== undefined) patch.image_error = updates.imageError;
             await api.updateProjectCharacter(char.projectId, id, patch);
           } catch (err) {
+            // 同 updateCharacter：本地有、后端没有的档案 PATCH 会 404，
+            // 不补建的话「生成了新立绘」只存在浏览器里，换台机器就没了。
+            if (err instanceof ApiError && err.status === 404) {
+              try {
+                await api.createProjectCharacter(
+                  char.projectId,
+                  toServerCreate({ ...char, ...updates, id: char.id }),
+                );
+                return;
+              } catch (createErr) {
+                console.error('[project-characters] updateReferenceImage create fallback failed:', createErr);
+              }
+            }
             console.error('[project-characters] updateReferenceImage sync failed:', err);
           }
         }

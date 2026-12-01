@@ -238,8 +238,17 @@ function CharacterGridCard({
   onDelete?: () => void;
 }) {
   const meta = STATUS_META[char.status];
-  // 优先展示变体立绘，其次标准立绘，最后单集旧imageUrl
-  const displayImage = char.variantImageUrl || projectCharacter?.imageUrl || char.imageUrl;
+  // 封面显示「这张卡当前那一版候选」优先，而不是角色库那张基准图：
+  // 以前这里是 projectCharacter.imageUrl 优先，重出之后卡片还是旧图，
+  // 用户看到的就是「我明明重新生成了，封面却没变」。
+  // 只有在角色库里单独重画过（时间更新）时才让库图盖过候选。
+  const assetImageAt = char.versions.find((v) => v.imageUrl && v.imageUrl === char.imageUrl)?.createdAt ?? 0;
+  const libraryImageAt = projectCharacter?.imageGeneratedAt ?? 0;
+  const libraryIsNewer = Boolean(projectCharacter?.imageUrl) && libraryImageAt > assetImageAt;
+  const displayImage = char.variantImageUrl
+    || (libraryIsNewer ? projectCharacter?.imageUrl : char.imageUrl)
+    || char.imageUrl
+    || projectCharacter?.imageUrl;
   return (
     <motion.div
       layout
@@ -546,7 +555,8 @@ function CharacterDetailDrawer({
       return;
     }
     // 图生图模式需要标准立绘作为参考
-    const referenceImageUrl = projectCharacter?.imageUrl || char.imageUrl;
+    // 图生图参考图优先用「本集当前候选」（就是刚审过的那张），库图只是兜底
+    const referenceImageUrl = char.imageUrl || projectCharacter?.imageUrl;
     if (!referenceImageUrl) {
       toast.error('请先生成项目级标准立绘，再生成本集变体立绘');
       return;
