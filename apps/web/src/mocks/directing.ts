@@ -4,6 +4,7 @@ import type { ConfirmedItem, Episode, ExecutionTarget, ShotCard, UnitItem } from
 import { buildAssetsFromInterpret, contextFor } from '@/mocks/assets';
 import { parseScript, getEpisodeScriptText } from '@/config/script/script-parser';
 import { useProjectStore } from '@/stores/useProjectStore';
+import { summarizeUnitCamera } from '@/lib/shot-camera';
 
 /** 角色表演基调（声音气质 / 肢体特征 / 情绪基线 / 人物弧线）——角色阶段产物 */
 export function buildPerformance(episode: Episode): ConfirmedItem[] {
@@ -302,6 +303,10 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
     const tail = cards[Math.min((u + 1) * perUnit, cards.length) - 1];
     const continuityIn = u === 0 ? '本集开场（剧本开篇状态）' : `承接单元 ${u} 收尾：${cards[u * perUnit - 1]?.causal.endState ?? '上一单元尾态'}`;
     const continuityOut = tail?.causal.endState ?? `${charName}完成本段行动并定格`;
+    // 本单元各镜头卡的镜头语言（景别/运镜/构图/焦段），合并去重后写进 prompt
+    const cameraLine = summarizeUnitCamera(
+      shotIds.map((id) => cards.find((c) => c.id === id)?.camera),
+    );
     return {
       id: `${episode.id}-unit-${u + 1}`,
       label: `单元 ${u + 1}`,
@@ -317,7 +322,9 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
         ...(propName && u % 2 === 0 ? [mkAsset(u, propName, `道具「${propName}」`)] : []),
       ],
       prompt: {
-        text: `${sceneName}，${charName}${propName && u % 2 === 0 ? `完成「${propName}」交接` : '完成本段行动'}；${u === 0 ? '从计划首态进入' : `承接单元 ${u} 的计划尾态`}；首尾态、手部与道具状态须人工核实。`,
+        // 镜头语言以前只显示在分镜卡上、没进过 prompt。这里把本单元各卡的景别/运镜/构图/焦段带进来，
+        // 视频模型才有"怎么拍"的依据；同一组合会合并，不重复堆词。
+        text: `${sceneName}，${charName}${propName && u % 2 === 0 ? `完成「${propName}」交接` : '完成本段行动'}；${u === 0 ? '从计划首态进入' : `承接单元 ${u} 的计划尾态`}${cameraLine ? `；镜头：${cameraLine}` : ''}；首尾态、手部与道具状态须人工核实。`,
         status: 'AWAITING_USER',
       },
     };
