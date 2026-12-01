@@ -320,7 +320,10 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
     // 本单元各镜头卡的镜头语言（景别/运镜/构图/焦段），合并去重后写进 prompt
     const cameraLine = summarizeUnitCamera(shots.map((c) => c.camera));
     // 单元提示词由本单元真实镜头内容拼：地点 + 人物 + 各镜事件，不再是「本集角色完成本段行动」这种模板句
-    const eventLine = shots.map((c) => c.event.main).filter(Boolean).join('；');
+    const eventLine = shots
+      .map((c) => c.event.main.trim().replace(/。$/, ''))
+      .filter(Boolean)
+      .join('；');
     const who = charNames.length > 0 ? charNames.join('、') : fallbackChar;
     const where = sceneNames.length > 0 ? sceneNames.join(' / ') : fallbackScene;
     return {
@@ -340,7 +343,7 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
       prompt: {
         // 镜头语言以前只显示在分镜卡上、没进过 prompt。这里把本单元各卡的景别/运镜/构图/焦段带进来，
         // 视频模型才有"怎么拍"的依据；同一组合会合并，不重复堆词。
-        text: `${where}，${who}：${eventLine}${u === 0 ? '；从本集开场状态进入' : `；承接上一单元：${continuityIn}`}${cameraLine ? `；镜头：${cameraLine}` : ''}；真实电影质感，首尾态、手部与道具状态须人工核实。`,
+        text: `${where}，${who}：${eventLine}${u === 0 ? '；从本集开场状态进入' : `；${continuityIn}`}${cameraLine ? `；镜头：${cameraLine}` : ''}；真实电影质感，首尾态、手部与道具状态须人工核实。`,
         status: 'AWAITING_USER',
       },
     };
