@@ -55,10 +55,25 @@ export default function AssetStage({ episode, tab }: { episode: Episode; tab: As
     navigate(`/comic/projects/${episode.projectId}/episodes/${episode.id}/assets?tab=${next}`, { replace: true });
   };
 
-  const runBulkGenerate = () => {
-    generateTargets.forEach((a) => generate(a.id, { modelId: imageModelId, modelName: imageModelName }));
+  // 批量提交：逐个等服务端受理，再按真实受理数汇报。
+  // 原来 forEach 之后无条件 toast「已提交 N 个」，模型没选上或网关挂了也照样报成功，
+  // 用户回头在卡片上找不到任何任务，只能对着日志猜。
+  const runBulkGenerate = async () => {
+    const targets = generateTargets;
     setBulkOpen(false);
-    toast.info(`已提交 ${generateTargets.length} 个${activeTab.label}图任务，可在卡片上查看进度`);
+    if (targets.length === 0) return;
+    const results = await Promise.all(
+      targets.map((a) => generate(a.id, { modelId: imageModelId, modelName: imageModelName })),
+    );
+    const okCount = results.filter(Boolean).length;
+    const failed = results.length - okCount;
+    if (okCount === 0) {
+      toast.error(`${failed} 个${activeTab.label}图任务没有提交成功，原因见上面的提示`);
+    } else if (failed > 0) {
+      toast.warning(`已提交 ${okCount} 个${activeTab.label}图任务，${failed} 个没提交成功（原因见上面的提示）`);
+    } else {
+      toast.info(`已提交 ${okCount} 个${activeTab.label}图任务，可在卡片上查看进度`);
+    }
   };
 
   const runApproveAll = () => {

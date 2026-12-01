@@ -17,6 +17,9 @@ const POLL_INTERVAL_MS = 2000;
 const TASK_POLL_INTERVAL_MS = 3000;
 const MAX_TASK_POLLS = 120; // ≈6 分钟，与角色变体立绘同一上限
 
+type GenerateOptions = { modelId?: string; modelName?: string; prompt?: string; negativePrompt?: string };
+type Asset = NonNullable<ReturnType<typeof useAssetStore.getState>['assets']>[number];
+
 export function useFakeGeneration() {
   const [tasks, setTasks] = useState<ServerTask[]>([]);
   const [loading, setLoading] = useState(false);
@@ -102,14 +105,70 @@ export function useFakeGeneration() {
     [tasks],
   );
 
+  // 提交之后的轮询与落库单独抽出来：批量提交时「提交」和「等结果」必须分开，
+  // 否则界面上那句「已提交 N 个任务」要等 N 次生成全部跑完才敢说，等于没法汇报。
+  const follow = useCallback(async (assetId: string, taskId: string, opts: GenerateOptions | undefined, asset: Asset) => {
+    try {
+      // 轮询任务（提交 → 生成 → 交付都在服务端完成）
+      let finalTask: ServerTask | null = null;
+      for (let i = 0; i < MAX_TASK_POLLS; i++) {
+        await new Promise((r) => setTimeout(r, TASK_POLL_INTERVAL_MS));
+        finalTask = await api.getTask(taskId);
+        if (
+          finalTask.status === 'succeeded' ||
+          finalTask.status === 'failed' ||
+          finalTask.status === 'cancelled'
+        ) {
+          break;
+        }
+      }
+      if (!finalTask || finalTask.status !== 'succeeded') {
+        toast.error(humanizeGenerationError(finalTask?.error || '任务未完成（可能超时，可在任务中心查看）'));
+        return;
+      }
+      // 交付可能比状态刷新晚一步：结果缺失时再读几次。
+      let url: string | undefined;
+      for (let retry = 0; retry < 5; retry++) {
+        if (retry > 0) {
+          await new Promise((r) => setTimeout(r, 2000));
+          finalTask = await api.getTask(taskId);
+        }
+        url = taskImageUrl(finalTask);
+        if (url) break;
+      }
+      if (!url) {
+        toast.error(humanizeGenerationError('响应未包含图片地址（交付可能未完成，去任务中心点恢复交付）'));
+        return;
+      }
+      // 真实生成成功 → 新增候选版本（自动待审，用户只需要「通过」或「退回」）
+      useAssetStore.getState().addAssetVersion(assetId, {
+        prompt: asset.prompt,
+        negativePrompt: asset.negativePrompt,
+        imageUrl: url,
+      });
+      useAssetStore.getState().updateAsset(assetId, {
+        model: opts?.modelName ?? asset.model,
+        stale: false,
+      });
+      toast.success(`「${asset.name}」生成完成，待你确认`);
+    } catch (cause) {
+      toast.error(humanizeGenerationError(cause instanceof Error ? cause.message : ''));
+    } finally {
+      pendingAssets.current.delete(assetId);
+      setLoading(false);
+    }
+  }, []);
+
+  // generate 只保证「提交有没有成功」：返回 true = 服务端已受理，轮询在后台继续。
+  // 批量调用的地方据此如实汇报，不会在一条都没提交成功时也说「已提交 N 个」。
   const generate = useCallback(
-    async (assetId: string, opts?: { modelId?: string; modelName?: string; prompt?: string; negativePrompt?: string }) => {
+    async (assetId: string, opts?: GenerateOptions): Promise<boolean> => {
       const assetState = useAssetStore.getState?.();
       const asset = assetState?.assets?.find((item) => item.id === assetId);
-      if (!asset || getTaskByAsset(assetId) || pendingAssets.current.has(assetId)) return;
+      if (!asset || getTaskByAsset(assetId) || pendingAssets.current.has(assetId)) return false;
       if (!opts?.modelId) {
         toast.error('未找到可用的图片生成模型，请先在模型配置启用图片模型');
-        return;
+        return false;
       }
 
       pendingAssets.current.add(assetId);
@@ -155,60 +214,20 @@ export function useFakeGeneration() {
         if (!('task_id' in genRes) || !genRes.task_id) {
           const err = 'error' in genRes && genRes.error ? genRes.error : '响应未包含任务';
           toast.error(humanizeGenerationError(err));
-          return;
+          pendingAssets.current.delete(assetId);
+          setLoading(false);
+          return false;
         }
-        const taskId = String(genRes.task_id);
-
-        // 轮询任务（提交 → 生成 → 交付都在服务端完成）
-        let finalTask: ServerTask | null = null;
-        for (let i = 0; i < MAX_TASK_POLLS; i++) {
-          await new Promise((r) => setTimeout(r, TASK_POLL_INTERVAL_MS));
-          finalTask = await api.getTask(taskId);
-          if (
-            finalTask.status === 'succeeded' ||
-            finalTask.status === 'failed' ||
-            finalTask.status === 'cancelled'
-          ) {
-            break;
-          }
-        }
-        if (!finalTask || finalTask.status !== 'succeeded') {
-          toast.error(humanizeGenerationError(finalTask?.error || '任务未完成（可能超时，可在任务中心查看）'));
-          return;
-        }
-        // 交付可能比状态刷新晚一步：结果缺失时再读几次。
-        let url: string | undefined;
-        for (let retry = 0; retry < 5; retry++) {
-          if (retry > 0) {
-            await new Promise((r) => setTimeout(r, 2000));
-            finalTask = await api.getTask(taskId);
-          }
-          url = taskImageUrl(finalTask);
-          if (url) break;
-        }
-        if (!url) {
-          toast.error(humanizeGenerationError('响应未包含图片地址（交付可能未完成，去任务中心点恢复交付）'));
-          return;
-        }
-        // 真实生成成功 → 新增候选版本（自动待审，用户只需要「通过」或「退回」）
-        useAssetStore.getState().addAssetVersion(assetId, {
-          prompt: asset.prompt,
-          negativePrompt: asset.negativePrompt,
-          imageUrl: url,
-        });
-        useAssetStore.getState().updateAsset(assetId, {
-          model: opts.modelName ?? asset.model,
-          stale: false,
-        });
-        toast.success(`「${asset.name}」生成完成，待你确认`);
+        void follow(assetId, String(genRes.task_id), opts, asset);
+        return true;
       } catch (cause) {
         toast.error(humanizeGenerationError(cause instanceof Error ? cause.message : ''));
-      } finally {
         pendingAssets.current.delete(assetId);
         setLoading(false);
+        return false;
       }
     },
-    [getTaskByAsset],
+    [follow, getTaskByAsset],
   );
 
   return { generate, tasks, getTaskByAsset, loading };

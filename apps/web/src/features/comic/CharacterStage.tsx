@@ -1506,7 +1506,7 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
   const { code: imageModelId, name: imageModelName } = useStageModel('characters', 'image', episode.id);
 
   const runGenerate = (id: string) => {
-    if (getTaskByAsset(id)) return;
+    if (getTaskByAsset(id)) return Promise.resolve(false);
     const target = chars.find((c) => c.id === id);
     // 生成前按「当前角色档案」重组 prompt：资产上存的只是上次派生时的快照，
     // 设定补全后再用旧快照重出图，出来的还是同一张脸。
@@ -1518,7 +1518,7 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     if (target && built) {
       upsertAssets([{ ...target, prompt: built.prompt, negativePrompt: built.negativePrompt }]);
     }
-    generate(id, {
+    return generate(id, {
       modelId: imageModelId,
       modelName: imageModelName,
       prompt: built?.prompt,
@@ -1526,9 +1526,15 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     });
   };
 
-  const runBatch = () => {
-    selected.forEach(runGenerate);
-    toast.info(`已提交 ${selected.length} 个生成任务`);
+  // 按真实受理数汇报，模型不可用/网关挂掉时不能还报「已提交 N 个」。
+  const runBatch = async () => {
+    const ids = [...selected];
+    const results = await Promise.all(ids.map((id) => runGenerate(id)));
+    const okCount = results.filter(Boolean).length;
+    const failed = results.length - okCount;
+    if (okCount === 0) toast.error(`${failed} 个生成任务没有提交成功，原因见上面的提示`);
+    else if (failed > 0) toast.warning(`已提交 ${okCount} 个生成任务，${failed} 个没提交成功（原因见上面的提示）`);
+    else toast.info(`已提交 ${okCount} 个生成任务`);
   };
 
   const getShotCount = (name: string) => shotStats.find((s) => s.name === name)?.shotCount;
@@ -1777,10 +1783,15 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
             <Button
               type="button"
               className="bg-primary"
-              onClick={() => {
-                batchTargets.forEach((c) => runGenerate(c.id));
+              onClick={async () => {
+                const targets = [...batchTargets];
                 setShowBatchGenerate(false);
-                toast.info(`已提交 ${batchTargets.length} 个立绘任务，可在卡片上查看进度`);
+                const results = await Promise.all(targets.map((c) => runGenerate(c.id)));
+                const okCount = results.filter(Boolean).length;
+                const failed = results.length - okCount;
+                if (okCount === 0) toast.error(`${failed} 个立绘任务没有提交成功，原因见上面的提示`);
+                else if (failed > 0) toast.warning(`已提交 ${okCount} 个立绘任务，${failed} 个没提交成功（原因见上面的提示）`);
+                else toast.info(`已提交 ${okCount} 个立绘任务，可在卡片上查看进度`);
               }}
             >
               确认生成
