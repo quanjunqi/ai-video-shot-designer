@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"shotdesigner/services/execution/internal/artifact"
@@ -336,7 +335,7 @@ func (h Handler) generate(w http.ResponseWriter, r *http.Request) {
 	}
 	if asyncEnabled {
 		// Create async job
-		idempotencyKey := fmt.Sprintf("gen-%d-%d", time.Now().UnixNano(), os.Getpid())
+		idempotencyKey := newJobIdempotencyKey()
 		jobInput := job.Input{
 			Kind:           in.Modality,
 			Label:          model.Name,
@@ -355,6 +354,10 @@ func (h Handler) generate(w http.ResponseWriter, r *http.Request) {
 		j, _, err := h.Store.Create(r.Context(), ws, actor, jobInput)
 		if err != nil {
 			writeAudit("failed", nil, err.Error(), "", "")
+			if errors.Is(err, job.ErrIdempotencyConflict) {
+				writeError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "idempotency key reused with a different request")
+				return
+			}
 			writeError(w, 500, "JOB_CREATE_FAILED", err.Error())
 			return
 		}

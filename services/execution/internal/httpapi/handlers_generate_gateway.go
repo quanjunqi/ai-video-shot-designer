@@ -11,11 +11,9 @@ package httpapi
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/http"
-	"os"
 	"strings"
-	"time"
 
 	"shotdesigner/services/execution/internal/job"
 )
@@ -76,7 +74,7 @@ func (h Handler) generateImageViaGateway(
 		writeError(w, 500, "JOB_CREATE_FAILED", "marshal payload: "+err.Error())
 		return
 	}
-	idempotencyKey := fmt.Sprintf("gen-%d-%d", time.Now().UnixNano(), os.Getpid())
+	idempotencyKey := newJobIdempotencyKey()
 	j, _, err := h.Store.Create(r.Context(), ws, actor, job.Input{
 		Kind:           "image",
 		Label:          "图片生成",
@@ -88,6 +86,11 @@ func (h Handler) generateImageViaGateway(
 	})
 	if err != nil {
 		writeAudit("failed", "", err.Error())
+		if errors.Is(err, job.ErrIdempotencyConflict) {
+			// 同一个幂等键被拿去提交了不同内容：语义上不是「服务坏了」，用 409 + 明确码回答。
+			writeError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "idempotency key reused with a different request")
+			return
+		}
 		writeError(w, 500, "JOB_CREATE_FAILED", err.Error())
 		return
 	}
@@ -170,7 +173,7 @@ func (h Handler) generateVideoViaGateway(
 		writeError(w, 500, "JOB_CREATE_FAILED", "marshal payload: "+err.Error())
 		return
 	}
-	idempotencyKey := fmt.Sprintf("gen-%d-%d", time.Now().UnixNano(), os.Getpid())
+	idempotencyKey := newJobIdempotencyKey()
 	j, _, err := h.Store.Create(r.Context(), ws, actor, job.Input{
 		Kind:           "video",
 		Label:          "视频生成",
@@ -181,6 +184,11 @@ func (h Handler) generateVideoViaGateway(
 	})
 	if err != nil {
 		writeAudit("failed", "", err.Error())
+		if errors.Is(err, job.ErrIdempotencyConflict) {
+			// 同一个幂等键被拿去提交了不同内容：语义上不是「服务坏了」，用 409 + 明确码回答。
+			writeError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "idempotency key reused with a different request")
+			return
+		}
 		writeError(w, 500, "JOB_CREATE_FAILED", err.Error())
 		return
 	}
