@@ -11,6 +11,7 @@ interface EnqueueInput {
   episodeId?: string;
   assetId?: string;
   shotId?: string;
+  external?: boolean;
   steps?: { label: string; done: boolean }[];
   costEstimate?: string;
   contextPath?: string;
@@ -57,6 +58,7 @@ export const useTaskStore = create<TaskState>()(
           episodeId: input.episodeId,
           assetId: input.assetId,
           shotId: input.shotId,
+          external: input.external,
           status: 'queued',
           progress: 0,
           attempt: 1,
@@ -105,7 +107,8 @@ export const useTaskStore = create<TaskState>()(
 
       tickAll() {
         const candidates = get().jobs
-          .filter((j) => (j.status === 'running' || j.status === 'queued') && j.progress < 100)
+          // external：完成与否由服务端任务决定（生产阶段的真实视频任务），本地不伪造进度。
+          .filter((j) => !j.external && (j.status === 'running' || j.status === 'queued') && j.progress < 100)
           .map((j) => j.id);
         if (candidates.length === 0) return [];
         const now = Date.now();

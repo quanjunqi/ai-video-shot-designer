@@ -374,6 +374,8 @@ export interface StageModelSlot {
 // ---- 执行目标（解读前置：未确认执行目标不得进入生成；容量决定单元粒度）----
 export interface ExecutionTarget {
   model: string; // minimax-h3 / seedance-2.5 / seedance-2.0 ...
+  /** 网关 model_code（提交时用它；展示名仍是 model）。旧数据可能没有，提交时回退当前阶段模型码。 */
+  modelCode?: string;
   maxUnitSeconds: number; // 15 / 30
   deliveryMethod: 'model' | 'api';
   apiPlatform?: string;
@@ -419,6 +421,8 @@ export interface Shot {
   unitPrompt: string; // 目标模型执行单元 Prompt
   takeStatus: 'none' | 'running' | 'candidate' | 'accepted' | 'rejected';
   takeImageUrl?: string;
+  /** 真实生成返回的视频地址（有它时按视频渲染，图片位仍兼容旧数据） */
+  takeVideoUrl?: string;
 }
 
 // ---- 分镜设计镜头卡（吸收 AI 标准化单镜头分镜模板 23 模块 → 归并 8 域）----
@@ -697,6 +701,10 @@ export interface GenJob {
   episodeId?: string;
   assetId?: string;
   shotId?: string; // 生产阶段：该任务对应的 Shot（完成回调据此回写 Take）
+  /** 服务端任务 id（真实生成才有）：刷新后据此继续轮询，而不是重新提交 */
+  taskId?: string;
+  /** 外部推进：由服务端任务状态决定完成，本地 tickAll 不得伪造进度或自行判定成功 */
+  external?: boolean;
   status: JobStatus;
   progress: number; // 0-100
   attempt: number; // 重试次数

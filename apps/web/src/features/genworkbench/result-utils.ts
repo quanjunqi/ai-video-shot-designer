@@ -82,6 +82,7 @@ export function parseTaskPayload(
 
 const URL_KEYS = [
   'output.image_urls.0',
+  'output.video_urls.0',
   'output.data.0.url',
   'output.video_url',
   'output.audio_url',
