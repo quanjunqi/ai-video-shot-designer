@@ -2,6 +2,10 @@
 // 原则：说清「发生了什么 + 要不要花钱重做 + 下一步点哪」，错误码留在括号里方便排查。
 const RULES: Array<{ match: RegExp; text: string }> = [
   {
+    match: /IDEMPOTENCY_CONFLICT|idempotency key .*(different request|reused)/i,
+    text: '这次提交和同一时刻的另一条撞在了一起。本次没有扣费，直接重试一次即可',
+  },
+  {
     match: /INVALID_MODEL_PARAMETER/i,
     text: '模型不接受这次请求的参数（常见是幂等键缺失或尺寸越界），本次没有扣费，稍后重试一次即可',
   },

@@ -26,6 +26,12 @@ describe('humanizeGenerationError', () => {
     expect(humanizeGenerationError('IMAGE_QUOTA_EXCEEDED')).toContain('额度');
   });
 
+  it('幂等键重放冲突翻成中文，且不吓唬用户说服务坏了', () => {
+    const text = humanizeGenerationError('idempotency key was used with a different request');
+    expect(text).toContain('重试一次');
+    expect(text).not.toContain('was used with');
+  });
+
   it('认不出来的错误截断原文，不整段甩 JSON', () => {
     const text = humanizeGenerationError('{"error":{"message":"' + 'x'.repeat(400) + '"}}');
     expect(text.length).toBeLessThan(200);
