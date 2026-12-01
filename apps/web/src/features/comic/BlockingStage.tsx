@@ -20,7 +20,6 @@ import {
   Camera,
   Wand2,
   Clock,
-  Image,
   Sparkles,
   Plus,
   Trash2,
@@ -34,6 +33,7 @@ import { buildDirecting } from '@/mocks/directing';
 import { applyDefaultCamera, applyCannedCamera, CANNED_CAMERA_LANGUAGE } from '@/config/rules/camera-defaults';
 import type { Episode, ShotCard, ArtifactStatus } from '@/types';
 import { cn } from '@/lib/utils';
+import { buildShotPrompt } from '@/lib/shot-prompt';
 import { collectActorNames } from './actor-names';
 
 const HARD_CONSTRAINTS = [
@@ -314,24 +314,22 @@ function CoreEditor({ card, onPatch, onConfirm }: { card: ShotCard; onPatch: (p:
   );
 }
 
-// 右侧：资产需求 + 连续性 + 镜头卡摘要
+// 右侧：提示词预览 + 连续性
+// 旧版这里有「资产需求」和「镜头卡摘要」两页：前者的"需新建/待制作"是写死的字符串，
+// 不管角色库有没有图都这么显示；后者把左边编辑器刚填的字段再抄一遍。都属于假信息/重复，
+// 已删掉，换成两张真正影响成片的：这段会交给视频模型的原话，以及上镜/下镜的因果是否接得上。
 function RightPanel({ card, prevCard, nextCard }: { card: ShotCard; prevCard: ShotCard | null; nextCard: ShotCard | null }) {
-  const [tab, setTab] = useState<'assets' | 'continuity' | 'summary'>('assets');
+  const [tab, setTab] = useState<'prompt' | 'continuity'>('prompt');
 
-  // 资产需求分析
-  const characterAssets = card.world.characters.map((c) => ({ name: c.name, type: 'character', status: '需新建' as const }));
-  const sceneAsset = { name: card.base.location, type: 'scene' as const, status: '需新建' as const };
-
-  // 连续性检查
   const continuityMatch = prevCard ? prevCard.causal.endState === card.world.priorCause : true;
+  const prompt = buildShotPrompt(card);
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex border-b border-border">
         {([
-          { key: 'assets', label: '资产需求', icon: Film },
+          { key: 'prompt', label: '视频提示词', icon: Sparkles },
           { key: 'continuity', label: '连续性', icon: Link2 },
-          { key: 'summary', label: '镜头卡', icon: Sparkles },
         ] as const).map(({ key, label, icon: Icon }) => (
           <button
             key={key}
@@ -341,61 +339,50 @@ function RightPanel({ card, prevCard, nextCard }: { card: ShotCard; prevCard: Sh
           >
             <Icon className="h-3 w-3" />
             {label}
+            {key === 'continuity' && !continuityMatch && <span className="h-1.5 w-1.5 rounded-full bg-destructive" title="与上镜收尾不匹配" />}
           </button>
         ))}
       </div>
 
       <div className="flex-1 overflow-y-auto p-3">
-        {/* 资产需求 */}
-        {tab === 'assets' && (
+        {tab === 'prompt' && (
           <div className="space-y-3">
-            <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-2xs font-medium text-foreground/80">角色资产（{characterAssets.length}）</span>
-                <span className="rounded bg-rose-500/10 px-1.5 py-0.5 text-2xs text-rose-400">需新建</span>
-              </div>
-              <div className="space-y-1">
-                {characterAssets.map((c, i) => (
-                  <div key={i} className="flex items-center gap-1.5 rounded bg-card px-2 py-1.5">
-                    <div className="h-5 w-5 shrink-0 rounded bg-muted flex items-center justify-center">
-                      <span className="text-2xs text-muted-foreground">{c.name[0]}</span>
-                    </div>
-                    <span className="flex-1 truncate text-2xs">{c.name}</span>
-                    <span className="text-2xs text-rose-400">待制作</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-2xs font-medium text-foreground/80">场景资产</span>
-                <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-2xs text-amber-400">需新建</span>
-              </div>
-              <div className="flex items-center gap-1.5 rounded bg-card px-2 py-1.5">
-                <div className="h-5 w-5 shrink-0 rounded bg-muted flex items-center justify-center">
-                  <Image className="h-3 w-3 text-muted-foreground" />
-                </div>
-                <span className="flex-1 truncate text-2xs">{sceneAsset.name}</span>
-                <span className="text-2xs text-amber-400">待制作</span>
-              </div>
-            </div>
-
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-2.5">
               <div className="mb-1 flex items-center gap-1">
-                <Info className="h-3 w-3 text-primary" />
-                <span className="text-2xs font-medium text-primary">下游影响</span>
+                <Sparkles className="h-3 w-3 text-primary" />
+                <span className="text-2xs font-medium text-primary">这段就是视频模型收到的原话</span>
               </div>
               <p className="text-2xs leading-relaxed text-muted-foreground">
-                本镜需 {characterAssets.length} 个角色 + 1 个场景资产。确认分镜后，资产阶段将自动生成制作清单。
+                由本镜的场景、人物、动作、镜头语言、表演、光线拼成。改左边任一字段，这里立即跟着变，确认镜头等同于确认这段话。
               </p>
+            </div>
+            <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5">
+              <p className="whitespace-pre-wrap break-words text-2xs leading-relaxed text-foreground/80">{prompt}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(prompt);
+                  toast.info('已复制这段提示词');
+                }}
+                className="mt-2 text-2xs text-primary hover:underline"
+              >
+                复制
+              </button>
             </div>
           </div>
         )}
 
-        {/* 连续性 */}
         {tab === 'continuity' && (
           <div className="space-y-3">
+            {!continuityMatch && (
+              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5">
+                <div className="mb-1 flex items-center gap-1">
+                  <ShieldAlert className="h-3 w-3 text-destructive" />
+                  <span className="text-2xs font-medium text-destructive">接不上：上镜收尾与本镜前置不一致</span>
+                </div>
+                <p className="text-2xs leading-relaxed text-muted-foreground">改本镜前置、或回上镜改收尾，两者要能接上，否则成片会出现状态跳变。</p>
+              </div>
+            )}
             {/* 上镜收尾 */}
             {prevCard && (
               <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5">
@@ -412,7 +399,7 @@ function RightPanel({ card, prevCard, nextCard }: { card: ShotCard; prevCard: Sh
               <div className="mb-1.5 flex items-center gap-1">
                 <span className="font-mono text-2xs font-bold text-primary">S{String(card.index).padStart(2, '0')}</span>
                 <span className="text-2xs font-medium">本镜前置因果</span>
-                {!continuityMatch && <span className="ml-auto text-2xs text-destructive">⚠ 与上镜收尾不匹配</span>}
+                {!continuityMatch && <span className="ml-auto text-2xs text-destructive">⚠ 不匹配</span>}
               </div>
               <p className="text-2xs leading-relaxed text-foreground/80">{card.world.priorCause || '未定义'}</p>
             </div>
@@ -446,62 +433,6 @@ function RightPanel({ card, prevCard, nextCard }: { card: ShotCard; prevCard: Sh
               <p className="text-2xs leading-relaxed text-muted-foreground">
                 {card.causal.outcome || '本镜无不可逆状态变化'}
               </p>
-            </div>
-          </div>
-        )}
-
-        {/* 镜头卡摘要 */}
-        {tab === 'summary' && (
-          <div className="space-y-2">
-            <div className="rounded-lg border border-primary/20 bg-primary/5 p-2.5">
-              <div className="mb-1.5 flex items-center gap-1">
-                <Sparkles className="h-3 w-3 text-primary" />
-                <span className="text-2xs font-medium text-primary">镜头卡摘要（生产事实源）</span>
-              </div>
-              <p className="text-2xs leading-relaxed text-foreground/80">
-                本镜是完整的生产事实源，独立渲染不依赖AI记忆。视频生成阶段将根据选择的模型契约（MiniMax H3 / Seedance 2.5）转译为最终提示词。
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2 rounded bg-muted/30 px-2 py-1">
-                <Camera className="h-3 w-3 text-muted-foreground" />
-                <span className="w-12 text-2xs text-muted-foreground">摄影</span>
-                <span className="text-2xs text-foreground/70">{card.camera.shotSize} · {card.camera.movement} · {card.camera.composition}</span>
-              </div>
-              <div className="flex items-center gap-2 rounded bg-muted/30 px-2 py-1">
-                <Film className="h-3 w-3 text-muted-foreground" />
-                <span className="w-12 text-2xs text-muted-foreground">人物</span>
-                <span className="text-2xs text-foreground/70">{card.world.characters.map((c) => c.name).join('、')}</span>
-              </div>
-              <div className="flex items-center gap-2 rounded bg-muted/30 px-2 py-1">
-                <Mic className="h-3 w-3 text-muted-foreground" />
-                <span className="w-12 text-2xs text-muted-foreground">表演</span>
-                <span className="text-2xs text-foreground/70">{card.acting.emotion} · {card.acting.intensity}</span>
-              </div>
-              <div className="flex items-center gap-2 rounded bg-muted/30 px-2 py-1">
-                <span className="w-12 text-2xs text-muted-foreground">光影</span>
-                <span className="text-2xs text-foreground/70">{card.visual.keyLight} · {card.visual.colorTemp}</span>
-              </div>
-              <div className="flex items-center gap-2 rounded bg-muted/30 px-2 py-1">
-                <Clock className="h-3 w-3 text-muted-foreground" />
-                <span className="w-12 text-2xs text-muted-foreground">时长</span>
-                <span className="text-2xs text-foreground/70">{card.base.estSeconds}s · {card.base.location}</span>
-              </div>
-            </div>
-
-            {card.acting.dialog.length > 0 && (
-              <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 p-2">
-                <div className="mb-1 text-2xs font-medium text-violet-400">对白（原文不可改）</div>
-                {card.acting.dialog.map((d, i) => (
-                  <p key={i} className="text-2xs text-foreground/70">{d.speaker}: {d.line}</p>
-                ))}
-              </div>
-            )}
-
-            <div className="rounded-lg border border-border/60 bg-muted/20 p-2">
-              <div className="mb-1 text-2xs font-medium text-muted-foreground">核心视觉事件</div>
-              <p className="text-2xs leading-relaxed text-foreground/60">{card.event.main}</p>
             </div>
           </div>
         )}
