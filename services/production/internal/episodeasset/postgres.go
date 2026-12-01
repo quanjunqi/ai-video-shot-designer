@@ -110,12 +110,15 @@ func (store PostgresStore) Create(ctx context.Context, workspace, projectID, epi
 	if versions == nil {
 		versions = []AssetVersion{}
 	}
+	// 资产 id 由前端生成：重复提交同一个 id 属于幂等重放（页面重载、双标签页、重试），
+	// 不能当成 500 —— 冲突时保留已存在的行并原样返回。
 	_, err := store.Pool.Exec(ctx, `INSERT INTO episode_assets
 		(workspace_id, project_id, episode_id, id, kind, name, description, scope,
 		 source_scene, holder, current_version, versions, prompt, negative_prompt,
 		 image_url, status, model, stale,
 		 project_character_id, project_prop_id, project_scene_id, episode_variant)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+		ON CONFLICT (workspace_id, project_id, episode_id, id) DO NOTHING`,
 		workspace, projectID, episodeID, input.ID, input.Kind, input.Name,
 		input.Description, scope, input.SourceScene, input.Holder, currentVersion,
 		versions, input.Prompt, input.NegativePrompt, input.ImageURL, status,
