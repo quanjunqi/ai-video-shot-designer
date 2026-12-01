@@ -9,6 +9,8 @@ export interface RecoveredResult {
   url: string;
   /** 角色名（立绘任务提示词前缀），资产 id 对不上时用来按名字兜底 */
   nameHint?: string;
+  episodeId?: string;
+  projectId?: string;
 }
 
 /** 立绘提示词以「角色名，角色立绘设定图」开头，名字可从结果里的 runtime.prompt 反解 */
@@ -45,7 +47,7 @@ export function collectRecoveredResults(tasks: ServerTask[]): RecoveredResult[] 
   const out: RecoveredResult[] = [];
   newest.forEach((task, assetId) => {
     const url = taskImageUrl(task);
-    if (url) out.push({ taskId: task.id, assetId, url, nameHint: characterNameHint(task) });
+    if (url) out.push({ taskId: task.id, assetId, url, nameHint: characterNameHint(task), episodeId: task.episode_id, projectId: task.project_id });
   });
   return out;
 }

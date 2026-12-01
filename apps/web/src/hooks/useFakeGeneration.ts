@@ -24,7 +24,7 @@ export function useFakeGeneration() {
 
   // 任务成功但本地没有图（刷新过、或失败后由服务端补交付）→ 回填为候选版本，让用户评审。
   const recoverResults = useCallback((items: ServerTask[]) => {
-    for (const { taskId, assetId, url, nameHint } of collectRecoveredResults(items)) {
+    for (const { taskId, assetId, url, nameHint, episodeId, projectId } of collectRecoveredResults(items)) {
       if (recoveredTasks.current.has(taskId)) continue;
       const assets = useAssetStore.getState().assets;
       const hasImage = (item: (typeof assets)[number]) =>
@@ -36,7 +36,43 @@ export function useFakeGeneration() {
         (nameHint
           ? assets.find((item) => item.kind === 'character' && item.name === nameHint && !hasImage(item))
           : undefined);
-      if (!asset) continue;
+      if (!asset) {
+        // 连同名资产都没有（本地资产库被清空过）：按任务里的剧集/角色名把角色资产补出来，
+        // 否则服务端已经有图，页面上却一个角色都没有。
+        if (!nameHint || !episodeId || !projectId) continue;
+        const id = `${episodeId}-char-${nameHint}`;
+        useAssetStore.getState().upsertAssets([{
+          id,
+          projectId,
+          episodeId,
+          kind: 'character',
+          name: nameHint,
+          description: '',
+          scope: 'episode',
+          sourceScene: '从任务结果恢复',
+          currentVersion: 1,
+          versions: [{
+            version: 1,
+            prompt: nameHint,
+            negativePrompt: '',
+            imageUrl: url,
+            sha256: `recovered-${taskId}`,
+            status: 'DRAFT',
+            createdAt: Date.now(),
+          }],
+          prompt: nameHint,
+          negativePrompt: '',
+          imageUrl: url,
+          status: 'DRAFT',
+          model: 'recovered-from-task',
+          stale: false,
+          createdAt: Date.now(),
+          source: 'local',
+        }]);
+        recoveredTasks.current.add(taskId);
+        toast.success(`已恢复「${nameHint}」的生成结果，请评审`);
+        continue;
+      }
       // 已有图（含已评审的 canonical 或本次会话已写入的候选）就不再覆盖。
       if (hasImage(asset)) {
         recoveredTasks.current.add(taskId);
