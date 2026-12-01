@@ -3,6 +3,7 @@ import {
   absoluteMediaUrl,
   buildVideoGeneratePayload,
   buildVideoReferences,
+  checkVideoPromptDirection,
   clampVideoDuration,
   referenceUrlsForUnit,
   resolutionForAspect,
@@ -96,6 +97,34 @@ describe('referenceUrlsForUnit', () => {
     const assets = [asset({ name: '陈默', imageUrl: '/std.png', variantImageUrl: '/variant.png' })];
     expect(referenceUrlsForUnit(unit('陈默'), assets)).toEqual(['/variant.png']);
     expect(referenceUrlsForUnit(unit('老周'), assets)).toEqual([]);
+  });
+});
+
+describe('checkVideoPromptDirection', () => {
+  it('只有事件、没有机位/方向/首尾时三项都点名', () => {
+    const r = checkVideoPromptDirection('雨夜便利店门口，中景缓慢推近，青年推开玻璃门走进店内，写实电影质感');
+    expect(r.ok).toBe(false);
+    expect(r.missing.join('|')).toContain('机位');
+    expect(r.missing.join('|')).toContain('首尾帧');
+  });
+
+  it('写清机位侧、运动方向与首尾帧即通过', () => {
+    const r = checkVideoPromptDirection(
+      '机位在便利店门外正对店内，中景。青年从门外推门走进店内并朝镜头靠近。首帧他抬手握门把，末帧他站在店内地砖上，门在身后回弹。',
+    );
+    expect(r).toEqual({ ok: true, missing: [] });
+  });
+
+  it('契约格式（英文机位 + 画面最后停在）不再误报机位与首尾帧', () => {
+    const r = checkVideoPromptDirection(
+      '[Shot 1] 00:00–00:08。medium shot, static camera, rule of thirds，旧城区·青石街。陈默：暴雨砸在石板上。\n画面最后停在：陈默稳住身形，抬头看向巷口。',
+    );
+    expect(r.missing.join('|')).not.toContain('机位');
+    expect(r.missing.join('|')).not.toContain('首尾帧');
+  });
+
+  it('空提示词不冒充合格', () => {
+    expect(checkVideoPromptDirection('   ').ok).toBe(false);
   });
 });
 

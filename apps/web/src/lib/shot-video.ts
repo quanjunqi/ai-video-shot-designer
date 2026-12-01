@@ -78,6 +78,25 @@ export function referenceUrlsForUnit(unit: UnitItem | undefined, assets: Asset[]
   return urls;
 }
 
+/**
+ * 提示词方向自检：视频模型不看分镜卡，只读这一串字。
+ * 只写「发生了什么」不写「镜头在哪一侧、人往哪边走、首尾画面什么样」时，
+ * 上游会自己选机位——同一次「推门进店」可能被渲染成「推门出去」（2026-12-01 实测踩过）。
+ * 这里只做提示，不阻断提交：提示词是否合格由导演判断，不由正则决定。
+ */
+export function checkVideoPromptDirection(prompt: string): { ok: boolean; missing: string[] } {
+  const text = (prompt ?? '').trim();
+  if (!text) return { ok: false, missing: ['提示词'] };
+  const missing: string[] = [];
+  const 机位 = /机位|镜头位于|镜头在|摄影机|相机|视角|正对|朝向镜头|俯拍|仰拍|camera|medium shot|close-up|wide shot|full shot|long shot|over-the-shoulder/i;
+  const 方向 = /走进|走入|走出|进入|离开|靠近|远离|冲进|冲入|退回|转身|面向|背对|朝镜头|背向|迎面/i;
+  const 首尾 = /首帧|起始画面|开头|结尾|末帧|结束时|最后一帧|画面收在|停在/i;
+  if (!机位.test(text)) missing.push('机位（镜头在门内还是门外）');
+  if (!方向.test(text)) missing.push('人物运动方向（走进还是走出）');
+  if (!首尾.test(text)) missing.push('首尾帧状态');
+  return { ok: missing.length === 0, missing };
+}
+
 export interface VideoPayloadInput {
   modelCode: string;
   prompt: string;
