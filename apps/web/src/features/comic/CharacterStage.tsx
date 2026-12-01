@@ -1245,7 +1245,23 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
     })),
   );
 
-  const chars = useMemo(() => assets.filter((a) => a.kind === 'character' && a.episodeId === episode.id), [assets, episode.id]);
+  // 同一角色可能因为历史派生/结果回填留下多个资产 id，按名字收敛成一张卡：
+  // 有图优先，其次更早创建的（保留原有 id，避免把图片或引用换掉）。
+  const chars = useMemo(() => {
+    const byName = new Map<string, Asset>();
+    assets
+      .filter((a) => a.kind === 'character' && a.episodeId === episode.id)
+      .forEach((a) => {
+        const prev = byName.get(a.name);
+        if (!prev) {
+          byName.set(a.name, a);
+          return;
+        }
+        const hasImage = (x: Asset) => Boolean(x.variantImageUrl || x.imageUrl || x.versions.some((v) => v.imageUrl));
+        if (hasImage(a) && !hasImage(prev)) byName.set(a.name, a);
+      });
+    return Array.from(byName.values());
+  }, [assets, episode.id]);
   const { generate, getTaskByAsset } = useFakeGeneration();
 
   const [selected, setSelected] = useState<string[]>([]);

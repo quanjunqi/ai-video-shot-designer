@@ -44,6 +44,21 @@ function syncFromVersion(a: Asset, version: Asset['versions'][number]): Asset {
   };
 }
 
+/**
+ * 资产图片地址：`Asset` 契约里没有 image_url（后端按 id 直接吐字节），
+ * 所以缺省时用内容地址兜底，避免刷新/换浏览器后图片凭空消失。
+ */
+function serverAssetImageUrl(input: ServerAsset): string | undefined {
+  const raw = (input as { image_url?: unknown }).image_url;
+  if (typeof raw === 'string' && raw.trim()) return raw;
+  if (!input.id) return undefined;
+  return `/api/v1/assets/${encodeURIComponent(input.id)}/content`;
+}
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
 function fromServerAsset(input: ServerAsset): Asset {
   const kind = input.kind === 'character' || input.kind === 'prop' || input.kind === 'scene' ? input.kind : 'scene';
   const scope = input.scope === 'global' ? 'global' : 'episode';
@@ -52,6 +67,7 @@ function fromServerAsset(input: ServerAsset): Asset {
     version: 1,
     prompt: input.prompt,
     negativePrompt: '',
+    imageUrl: serverAssetImageUrl(input),
     sha256: input.sha256,
     status: 'DRAFT',
     createdAt,
@@ -64,10 +80,14 @@ function fromServerAsset(input: ServerAsset): Asset {
     name: input.name,
     description: input.prompt || '服务端资产',
     scope,
+    projectCharacterId: optionalString(input.project_character_id),
     currentVersion: 1,
     versions: [version],
     prompt: input.prompt,
     negativePrompt: '',
+    // 服务端已经生成/交付过图：刷新、换浏览器后必须回显，不能因为本地没缓存就显示成未生成。
+    imageUrl: serverAssetImageUrl(input),
+    variantImageUrl: optionalString(input.variant_image_url),
     status: 'DRAFT',
     model: 'server-upload',
     stale: false,
