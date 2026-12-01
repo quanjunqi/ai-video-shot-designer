@@ -53,11 +53,15 @@ export function useFakeGeneration() {
         // 服务端列表还没回来时抢先建出 `${episodeId}-char-${名字}` 的壳子：
         // prompt 只有名字、没有设定，于是同一角色出现两张卡，还会被当成
         // 下次生成的底稿（画面自然全都长一个样）。
-        recoveredTasks.current.add(taskId);
+        // 这不代表任务白跑：assets 晚于 tasks 到位时，下一次轮询会重新匹配上，
+        // 所以这里**不**把 taskId 记成已处理，否则这一次打开页面就永远补不回来了。
         continue;
       }
-      // 已有图（含已评审的 canonical 或本次会话已写入的候选）就不再覆盖。
-      if (hasImage(asset)) {
+      // 只有「这张图已经在版本里」才跳过。原来这里是「资产已有任何图就跳过」，
+      // 后果是：失败后补交付、或后台任务晚于页面完成时，新图明明在服务端，
+      // 页面却一直显示旧的那张——用户点开只看到「没有变化」。
+      const known = [asset.imageUrl, ...asset.versions.map((v) => v.imageUrl)];
+      if (url && known.includes(url)) {
         recoveredTasks.current.add(taskId);
         continue;
       }
