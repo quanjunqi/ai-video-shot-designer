@@ -79,8 +79,10 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
     toast[accept ? 'success' : 'info'](accept ? `已确认 ${unitId} 目标模型 Prompt` : '已退回，可调整后重新提交');
   };
 
-  const unitDone = (u: UnitItem) =>
-    u.assets.length > 0 && u.assets.every((a) => a.status === 'USER_APPROVED') && u.prompt.status === 'USER_APPROVED';
+  const unitDone = (u: UnitItem) => {
+    const assets = Array.isArray(u?.assets) ? u.assets.filter(Boolean) : [];
+    return assets.length > 0 && assets.every((a) => a?.status === 'USER_APPROVED') && u?.prompt?.status === 'USER_APPROVED';
+  };
 
   return (
     <div className="space-y-4">

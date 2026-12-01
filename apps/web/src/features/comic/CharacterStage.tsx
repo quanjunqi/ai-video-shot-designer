@@ -1176,6 +1176,7 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
   const [selectedLibraryIdMap, setSelectedLibraryIdMap] = useState<Record<string, string>>({}); // 角色名 -> 档案ID 或 'new'
   const [libraryPickerName, setLibraryPickerName] = useState<string | null>(null); // 当前选择档案的角色名
   const [showAllLibraryInPicker, setShowAllLibraryInPicker] = useState(false); // 档案选择弹窗中是否显示全部
+  const [showBatchGenerate, setShowBatchGenerate] = useState(false); // 一键生成/重出全部立绘的确认
 
   // 项目级角色库
   const allProjectCharacters = useProjectCharacterStore(useShallow((s) => s.characters));
@@ -1437,6 +1438,10 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
   const anyRunning = selected.some((id) => Boolean(getTaskByAsset(id)));
   const generatingTask = current ? getTaskByAsset(current.id) : undefined;
 
+  // 一键生成/重出：把「进单集 → 逐个点生成」压成一次操作，确认后按角色顺序排队。
+  const batchTargets = chars.filter((c) => !getTaskByAsset(c.id));
+  const batchWithImage = batchTargets.filter((c) => Boolean(c.imageUrl || c.variantImageUrl)).length;
+
   const toggleSelect = (id: string, checked: boolean) =>
     setSelected((prev) => (checked ? [...prev, id] : prev.filter((x) => x !== id)));
 
@@ -1528,6 +1533,19 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
             episodeId={episode.id}
           />
           <div className="h-8 w-px shrink-0 bg-border" />
+          <Button
+            type="button"
+            size="sm"
+            className="h-9 shrink-0 whitespace-nowrap rounded-xl bg-gradient-to-r from-primary to-primary/80 shadow-md shadow-primary/20"
+            disabled={batchTargets.length === 0}
+            onClick={() => setShowBatchGenerate(true)}
+          >
+            <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+            {batchWithImage > 0 ? '一键重出立绘' : '一键生成立绘'}
+            <Badge variant="outline" className="ml-1.5 bg-white/20 font-mono text-2xs text-white">
+              {batchTargets.length}
+            </Badge>
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -1669,6 +1687,49 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
           </div>
         )}
       </div>
+
+      {/* 一键生成/重出立绘确认 */}
+      <Dialog open={showBatchGenerate} onOpenChange={setShowBatchGenerate}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{batchWithImage > 0 ? '重新生成本集立绘' : '生成本集立绘'}</DialogTitle>
+            <p className="text-2xs text-muted-foreground">
+              按各角色当前档案组装提示词，逐个排队提交；已在生成中的角色会跳过。
+            </p>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="rounded-xl border border-border/60 bg-muted/20 p-3 text-xs text-foreground">
+              <div className="flex justify-between"><span>角色数</span><span className="font-mono">{batchTargets.length}</span></div>
+              <div className="mt-1.5 flex justify-between"><span>其中已有立绘（会被覆盖）</span><span className="font-mono">{batchWithImage}</span></div>
+              <div className="mt-1.5 flex justify-between text-muted-foreground">
+                <span>预估费用</span><span className="font-mono">¥{(batchTargets.length * 0.06).toFixed(2)}</span>
+              </div>
+            </div>
+            <div className="max-h-40 space-y-1 overflow-auto text-2xs text-muted-foreground">
+              {batchTargets.map((c) => (
+                <div key={c.id} className="flex items-center justify-between gap-2">
+                  <span className="truncate text-foreground">{c.name}</span>
+                  <span>{c.imageUrl ? '重出' : '新生成'}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setShowBatchGenerate(false)}>取消</Button>
+            <Button
+              type="button"
+              className="bg-primary"
+              onClick={() => {
+                batchTargets.forEach((c) => runGenerate(c.id));
+                setShowBatchGenerate(false);
+                toast.info(`已提交 ${batchTargets.length} 个立绘任务，可在卡片上查看进度`);
+              }}
+            >
+              确认生成
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* 批量操作栏 */}
       <AnimatePresence>

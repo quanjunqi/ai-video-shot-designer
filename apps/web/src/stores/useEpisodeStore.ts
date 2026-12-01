@@ -8,6 +8,48 @@ import { useAssetStore } from '@/stores/useAssetStore';
 import { mockHash } from '@/lib/hash';
 import { api, type ServerEpisode } from '@/lib/api/client';
 
+/**
+ * 清洗持久化的剧集数据。
+ *
+ * 历史数据里出现过两类畸形：
+ * - 数组里混进 null（`executableUnits: [null]`、`performance: [null]`），
+ *   阶段门槛 `.every((u) => u.assets...)` / `.status` 当场抛 TypeError，整页被 error boundary 吃掉；
+ * - 单元缺 `assets` / `prompt`，同样会在门槛或单元页崩。
+ *
+ * 只丢脏元素、补空数组，不伪造业务内容。
+ */
+const EPISODE_ARRAY_FIELDS = ['performance', 'sceneVariants', 'directing', 'executableUnits', 'production'] as const;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+export function sanitizeEpisode(episode: Episode): Episode {
+  const next: Episode = { ...episode };
+  for (const field of EPISODE_ARRAY_FIELDS) {
+    const value = next[field];
+    if (value === undefined || value === null) continue;
+    if (!Array.isArray(value)) {
+      delete next[field];
+      continue;
+    }
+    const cleaned = value.filter(isObject);
+    if (field === 'executableUnits') {
+      next.executableUnits = cleaned.map((unit) => {
+        const item = unit as unknown as import('@/types').UnitItem;
+        return {
+          ...item,
+          assets: Array.isArray(item.assets) ? item.assets.filter(isObject) : [],
+        };
+      });
+    } else {
+      (next as unknown as Record<string, unknown>)[field] = cleaned;
+    }
+  }
+  return next;
+}
+
+
 interface EpisodeState {
   episodes: Episode[];
   splitToCandidates(projectId: string, candidates: SplitCandidate[]): void;
@@ -354,6 +396,14 @@ export const useEpisodeStore = create<EpisodeState>()(
     {
       name: 'mdp:episodes',
       version: 3,
+      // 加载时先清洗：旧数据里的 null 元素会在阶段门槛遍历时炸掉整个页面。
+      merge(persisted, current) {
+        const previous = (persisted ?? {}) as Partial<EpisodeState>;
+        const episodes = Array.isArray(previous.episodes)
+          ? previous.episodes.filter(isObject).map(sanitizeEpisode)
+          : current.episodes;
+        return { ...current, episodes };
+      },
       migrate(persisted) {
         const previous = persisted as Partial<EpisodeState>;
         const episodes = [...(previous.episodes ?? [])];

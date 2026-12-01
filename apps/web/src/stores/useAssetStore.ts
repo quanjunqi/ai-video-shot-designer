@@ -176,96 +176,102 @@ export const useAssetStore = create<AssetState>()(
       },
 
       // 保存新版本：旧版 SUPERSEDED，新版本 DRAFT，写审核日志
+      // 注意：不要在 updater 里再调用 set（外层没有 return 会把整个 state 写成 undefined）。
       addAssetVersion(id, input) {
-        set((s) => {
-          const a = s.assets.find((x) => x.id === id);
-          if (!a) return {};
-          const next = a.currentVersion + 1;
-          const version = {
-            version: next,
-            prompt: input.prompt,
-            negativePrompt: input.negativePrompt,
-            imageUrl: input.imageUrl,
-            sha256: mockHash(JSON.stringify({ id, version: next, ...input })),
-            status: 'DRAFT' as ArtifactStatus,
-            createdAt: Date.now(),
-          };
-          const versions = a.versions.map((v) => (v.version === a.currentVersion ? { ...v, status: 'SUPERSEDED' as ArtifactStatus } : v));
-          const fresh = syncFromVersion({ ...a, versions: [...versions, version] }, version);
-          set((s) => ({
-            assets: s.assets.map((x) => (x.id === id ? fresh : x)),
-            auditLog: [
-              {
-                id: nextAuditId(),
-                artifactId: a.id,
-                artifactName: a.name,
-                version: next,
-                sha256: version.sha256,
-                action: 'EDIT',
-                userStatement: input.userStatement ?? '保存新版本',
-                createdAt: Date.now(),
-              },
-              ...s.auditLog,
-            ],
-          }));
-          debouncedSaveAsset(id);
-        });
+        const a = get().assets.find((x) => x.id === id);
+        if (!a) return;
+        const next = a.currentVersion + 1;
+        const version = {
+          version: next,
+          prompt: input.prompt,
+          negativePrompt: input.negativePrompt,
+          imageUrl: input.imageUrl,
+          sha256: mockHash(JSON.stringify({ id, version: next, ...input })),
+          status: 'DRAFT' as ArtifactStatus,
+          createdAt: Date.now(),
+        };
+        const versions = a.versions.map((v) =>
+          v.version === a.currentVersion ? { ...v, status: 'SUPERSEDED' as ArtifactStatus } : v,
+        );
+        const fresh = syncFromVersion({ ...a, versions: [...versions, version] }, version);
+        set((s) => ({
+          assets: s.assets.map((x) => (x.id === id ? fresh : x)),
+          auditLog: [
+            {
+              id: nextAuditId(),
+              artifactId: a.id,
+              artifactName: a.name,
+              version: next,
+              sha256: version.sha256,
+              action: 'EDIT',
+              userStatement: input.userStatement ?? '保存新版本',
+              createdAt: Date.now(),
+            },
+            ...s.auditLog,
+          ],
+        }));
+        debouncedSaveAsset(id);
       },
 
       // 候选选择：绑定版本+哈希+声明 → USER_APPROVED（canonical）
+      // 注意：updater 必须返回新状态；之前这里写成 set(() => { ... set(...) })，
+      // 外层没有 return → zustand 把整个 state 置为 undefined，整页随即报错。
       approveAsset(id, userStatement) {
-        set((s) => {
-          const a = s.assets.find((x) => x.id === id);
-          if (!a) return {};
-          const cur = a.versions.find((v) => v.version === a.currentVersion);
-          if (!cur || a.status !== 'AWAITING_USER' || !cur.imageUrl || !userStatement.trim()) return {};
-          const approved = { ...cur, status: 'USER_APPROVED' as const };
-          const fresh = syncFromVersion({ ...a, versions: a.versions.map((v) => v.version === cur.version ? approved : v) }, approved);
-          set((s) => ({
-            assets: s.assets.map((x) => (x.id === id ? { ...fresh, stale: false } : x)),
-            auditLog: [
-              {
-                id: nextAuditId(),
-                artifactId: a.id,
-                artifactName: a.name,
-                version: cur.version,
-                sha256: cur.sha256,
-                action: 'APPROVE',
-                userStatement,
-                createdAt: Date.now(),
-              },
-              ...s.auditLog,
-            ],
-          }));
-          debouncedSaveAsset(id);
-        });
+        const a = get().assets.find((x) => x.id === id);
+        if (!a) return;
+        const cur = a.versions.find((v) => v.version === a.currentVersion);
+        if (!cur || a.status !== 'AWAITING_USER' || !cur.imageUrl || !userStatement.trim()) return;
+        const approved = { ...cur, status: 'USER_APPROVED' as const };
+        const fresh = syncFromVersion(
+          { ...a, versions: a.versions.map((v) => (v.version === cur.version ? approved : v)) },
+          approved,
+        );
+        set((s) => ({
+          assets: s.assets.map((x) => (x.id === id ? { ...fresh, stale: false } : x)),
+          auditLog: [
+            {
+              id: nextAuditId(),
+              artifactId: a.id,
+              artifactName: a.name,
+              version: cur.version,
+              sha256: cur.sha256,
+              action: 'APPROVE',
+              userStatement,
+              createdAt: Date.now(),
+            },
+            ...s.auditLog,
+          ],
+        }));
+        debouncedSaveAsset(id);
       },
 
       rejectAsset(id, userStatement) {
-        set((s) => {
-          const a = s.assets.find((x) => x.id === id);
-          if (!a) return {};
-          const cur = a.versions.find((v) => v.version === a.currentVersion);
-          if (!cur || a.status !== 'AWAITING_USER' || !userStatement.trim()) return {};
-          const rejected = { ...cur, status: 'USER_REJECTED' as const };
-          set((s) => ({
-            assets: s.assets.map((x) => (x.id === id ? syncFromVersion({ ...a, versions: a.versions.map((v) => v.version === cur.version ? rejected : v) }, rejected) : x)),
-            auditLog: [
-              {
-                id: nextAuditId(),
-                artifactId: a.id,
-                artifactName: a.name,
-                version: cur.version,
-                sha256: cur.sha256,
-                action: 'REJECT',
-                userStatement,
-                createdAt: Date.now(),
-              },
-              ...s.auditLog,
-            ],
-          }));
-          debouncedSaveAsset(id);
-        });
+        const a = get().assets.find((x) => x.id === id);
+        if (!a) return;
+        const cur = a.versions.find((v) => v.version === a.currentVersion);
+        if (!cur || a.status !== 'AWAITING_USER' || !userStatement.trim()) return;
+        const rejected = { ...cur, status: 'USER_REJECTED' as const };
+        set((s) => ({
+          assets: s.assets.map((x) =>
+            x.id === id
+              ? syncFromVersion({ ...a, versions: a.versions.map((v) => (v.version === cur.version ? rejected : v)) }, rejected)
+              : x,
+          ),
+          auditLog: [
+            {
+              id: nextAuditId(),
+              artifactId: a.id,
+              artifactName: a.name,
+              version: cur.version,
+              sha256: cur.sha256,
+              action: 'REJECT',
+              userStatement,
+              createdAt: Date.now(),
+            },
+            ...s.auditLog,
+          ],
+        }));
+        debouncedSaveAsset(id);
       },
 
       // 重新生成：创建新候选（AWAITING_USER 由生成任务完成后置位）

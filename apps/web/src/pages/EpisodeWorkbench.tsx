@@ -81,20 +81,20 @@ export default function EpisodeWorkbenchPage() {
   const propApproved = props.length === 0 || allApproved(props);
   const sceneApproved = allApproved(scenes);
   // 导演阶段产物（表演基调/状态变体/调度镜头/单元资产与 Prompt）：存在则须全部批准
-  const allItemsApproved = (items: { status: string }[] | undefined) =>
-    !items || items.length === 0 || items.every((x) => x.status === 'USER_APPROVED');
+  // 门槛只做判读，不因为历史脏数据（数组里有 null、单元缺 assets/prompt）把整页炸掉。
+  const approved = (item: { status?: string } | null | undefined) => item?.status === 'USER_APPROVED';
+  const allItemsApproved = (items: { status?: string }[] | null | undefined) =>
+    !items || items.length === 0 || items.every(approved);
   const perfApproved = allItemsApproved(episode.performance);
   const variantApproved = allItemsApproved(episode.sceneVariants);
   const directingApproved =
-    Boolean(episode.directing?.length) && episode.directing.every((d) => d.status === 'USER_APPROVED');
+    Boolean(episode.directing?.length) && (episode.directing ?? []).every(approved);
   const unitsApproved =
     Boolean(episode.executableUnits?.length) &&
-    episode.executableUnits.every(
-      (u) =>
-        u.assets.length > 0 &&
-        u.assets.every((a) => a.status === 'USER_APPROVED') &&
-        u.prompt.status === 'USER_APPROVED',
-    );
+    (episode.executableUnits ?? []).every((u) => {
+      const unitAssets = Array.isArray(u?.assets) ? u.assets : [];
+      return unitAssets.length > 0 && unitAssets.every(approved) && approved(u?.prompt);
+    });
 
   const gates = STAGE_DEFS.map((s) => ({
     ...s,

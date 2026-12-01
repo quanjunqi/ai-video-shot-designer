@@ -43,3 +43,65 @@ describe('asset store 持久化容错', () => {
     });
   }
 });
+
+/**
+ * 回归（2026-12-01）：approveAsset / rejectAsset 曾经在 set 的 updater 里再套一层 set，
+ * 外层没有 return → zustand 把整个 state 写成 undefined，随后 TopBar 读 s.assets、
+ * 角色页读 s.assets 全部 TypeError，整页"页面出错了"，刷新也一样。
+ */
+describe('asset store 状态不能被清空', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.resetModules();
+  });
+
+  const pendingAsset = (id: string) => ({
+    id,
+    projectId: 'p1',
+    episodeId: 'e1',
+    kind: 'character' as const,
+    name: '陈默',
+    description: '',
+    scope: 'episode' as const,
+    sourceScene: '',
+    currentVersion: 1,
+    versions: [
+      {
+        version: 1,
+        prompt: 'p',
+        negativePrompt: '',
+        imageUrl: 'http://localhost:4300/api/v1/assets/a/content',
+        sha256: 's',
+        status: 'AWAITING_USER' as const,
+        createdAt: 1,
+      },
+    ],
+    prompt: 'p',
+    negativePrompt: '',
+    status: 'AWAITING_USER' as const,
+    model: 'gpt-image-2',
+    stale: false,
+    createdAt: 1,
+    source: 'local' as const,
+  });
+
+  it('approveAsset 之后 state 仍然存在且资产被批准', async () => {
+    const mod = await import('./useAssetStore');
+    mod.useAssetStore.setState({ assets: [pendingAsset('a1')] });
+    mod.useAssetStore.getState().approveAsset('a1', '确认用于本集');
+    const state = mod.useAssetStore.getState();
+    expect(state).toBeTruthy();
+    expect(Array.isArray(state.assets)).toBe(true);
+    expect(state.assets[0]?.status).toBe('USER_APPROVED');
+  });
+
+  it('rejectAsset 之后 state 仍然存在且资产被退回', async () => {
+    const mod = await import('./useAssetStore');
+    mod.useAssetStore.setState({ assets: [pendingAsset('a2')] });
+    mod.useAssetStore.getState().rejectAsset('a2', '不符合预期');
+    const state = mod.useAssetStore.getState();
+    expect(state).toBeTruthy();
+    expect(Array.isArray(state.assets)).toBe(true);
+    expect(state.assets[0]?.status).toBe('USER_REJECTED');
+  });
+});
