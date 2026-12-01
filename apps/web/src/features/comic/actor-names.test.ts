@@ -38,12 +38,31 @@ describe('isNonActorName', () => {
     expect(isNonActorName('系统提示')).toBe(true);
     expect(isNonActorName('陈默')).toBe(false);
   });
+
+  it('设备/媒介当说话人时不算角色', () => {
+    // 「手机（沙哑男声）：……」= 电话另一头的人在说话，手机本身不是角色
+    expect(isNonActorName('手机')).toBe(true);
+    expect(isNonActorName('对讲机')).toBe(true);
+    expect(isNonActorName('收音机')).toBe(true);
+    expect(isNonActorName('林小满')).toBe(false);
+  });
 });
 
 describe('collectActorNames', () => {
   it('在场者 ∪ 有台词的人，台词说话人带标注也能认出来', () => {
     expect(collectActorNames(shot({ world: ['陈默', '铜钱'], dialog: ['铜钱（声音清晰）', '老周（叹气）'] })))
       .toEqual(['陈默', '铜钱', '老周']);
+  });
+
+  it('手机等媒介有台词也不进角色表', () => {
+    expect(collectActorNames(shot({ world: ['林小满'], dialog: ['手机（沙哑男声）', '林小满（对着手机）'] })))
+      .toEqual(['林小满']);
+  });
+
+  it('已登记为道具的名字即使有台词也不当角色', () => {
+    const isProp = (name: string) => name === '铜钱';
+    expect(collectActorNames(shot({ world: ['陈默', '铜钱'], dialog: ['铜钱（声音清晰）'] }), () => false, isProp))
+      .toEqual(['陈默']);
   });
 
   it('一镜里重复出现只算一次', () => {

@@ -287,7 +287,7 @@ function CharacterGridCard({
 }
 
 // 分镜需求统计（纯函数：按生效规则过滤群体角色）
-function buildShotStats(directing: unknown, isGroupCharacter: (name: string) => boolean): Array<{
+function buildShotStats(directing: unknown, isGroupCharacter: (name: string) => boolean, isPropName: (name: string) => boolean = () => false): Array<{
   name: string;
   shotCount: number;
   sceneCount: number;
@@ -300,7 +300,7 @@ function buildShotStats(directing: unknown, isGroupCharacter: (name: string) => 
   const charMap = new Map<string, { count: number; scenes: Set<string>; emotions: Set<string>; shotIds: string[]; bodyStates: Set<string>; costumeStates: Set<string> }>();
   shots.forEach((shot) => {
     // 与分镜派生出场统计同口径：在场者 ∪ 有台词的人（去掉「（叹气）」这类语气标注）。
-    collectActorNames(shot, isGroupCharacter).forEach((name) => {
+    collectActorNames(shot, isGroupCharacter, isPropName).forEach((name) => {
       if (!charMap.has(name)) charMap.set(name, { count: 0, scenes: new Set(), emotions: new Set(), shotIds: [], bodyStates: new Set(), costumeStates: new Set() });
       const entry = charMap.get(name)!;
       entry.count += 1;
@@ -1187,7 +1187,14 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
   // 分镜需求统计（纯函数 + React Compiler 自动 memo）
   // 提到前面：自动派生资产与手动提取都依赖它
   const isGroupCharacter = useCharacterExtractionRuleStore((s) => s.isGroupCharacter);
-  const shotStats = buildShotStats(episode.directing, isGroupCharacter);
+  // 已登记为道具的名字（如「铜钱」）即使有台词也不建角色资产
+  const isPropName = useMemo(() => {
+    const names = new Set(
+      assets.filter((a) => a.kind === 'prop' && a.episodeId === episode.id).map((a) => a.name),
+    );
+    return (name: string) => names.has(name);
+  }, [assets, episode.id]);
+  const shotStats = buildShotStats(episode.directing, isGroupCharacter, isPropName);
 
   const current = currentId ? chars.find((c) => c.id === currentId) ?? null : null;
 

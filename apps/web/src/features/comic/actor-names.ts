@@ -14,16 +14,29 @@ export function stripSpeakerNote(raw: string): string {
 /** 不是角色：旁白、系统提示、音效、字幕等叙述性说话人 */
 const NON_ACTOR_KEYWORDS = ['旁白', '画外音', '内心独白', '字幕', '系统', '音效', '背景声', '广播', 'OS', 'VO'];
 
+// 说话人写的是「物」而不是人：剧本里常见「手机（沙哑男声）：……」这种写法，
+// 表示声音从手机里传出来，说话的人其实在电话另一头。这类名字不能建角色资产，
+// 否则角色库会冒出一张「手机」的四视图。同理还有对讲机、收音机、喇叭等媒介。
+const NON_HUMAN_KEYWORDS = [
+  '手机', '电话', '话筒', '麦克风', '收音机', '对讲机', '电视', '音响', '音箱',
+  '喇叭', '耳机', '门铃', '铃声', '录音', '播放器', '屏幕', '显示器', '微信', '短信',
+];
+
 export function isNonActorName(name: string): boolean {
-  return NON_ACTOR_KEYWORDS.some((kw) => name.includes(kw));
+  return [...NON_ACTOR_KEYWORDS, ...NON_HUMAN_KEYWORDS].some((kw) => name.includes(kw));
 }
 
-/** 一镜里出场/有台词的角色名（去重、保持出现顺序） */
-export function collectActorNames(shot: ShotCard, isGroupCharacter: (name: string) => boolean = () => false): string[] {
+/** 一镜里出场/有台词的角色名（去重、保持出现顺序）
+ * isPropName：已登记为道具的名字（如「铜钱」），即使有台词也不当角色。 */
+export function collectActorNames(
+  shot: ShotCard,
+  isGroupCharacter: (name: string) => boolean = () => false,
+  isPropName: (name: string) => boolean = () => false,
+): string[] {
   const names: string[] = [];
   const push = (raw: string) => {
     const name = stripSpeakerNote(raw);
-    if (!name || isNonActorName(name) || isGroupCharacter(name)) return;
+    if (!name || isNonActorName(name) || isGroupCharacter(name) || isPropName(name)) return;
     if (!names.includes(name)) names.push(name);
   };
   shot.world?.characters?.forEach((c) => push(c.name));
