@@ -85,11 +85,18 @@ export interface CharacterPromptResult {
 }
 
 export function buildCharacterPrompt(name: string, profile?: Profile | null): CharacterPromptResult {
-  const parts: string[] = [`${name}，角色立绘设定图`];
+  const gender = profile?.gender?.trim();
+  // 性别写进第一句：只放在后面的「外貌设定」里时，模型经常把它当成可有可无的修饰，
+  // 档案写「女」还是画出一个男的（沈雾那次就是这样）。
+  const parts: string[] = [gender ? `${name}（${gender}）` : name, '角色立绘设定图'];
 
   const appearance = profile ? describeAppearance(profile) : [];
   const outfit = profile ? describeOutfit(profile) : [];
 
+  if (gender) {
+    const subject = gender === '女' ? '一名女性' : gender === '男' ? '一名男性' : `${gender}角色`;
+    parts.push(`画面主体是${subject}，性别与年龄层次不得改变`);
+  }
   if (appearance.length > 0) parts.push(`外貌设定：${appearance.join('，')}`);
   if (outfit.length > 0) parts.push(`服装设定：${outfit.join('，')}`);
 

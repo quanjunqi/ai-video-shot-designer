@@ -50,6 +50,18 @@ describe('buildCharacterPrompt', () => {
     expect(negativePrompt).toContain('identical character design');
   });
 
+  it('性别写进第一句与主体约束，档案写女就不能画出男的', () => {
+    const { prompt } = buildCharacterPrompt('沈雾', {
+      gender: '女',
+      hairstyle: '长发',
+      top: '红风衣',
+      clothingStyle: '成熟艳丽都市风',
+    });
+    expect(prompt).toContain('沈雾（女）');
+    expect(prompt).toContain('画面主体是一名女性');
+    expect(prompt).toContain('红风衣');
+  });
+
   it('纯数字年龄自动补「岁」，已带单位的原样保留', () => {
     expect(buildCharacterPrompt('甲', { age: '30' }).prompt).toContain('30岁');
     expect(buildCharacterPrompt('乙', { age: '中年' }).prompt).toContain('中年');
