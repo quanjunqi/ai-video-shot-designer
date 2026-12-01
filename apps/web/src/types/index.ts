@@ -266,6 +266,14 @@ export interface ProjectCharacter {
   // 元数据
   createdAt: number;
   updatedAt: number;
+  /**
+   * 设定从哪来：
+   * - script   剧本原文里写明的（抽取）
+   * - designed 剧本几乎没写，由文本模型按身份/关系/风格**设计**的草案，必须人工核对
+   * - manual   用户手填
+   * 仅前端保存（后端表没有这一列），用于在界面上把「AI 编的」和「剧本写的」分开。
+   */
+  profileSource?: 'script' | 'designed' | 'manual';
 }
 
 /** 项目级角色档案（用于创建/编辑的表单值） */

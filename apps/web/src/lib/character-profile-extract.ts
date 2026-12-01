@@ -170,3 +170,69 @@ export async function extractProfilesFromScript(
     return [];
   }
 }
+
+/**
+ * 设计提示词：给"剧本里几乎没描写"的角色**设计**一版外形。
+ *
+ * 和抽取的区别很重要：抽取只能照抄原文，原文没写就只能返回空——
+ * 于是「跟班乙」「白衬衫男人」这类角色永远补不出来，用户被卡在"请手动补全"。
+ * 这里改成让模型当美术指导做一次有约束的创作：以剧本线索为边界，
+ * 以"和同片其他角色明显不同"为硬要求，产出一版可直接改的草案。
+ * 结果必须标成「AI 设计 · 待核对」，不能冒充剧本原文。
+ */
+export function buildCharacterDesignPrompt(input: {
+  scriptText: string;
+  names: string[];
+  existingProfiles?: Array<Pick<ProjectCharacter, 'name' | 'gender' | 'age' | 'identity' | 'hairstyle' | 'top' | 'clothingStyle'>>;
+  styleHint?: string;
+}): string {
+  const existing = (input.existingProfiles ?? [])
+    .map((p) => `- ${p.name}：${[p.gender, p.age, p.identity, p.hairstyle, p.top, p.clothingStyle].filter(Boolean).join('，')}`)
+    .join('\n');
+  return (
+    '你是「漫剧导演工作台」的美术指导。下面这些角色在剧本里出场少、几乎没有外形描写，\n' +
+    '请你按剧本给出的全部线索，为他们**设计**一版可以直接拿去画立绘的外形，而不是照抄原文。\n\n' +
+    '【设计原则】\n' +
+    '1. 性别以剧本里的称呼、代号、他人称呼为准；确实无法判断时才按最常见设定取一个，并说明理由。\n' +
+    '2. 年龄与身份必须和台词体现的社会关系吻合（下属/长辈/同事/路人），不能出现明显违和。\n' +
+    '3. 造型要服务「一眼认出是谁」：发型、体型、上装、下装、鞋子各给一个明确选择，' +
+    '不要写「休闲装」「普通衣服」这种没有信息量的词。\n' +
+    '4. 必须与下列已有角色明显区分，避免同款外套、同款发型、同款气质：\n' +
+    (existing || '（暂无其他角色设定）') + '\n' +
+    '5. 服装风格贴合本片题材与色调：' + (input.styleHint?.trim() || '现代都市写实') + '\n' +
+    '6. 只输出 JSON 数组，不要任何解释文字；除「特殊标记」「配饰」外字段不得为空。\n\n' +
+    '【需要设计的角色】\n' + input.names.join('、') + '\n\n' +
+    '【输出格式】\n' +
+    '[\n  {\n    "name": "角色名称",\n    "gender": "男/女",\n    "age": "如：25岁",\n' +
+    '    "identity": "身份/职业",\n    "hairstyle": "发型",\n    "hairColor": "发色",\n' +
+    '    "eyeColor": "瞳色",\n    "facialFeatures": "面部特征",\n    "bodyType": "体型",\n' +
+    '    "height": "身高",\n    "top": "上装",\n    "bottom": "下装",\n    "shoes": "鞋子",\n' +
+    '    "accessories": "配饰",\n    "clothingStyle": "服装风格",\n    "personality": "性格关键词",\n' +
+    '    "typicalExpression": "典型表情",\n    "behavior": "行为习惯",\n    "specialMarks": "特殊标记",\n' +
+    '    "designReason": "一句话说明为什么这样设计（依据剧本哪句）"\n  }\n]\n\n' +
+    '【剧本原文】\n' + input.scriptText.slice(0, 8000)
+  );
+}
+
+/** 调文本模型为「描述太少」的角色设计外形；失败返回空数组。 */
+export async function designProfilesFromScript(
+  textModelId: string,
+  input: {
+    scriptText: string;
+    names: string[];
+    existingProfiles?: Array<Pick<ProjectCharacter, 'name' | 'gender' | 'age' | 'identity' | 'hairstyle' | 'top' | 'clothingStyle'>>;
+    styleHint?: string;
+  },
+): Promise<ProjectCharacterForm[]> {
+  if (!textModelId || input.names.length === 0) return [];
+  try {
+    const res = await api.runModelTest(textModelId, {
+      messages: [{ role: 'user', content: buildCharacterDesignPrompt(input) }],
+    });
+    const note = res.run?.extracted?.['choices.0.message.content'];
+    if (!res.ok || typeof note !== 'string') return [];
+    return parseExtractedProfiles(note).filter((p) => input.names.includes(p.name));
+  } catch {
+    return [];
+  }
+}

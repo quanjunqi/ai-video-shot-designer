@@ -179,6 +179,8 @@ export const useProjectCharacterStore = create<State>()(
               height: mine.height || remote.height,
               accessories: mine.accessories || remote.accessories,
               personality: mine.personality || remote.personality,
+              // 「这版设定是 AI 设计的还是人写的」只存在本地，同样不能被后端数据抹掉
+              profileSource: mine.profileSource,
             };
           });
           // 合并：后端数据优先，本地新增但未同步的保留

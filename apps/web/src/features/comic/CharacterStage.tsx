@@ -35,7 +35,7 @@ import { useFakeGeneration } from '@/hooks/useFakeGeneration';
 import StageModelPicker from '@/features/comic/StageModelPicker';
 import { useStageModel } from '@/features/comic/useGatewayModels';
 import { getEpisodeScriptText } from '@/config/script/script-parser';
-import { extractProfilesFromScript, hasUsableProfile } from '@/lib/character-profile-extract';
+import { designProfilesFromScript, extractProfilesFromScript, hasUsableProfile } from '@/lib/character-profile-extract';
 import VersionCompareButton from '@/features/comic/asset/VersionCompareButton';
 import type { ArtifactStatus, Asset, AssetVersion, Episode, Project, ProjectCharacter, ShotCard, StyleEntry } from '@/types';
 import { cn } from '@/lib/utils';
@@ -926,6 +926,15 @@ function CharacterDetailDrawer({
                       </div>
                       <span className="text-xs font-semibold text-foreground">标准设定</span>
                       <Badge variant="outline" className="border-amber-500/30 text-amber-500 text-2xs">项目级 · 全剧通用</Badge>
+                      {projectCharacter.profileSource === 'designed' && (
+                        <Badge
+                          variant="outline"
+                          className="border-orange-500/50 bg-orange-500/10 text-orange-600 text-2xs dark:text-orange-400"
+                          title="剧本里几乎没写这个人的外形，这版是文本模型按身份/关系/风格设计的草案，改过后会变回普通设定"
+                        >
+                          AI 设计 · 待核对
+                        </Badge>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Button
@@ -1860,13 +1869,52 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
       setFillingProfiles(true);
       try {
         const profiles = await extractProfilesFromScript(textModelId, scriptText);
-        const picked = profiles.filter((p) => needed.includes(p.name));
+        let picked = profiles.filter((p) => needed.includes(p.name));
+        // 剧本里几乎没描写的角色（"跟班乙""白衬衫男人"）抽不出来——不许直接判死。
+        // 退一步让文本模型当美术指导**设计**一版：以剧本线索为边界、与同片其他角色拉开差异，
+        // 标成 designed，界面上明确是「AI 设计 · 待核对」，不冒充剧本原文。
+        const covered = new Set(picked.map((p) => p.name));
+        const thin = needed.filter((name) => !covered.has(name));
+        let designedCount = 0;
+        const designedNames = new Set<string>();
+        if (thin.length > 0) {
+          const library = useProjectCharacterStore
+            .getState()
+            .characters.filter((pc) => pc.projectId === episode.projectId && hasUsableProfile(pc))
+            .map((pc) => ({
+              name: pc.name,
+              gender: pc.gender,
+              age: pc.age,
+              identity: pc.identity,
+              hairstyle: pc.hairstyle,
+              top: pc.top,
+              clothingStyle: pc.clothingStyle,
+            }));
+          const styleState = useStyleStore.getState?.();
+          const style =
+            styleState?.styles?.find((s: StyleEntry) => s.id === project?.styleId) ??
+            DEFAULT_STYLE_OPTIONS.find((s: StyleEntry) => s.id === project?.styleId);
+          const designed = await designProfilesFromScript(textModelId, {
+            scriptText,
+            names: thin,
+            existingProfiles: library,
+            styleHint: style?.description?.trim() || style?.name,
+          });
+          if (designed.length > 0) {
+            designedCount = designed.length;
+            designed.forEach((p) => designedNames.add(p.name));
+            picked = [...picked, ...designed];
+          }
+        }
         if (picked.length === 0) {
-          toast.warning('没能从剧本里抽出这些角色的设定，请到项目角色库手动补全后再生成');
+          toast.warning(
+            '剧本里这几个角色几乎没有线索，也没能设计出设定；可以到项目角色库手动填最少的性别/发型/上装三项再生成',
+          );
           return 0;
         }
         const store = useProjectCharacterStore.getState();
         for (const profile of picked) {
+          const source: 'script' | 'designed' = designedNames.has(profile.name) ? 'designed' : 'script';
           const existing = store.characters.find(
             (pc) => pc.projectId === episode.projectId && pc.name === profile.name,
           );
@@ -1881,23 +1929,28 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
               }
             });
             if (Object.keys(patch).length > 0) {
-              await store.updateCharacter(existing.id, patch);
+              await store.updateCharacter(existing.id, { ...patch, profileSource: source });
             }
           } else {
-            await store.addCharacter(episode.projectId, profile);
+            await store.addCharacter(episode.projectId, { ...profile, profileSource: source });
           }
           // 设定变了，之前用空档案画出来的立绘就不再可信
           chars
             .filter((c) => c.name === profile.name && (c.imageUrl || c.versions.some((v) => v.imageUrl)))
             .forEach((c) => updateAsset(c.id, { stale: true }));
         }
-        toast.success(`已从剧本补全 ${picked.length} 个角色设定，立绘会按设定重画`);
+        const fromScript = picked.length - designedCount;
+        toast.success(
+          designedCount > 0
+            ? `已补全 ${picked.length} 个角色设定：${fromScript} 个来自剧本，${designedCount} 个剧本描写太少、由 AI 设计了外形（标记为待核对）`
+            : `已从剧本补全 ${picked.length} 个角色设定，立绘会按设定重画`,
+        );
         return picked.length;
       } finally {
         setFillingProfiles(false);
       }
     },
-    [chars, episode, scriptText, textModelId, updateAsset],
+    [chars, episode, project, scriptText, textModelId, updateAsset],
   );
 
   // 分镜里有、本集资产里没有的角色，进页面就自动补齐（原来要「点从分镜提取 → 勾选 → 选档案 → 确认」四步）。
@@ -2070,7 +2123,8 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
       toast.error('这个角色还没有项目级档案，先点「按剧本建档案」再改设定');
       return;
     }
-    await useProjectCharacterStore.getState().updateCharacter(profile.id, form);
+    // 人一旦亲手改过设定，就不再是「AI 设计草案」，去掉待核对标记
+    await useProjectCharacterStore.getState().updateCharacter(profile.id, { ...form, profileSource: 'manual' });
     const affected = useAssetStore
       .getState()
       .assets

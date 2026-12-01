@@ -36,14 +36,33 @@
 
 `AssetVersion` 增加 `profileSnapshot`，由 `buildProfileSnapshot` 在生成时写入，版本历史里显示「本版设定：女 · 28岁 · 红风衣」。这是事后判断「这版为什么不像」的唯一依据。
 
+### 5. 剧本描写太少时，从「抽取」退到「设计」
+
+「从剧本补全」原本只做抽取：只认原文、不许编。对「跟班乙」「白衬衫男人」这类只在台词里出现过一次的角色，抽取必然空手，流程直接卡在「请到项目角色库手动补全」——而用户并不知道该给一个连正脸都没出现过的路人填什么。
+
+所以补一条设计路径：抽取没覆盖到的角色，二次调用文本模型，让它在约束下**创作**一版可直接画的外形。约束有三条：
+
+- 以剧本线索为边界：性别按称呼/代号，年龄身份按台词体现的社会关系；
+- 必须与同片已有档案拉开差异（把其他角色的性别/年龄/身份/发型/上装喂进提示词），避免「甲乙两个跟班长得一样」；
+- 贴合项目题材与色调（取项目风格描述）。
+
+产出的东西性质变了——从「剧本写的」变成「AI 建议的」，所以必须可辨认：
+
+- 档案新增 `profileSource: 'script' | 'designed' | 'manual'`（仅前端，后端表没有这一列，刷新时由本地合并保留）；
+- `designed` 在抽屉里显示橙色「AI 设计 · 待核对」徽章，用户保存后自动转 `manual`；
+- toast 分开报数：「3 个来自剧本，2 个剧本描写太少、由 AI 设计了外形」。
+
+不许把设计的设定冒充剧本事实，也不许因为它能出图就自动视为可信——这批角色本来就是全片一致性最脆弱的地方。
+
 ## 影响
 
-- 新增：`character-prompt.ts` 的 `KEY_PROFILE_FIELDS`、`missingKeyFields`、`buildProfileSnapshot`、`snapshotSummary`。
-- 改动：`CharacterStage.tsx`（抽屉设定区、提示词预览、生成按钮）、`useAssetStore.addAssetVersion`（快照字段）、`useFakeGeneration`（`GenerateOptions.profileSnapshot`）、`types`（`AssetVersion.profileSnapshot`）。
+- 新增：`character-prompt.ts` 的 `KEY_PROFILE_FIELDS`、`missingKeyFields`、`buildProfileSnapshot`、`snapshotSummary`；`character-profile-extract.ts` 的 `buildCharacterDesignPrompt`、`designProfilesFromScript`。
+- 改动：`CharacterStage.tsx`（抽屉设定区、提示词预览、生成按钮、补全失败退设计）、`useAssetStore.addAssetVersion`（快照字段）、`useFakeGeneration`（`GenerateOptions.profileSnapshot`）、`types`（`AssetVersion.profileSnapshot`、`ProjectCharacter.profileSource`）、`useProjectCharacterStore`（合并时保留 `profileSource`）。
 - 角色库页面保留，职责收敛为批量提取、跨集复用、批量重出（P1 继续做批量工作台）。
 
 ## 验证
 
 - `npm run gate` 通过（typecheck + eslint 0 warning + quality-gate）。
-- vitest 81 条通过，新增：缺关键字段逐项点名、快照只收非空字段并生成摘要、`addAssetVersion` 记录快照。
+- vitest 84 条通过，新增：缺关键字段逐项点名、快照只收非空字段并生成摘要、`addAssetVersion` 记录快照、设计提示词必须带同片其他角色作反向约束且与抽取规则相反。
+- 设计路径只验证了提示词组装与数据落库，**未跑真实文本模型**；「设计出来的人像不像这个路人」需要用户在 next 次点「从剧本补全」时目视判断。
 - **未发起真实付费生成**；沈雾等旧图的「设定是否生效」仍需要用户自己点一次重出来目视确认。
