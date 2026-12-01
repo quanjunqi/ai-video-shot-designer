@@ -141,7 +141,8 @@ export default function TopBar({ collapsed }: { collapsed: boolean }) {
     ...jobs.filter((j) => j.status === 'failed').map((j) => ({ id: j.id, title: '任务失败', desc: j.label, to: j.contextPath ?? '/tasks', tone: 'danger' })),
     ...assets.filter((a) => a.status === 'AWAITING_USER' || a.stale).map((a) => ({
       id: a.id, title: a.stale ? '资产已失效' : '资产待确认', desc: a.name,
-      to: `/comic/projects/${a.projectId}/episodes/${a.episodeId}/${a.kind === 'character' ? 'characters' : a.kind === 'prop' ? 'props' : 'scenes'}`,
+      // 资产已合并成一屏：统一点到 /assets 对应页签，少一次重定向
+      to: `/comic/projects/${a.projectId}/episodes/${a.episodeId}/assets?tab=${a.kind === 'character' ? 'characters' : a.kind === 'prop' ? 'props' : 'scenes'}`,
       tone: 'warning',
     })),
   ].slice(0, 10);

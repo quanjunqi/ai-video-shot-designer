@@ -1120,7 +1120,7 @@ function CharacterDetailDrawer({
   );
 }
 
-export default function CharacterStage({ episode }: { episode: Episode }) {
+export default function CharacterStage({ episode, embedded = false }: { episode: Episode; embedded?: boolean }) {
   const {
     assets,
     upsertAssets,
@@ -1498,7 +1498,7 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className={embedded ? 'flex flex-col gap-4' : 'flex h-full min-h-0 flex-col gap-4'}>
       {/* 顶部工具栏：左侧标题固定不缩，右侧工具组整体换行而不是把文字挤成竖排 */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border border-border/60 bg-card/80 px-6 py-4 shadow-sm backdrop-blur-sm">
         <div className="flex shrink-0 items-center gap-4">
@@ -1532,20 +1532,25 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
             label="角色图模型"
             episodeId={episode.id}
           />
-          <div className="h-8 w-px shrink-0 bg-border" />
-          <Button
-            type="button"
-            size="sm"
-            className="h-9 shrink-0 whitespace-nowrap rounded-xl bg-gradient-to-r from-primary to-primary/80 shadow-md shadow-primary/20"
-            disabled={batchTargets.length === 0}
-            onClick={() => setShowBatchGenerate(true)}
-          >
-            <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-            {batchWithImage > 0 ? '一键重出立绘' : '一键生成立绘'}
-            <Badge variant="outline" className="ml-1.5 bg-white/20 font-mono text-2xs text-white">
-              {batchTargets.length}
-            </Badge>
-          </Button>
+          {/* 嵌在「资产准备」页里时，一键生成由外层统一操作带提供，这里不重复出现 */}
+          {!embedded && (
+            <>
+              <div className="h-8 w-px shrink-0 bg-border" />
+              <Button
+                type="button"
+                size="sm"
+                className="h-9 shrink-0 whitespace-nowrap rounded-xl bg-gradient-to-r from-primary to-primary/80 shadow-md shadow-primary/20"
+                disabled={batchTargets.length === 0}
+                onClick={() => setShowBatchGenerate(true)}
+              >
+                <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                {batchWithImage > 0 ? '一键重出立绘' : '一键生成立绘'}
+                <Badge variant="outline" className="ml-1.5 bg-white/20 font-mono text-2xs text-white">
+                  {batchTargets.length}
+                </Badge>
+              </Button>
+            </>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -1580,11 +1585,11 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
           </div>
           <div className="flex-1">
             <div className="text-sm font-semibold text-success">角色资产已完成</div>
-            <div className="text-2xs text-muted-foreground">全部 {stats.total} 个角色立绘已批准，可以进入道具资产阶段</div>
+            <div className="text-2xs text-muted-foreground">全部 {stats.total} 个角色立绘已批准；道具/场景就在同一屏的页签里</div>
           </div>
-          <Link to={`/comic/projects/${episode.projectId}/episodes/${episode.id}/props`}>
+          <Link to={`/comic/projects/${episode.projectId}/episodes/${episode.id}/assets?tab=props`}>
             <Button type="button" size="sm" className="h-9 rounded-xl bg-success hover:bg-success/90 text-success-foreground">
-              进入道具资产
+              查看道具资产
               <ChevronRight className="ml-1 h-3.5 w-3.5" />
             </Button>
           </Link>

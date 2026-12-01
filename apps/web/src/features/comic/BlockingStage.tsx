@@ -877,11 +877,11 @@ export default function BlockingStage({ episode }: { episode: Episode }) {
           <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
           <div className="flex-1">
             <div className="text-xs font-medium text-success">分镜设计已完成</div>
-            <div className="text-2xs text-muted-foreground">全部 {cards.length} 个镜头已确认，可以进入角色资产阶段生成角色立绘与表演基调</div>
+            <div className="text-2xs text-muted-foreground">全部 {cards.length} 个镜头已确认，可以进入资产准备生成角色/道具/场景图</div>
           </div>
-          <Link to={`/comic/projects/${episode.projectId}/episodes/${episode.id}/characters`}>
+          <Link to={`/comic/projects/${episode.projectId}/episodes/${episode.id}/assets`}>
             <Button type="button" size="sm" className="bg-success hover:bg-success/90 text-success-foreground">
-              进入角色资产
+              进入资产准备
               <ChevronRight className="ml-1 h-3.5 w-3.5" />
             </Button>
           </Link>

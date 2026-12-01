@@ -56,25 +56,12 @@ function useStageTrack(episode: Episode, projectId: string) {
         done: Boolean(episode.directing && episode.directing.length > 0),
       },
       {
-        key: 'characters',
-        label: '角色',
-        count: charCount > 0 ? `${charCount} 个` : '',
-        active: episode.stage === 'characters',
+        // 角色/道具/场景已合并成一屏「资产准备」，进度条上不再拆成三格
+        key: 'assets',
+        label: '资产',
+        count: charCount + propCount + sceneCount > 0 ? `${charCount + propCount + sceneCount} 项` : '',
+        active: episode.stage === 'assets' || episode.stage === 'characters' || episode.stage === 'props' || episode.stage === 'scenes',
         done: charCount > 0,
-      },
-      {
-        key: 'props',
-        label: '道具',
-        count: propCount > 0 ? `${propCount} 个` : '',
-        active: episode.stage === 'props',
-        done: propCount > 0,
-      },
-      {
-        key: 'scenes',
-        label: '场景',
-        count: sceneCount > 0 ? `${sceneCount} 个` : '',
-        active: episode.stage === 'scenes',
-        done: sceneCount > 0,
       },
       {
         key: 'units',

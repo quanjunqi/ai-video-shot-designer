@@ -26,7 +26,7 @@ export type ArtifactStatus =
 
 // 单集工坊阶段（7 导航阶段 + 完成态）：解读含执行目标/视觉基调/场次/覆盖；
 // directing=分镜设计（镜头卡 8 域，在资产前：先声明资产需求再生成），units=单元规划（镜头→单元映射+连续性台账）
-export type EpisodeStage = 'analyze' | 'characters' | 'props' | 'scenes' | 'directing' | 'units' | 'production' | 'done';
+export type EpisodeStage = 'analyze' | 'characters' | 'props' | 'scenes' | 'assets' | 'directing' | 'units' | 'production' | 'done';
 export type EpisodeStatus =
   | 'pending' // 已锁定，待解读
   | 'analyzing' // 解读任务运行中
