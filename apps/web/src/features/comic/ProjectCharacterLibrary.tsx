@@ -36,6 +36,19 @@ import type { ProjectCharacter, ProjectCharacterForm } from '@/types';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
+/** 出图所需的最小档案字段：缺了这些，立绘只会得到一张「通用脸」。 */
+const PROFILE_REQUIRED_FIELDS: { key: keyof ProjectCharacter; label: string }[] = [
+  { key: 'gender', label: '性别' },
+  { key: 'age', label: '年龄' },
+  { key: 'identity', label: '身份' },
+  { key: 'hairstyle', label: '发型' },
+  { key: 'bodyType', label: '体型' },
+];
+
+function missingProfileFields(pc: ProjectCharacter): string[] {
+  return PROFILE_REQUIRED_FIELDS.filter(({ key }) => !String(pc[key] ?? '').trim()).map(({ label }) => label);
+}
+
 const EMPTY_FORM: ProjectCharacterForm = {
   name: '',
   gender: '',
@@ -736,6 +749,15 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                       {char.gender && (
                         <Badge variant="outline" className="shrink-0 border-amber-500/20 bg-amber-500/5 text-2xs font-medium text-amber-600">
                           {char.gender}
+                        </Badge>
+                      )}
+                      {missingProfileFields(char).length > 0 && (
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 border-destructive/30 bg-destructive/5 text-2xs font-medium text-destructive"
+                          title={`缺少：${missingProfileFields(char).join('、')}——档案为空时出图会得到通用脸`}
+                        >
+                          档案待补
                         </Badge>
                       )}
                     </div>
