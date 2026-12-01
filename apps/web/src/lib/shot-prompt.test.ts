@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildShotPrompt } from '@/lib/shot-prompt';
+import { buildContractPrompt, resolvePromptContract } from '@/lib/prompt-contract';
 import type { ShotCard } from '@/types';
 
 function card(overrides: Partial<ShotCard> = {}): ShotCard {
@@ -15,6 +16,7 @@ function card(overrides: Partial<ShotCard> = {}): ShotCard {
     },
     acting: { emotion: '克制', intensity: '中', dialog: [] },
     visual: { keyLight: '霓虹冷光', colorTemp: '冷' },
+    audio: { ambient: '远处车流', sfx: '箱扣弹开' },
     causal: { endState: '箱盖开着' },
     camera: {
       shotSize: '中景',
@@ -28,27 +30,66 @@ function card(overrides: Partial<ShotCard> = {}): ShotCard {
   } as ShotCard;
 }
 
-describe('镜头卡→视频提示词', () => {
-  it('把场景/人物/动作/镜头语言都拼进去', () => {
-    const text = buildShotPrompt(card());
-    expect(text).toContain('高架桥下');
-    expect(text).toContain('林小满');
-    expect(text).toContain('中景');
-    expect(text).toContain('固定机位');
-    expect(text).toContain('medium shot');
-    expect(text).toContain('箱盖开着');
+describe('提示词契约：按模型选官方格式', () => {
+  it('认模型：minimax/h3 → H3，seedance → Seedance，其它 → 通用', () => {
+    expect(resolvePromptContract('H3 多图参考生视频').id).toBe('minimax-h3');
+    expect(resolvePromptContract('h3-video-ref').id).toBe('minimax-h3');
+    expect(resolvePromptContract('seedance-2.5-pro').id).toBe('seedance-2.5');
+    expect(resolvePromptContract('wan-video').id).toBe('generic');
+    expect(resolvePromptContract(undefined).id).toBe('generic');
   });
 
-  it('对白按 角色「台词」 拼接', () => {
+  it('MiniMax H3 带参考图时是六段式，字段顺序与官方一致', () => {
+    const text = buildShotPrompt(card(), { model: 'h3-video-ref', hasReferenceImages: true });
+    const order = ['subject_definitions:', 'summary:', 'retention_analysis:', 'detailed_description:', 'overall_soundscape:', 'non_diegetic_music:'];
+    const positions = order.map((k) => text.indexOf(k));
+    expect(positions.every((p) => p >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(text).toContain('<Subject 1>');
+    expect(text).toContain('<Picture 1>');
+    expect(text).toContain('[Shot 1]');
+  });
+
+  it('MiniMax H3 无参考图时退回官方基础模式三段式', () => {
+    const text = buildShotPrompt(card({ world: { characters: [], priorCause: '' } } as Partial<ShotCard>), { model: 'h3-video-ref' });
+    expect(text).toContain('integrated_multimodal_description:');
+    expect(text).not.toContain('subject_definitions:');
+  });
+
+  it('台词按官方 <d>[语言]原文</d> 写法逐字保留，不改写', () => {
     const text = buildShotPrompt(
       card({ acting: { emotion: '紧张', intensity: '强', dialog: [{ speaker: '焦叔', line: '谁？' }] } } as Partial<ShotCard>),
+      { model: 'h3-video-ref', hasReferenceImages: true },
     );
-    expect(text).toContain('焦叔「谁？」');
+    expect(text).toContain('<d>[Chinese]谁？</d>');
+    expect(text).toContain('焦叔');
   });
 
-  it('没有人物时写明空镜，不产出空字段', () => {
-    const text = buildShotPrompt(card({ world: { characters: [], priorCause: '' } } as Partial<ShotCard>));
-    expect(text).toContain('空镜');
-    expect(text).not.toContain('光线：；');
+  it('Seedance 2.5 用中文分镜结构，按秒给时间轴', () => {
+    const text = buildShotPrompt(card(), { model: 'seedance-2.5' });
+    expect(text).toContain('【全局声音与字幕约束】');
+    expect(text).toContain('【详细情节】');
+    expect(text).toContain('0-6秒｜镜头1');
+    expect(text).not.toContain('subject_definitions:');
+  });
+
+  it('通用格式是一段自然语言，不再有「场景：/人物：」字段标签', () => {
+    const text = buildShotPrompt(card(), { model: 'some-other-model' });
+    expect(text).toContain('高架桥下');
+    expect(text).toContain('林小满');
+    expect(text).not.toContain('场景：');
+    expect(text).not.toContain('人物：');
+    expect(text).toContain('画面最后停在箱盖开着');
+  });
+
+  it('多镜头单元：时间码按镜头估时连续排，不重叠不留空', () => {
+    const a = card();
+    const b = card({ id: 'c2', index: 2, base: { estSeconds: 8, location: '高架桥下' }, event: { main: '她把箱子扣上' } } as Partial<ShotCard>);
+    const text = buildContractPrompt(resolvePromptContract('h3-video-ref'), [a, b], {
+      durationSeconds: 14,
+      hasReferenceImages: true,
+    });
+    expect(text).toContain('[Shot 1] 00:00–00:06');
+    expect(text).toContain('[Shot 2] 00:06–00:14');
   });
 });

@@ -11,6 +11,8 @@ import { buildExecutableUnits } from '@/mocks/directing';
 import StageModelPicker from '@/features/comic/StageModelPicker';
 import type { ConfirmedItem, Episode, UnitItem } from '@/types';
 import StageRuleBadge from '@/features/rules/StageRuleBadge';
+import { resolvePromptContract } from '@/lib/prompt-contract';
+import { useProjectStore } from '@/stores/useProjectStore';
 import { cn } from '@/lib/utils';
 import { TRANSITION_MODES, TRANSITION_POLICY, transitionLabel } from '@/config/rules/transition-policy';
 import type { TransitionMode } from '@/types';
@@ -38,6 +40,11 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
   // L4 单元级视频衔接覆盖：u.transitionMode ?? 执行目标锁定 ?? 平台默认
   const [transitionOpen, setTransitionOpen] = useState<Record<string, boolean>>({});
   const targetMode: TransitionMode = episode.executionTarget?.transitionMode ?? TRANSITION_POLICY.defaultMode;
+  // 单元 Prompt 是按「执行目标模型」的官方格式写的；换视频模型后需重算单元才会改格式
+  const unitPromptModel =
+    episode.executionTarget?.model ??
+    useProjectStore.getState().projects.find((p) => p.id === projectId)?.defaultVideoModel ??
+    undefined;
   const effectiveMode = (u: UnitItem): TransitionMode => u.transitionMode ?? targetMode;
   if (units.length === 0) {
     return (
@@ -208,6 +215,9 @@ export default function UnitsStage({ episode }: { episode: Episode }) {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium">目标模型 Prompt</span>
+                <span className="rounded border border-border px-1.5 py-px text-2xs text-muted-foreground" title={resolvePromptContract(unitPromptModel).basis}>
+                  {resolvePromptContract(unitPromptModel).name}
+                </span>
                 <span className={cn('rounded px-1.5 py-px text-2xs', statusBadge(u.prompt.status))}>
                   {statusLabel(u.prompt.status)}
                 </span>

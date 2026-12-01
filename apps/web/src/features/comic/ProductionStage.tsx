@@ -13,7 +13,6 @@ import { useTaskStore } from '@/stores/useTaskStore';
 import { useProjectStore } from '@/stores/useProjectStore';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { useRuleTemplateStore } from '@/stores/useRuleTemplateStore';
-import { usePromptRuleStore } from '@/stores/usePromptRuleStore';
 import { maxUnitSecondsForModel } from '@/config/models/model-catalog';
 import { TRANSITION_MODES, resolveTransitionDefault, type TransitionMode } from '@/config/rules/transition-policy';
 import { resolveCapacitySeconds } from '@/lib/ruleResolver';
@@ -27,7 +26,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { buildShots } from '@/mocks/shots';
 import { api, type ServerTask } from '@/lib/api/client';
 import { resolveTaskResult } from '@/features/genworkbench/result-utils';
-import { buildVideoGeneratePayload, buildVideoReferences, referenceUrlsForUnit } from '@/lib/shot-video';
+import { buildVideoGeneratePayload, buildVideoReferences, checkVideoPromptDirection, referenceUrlsForUnit } from '@/lib/shot-video';
+import { buildContractPrompt, resolvePromptContract } from '@/lib/prompt-contract';
 import type { Episode, ExecutionTarget, Shot } from '@/types';
 
 const KIND_LABEL = { character: '角色', prop: '道具', scene: '场景', other: '其他' } as const;
@@ -180,7 +180,20 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
       return;
     }
     const unit = episode.executableUnits?.find((u) => u.id === shot.id);
-    const prompt = unit?.prompt.text?.trim() || shot.unitPrompt?.trim();
+    const project = useProjectStore.getState().projects.find((p) => p.id === projectId);
+    // 提示词按「这次真正要投的模型」重新组装，而不是照抄单元里存的那份：
+    // 单元可能是按别的模型生成/存下的，格式不同（MiniMax 六段式 vs Seedance 中文结构 vs 通用）。
+    const unitCards = (episode.directing ?? []).filter((c) => (unit?.shotIds ?? []).includes(c.id));
+    const unitPrompt =
+      unitCards.length > 0
+        ? buildContractPrompt(resolvePromptContract(modelCode), unitCards, {
+            durationSeconds: unit?.durationSeconds ?? target.maxUnitSeconds,
+            aspectRatio: project?.aspectRatio,
+            hasReferenceImages: unitCards.some((c) => c.refs.characters.length > 0),
+            enteringState: unit?.continuity?.in,
+          })
+        : '';
+    const prompt = (unitPrompt || unit?.prompt.text || shot.unitPrompt)?.trim();
     if (!prompt) {
       toast.error('该单元还没有可用提示词，请回到单元阶段确认 Prompt');
       return;
@@ -192,7 +205,12 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
       return;
     }
 
-    const project = useProjectStore.getState().projects.find((p) => p.id === projectId);
+    const lint = checkVideoPromptDirection(prompt);
+    // 只缺「运动方向」这类单项不打扰（很多静态对话镜头本来就没有位移），两项以上才提醒
+    if (lint.missing.length >= 2) {
+      toast.warning(`提示词缺 ${lint.missing.join('、')}，上游可能自己选机位（本次仍会提交）`);
+    }
+
     const payload = buildVideoGeneratePayload({
       modelCode,
       prompt,
@@ -261,18 +279,8 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
   // 生效视频模型：阶段覆盖 → 项目默认 → 网关视频能力首项（A：选项只来自网关清单）
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
 
-  // 提示词契约：根据视频模型自动匹配（MiniMax H3 / Seedance 2.5 / 平台默认）
-  const promptRules = usePromptRuleStore((s) => s.templates);
-  const promptContract = (() => {
-    const name = videoModelName.toLowerCase();
-    if (name.includes('minimax') || name.includes('h3')) {
-      return promptRules.find((r) => r.id === 'pr-rule-minimax-h3' && r.enabled);
-    }
-    if (name.includes('seedance')) {
-      return promptRules.find((r) => r.id === 'pr-rule-seedance-25-direct' && r.enabled);
-    }
-    return promptRules.find((r) => r.id === 'pr-rule-unit-prompt' && r.enabled);
-  })();
+  // 提示词格式：按当前视频模型的官方格式（MiniMax H3 六段式 / Seedance 中文结构 / 通用自然语言）
+  const videoPromptContract = resolvePromptContract(videoModelCode || videoModelName);
   const [transitionMode, setTransitionMode] = useState<TransitionMode>(() =>
     episode.executionTarget?.transitionMode ?? resolveTransitionDefault(project?.defaultTransitionMode),
   );
@@ -373,24 +381,22 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
         <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
           <div className="flex items-center gap-2">
             <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
-            <span className="text-2xs font-medium text-primary">提示词契约</span>
+            <span className="text-2xs font-medium text-primary">提示词格式</span>
             <Badge variant="secondary" className="ml-auto font-mono text-2xs">
-              {promptContract?.name ?? '平台默认'}
+              {videoPromptContract.name}
             </Badge>
           </div>
-          <p className="mt-1.5 text-2xs leading-relaxed text-muted-foreground">
-            {promptContract?.desc ?? '根据选择的视频模型自动匹配对应的提示词结构与输出规范'}
-          </p>
-          {promptContract && (
-            <div className="mt-2 max-h-24 overflow-y-auto rounded bg-muted/40 p-2">
-              <pre className="whitespace-pre-wrap font-mono text-2xs leading-relaxed text-muted-foreground">
-                {promptContract.content.slice(0, 300)}
-                {promptContract.content.length > 300 ? '...' : ''}
-              </pre>
-            </div>
-          )}
+          <p className="mt-1.5 text-2xs leading-relaxed text-muted-foreground">{videoPromptContract.basis}</p>
+          <div className="mt-2 flex flex-wrap gap-1">
+            {videoPromptContract.fields.map((f) => (
+              <span key={f} className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+                {f}
+              </span>
+            ))}
+          </div>
           <p className="mt-1.5 text-2xs text-muted-foreground">
-            完整规则请前往 <span className="text-primary">规则中心 → 环节提示词规则 → 视频提示词</span> 查看
+            改模型就改格式：拍摄时按当前视频模型的官方格式重新组装提示词，不用手工改写。细则见{' '}
+            <span className="text-primary">规则中心 → 环节提示词规则 → 视频提示词</span>
           </p>
         </div>
 

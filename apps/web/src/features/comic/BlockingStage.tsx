@@ -34,6 +34,8 @@ import { applyDefaultCamera, applyCannedCamera, CANNED_CAMERA_LANGUAGE } from '@
 import type { Episode, ShotCard, ArtifactStatus } from '@/types';
 import { cn } from '@/lib/utils';
 import { buildShotPrompt } from '@/lib/shot-prompt';
+import { resolvePromptContract } from '@/lib/prompt-contract';
+import { useProjectStore } from '@/stores/useProjectStore';
 import { collectActorNames } from './actor-names';
 
 const HARD_CONSTRAINTS = [
@@ -320,11 +322,14 @@ function CoreEditor({ card, onPatch, onConfirm }: { card: ShotCard; onPatch: (p:
 // 旧版这里有「资产需求」和「镜头卡摘要」两页：前者的"需新建/待制作"是写死的字符串，
 // 不管角色库有没有图都这么显示；后者把左边编辑器刚填的字段再抄一遍。都属于假信息/重复，
 // 已删掉，换成两张真正影响成片的：这段会交给视频模型的原话，以及上镜/下镜的因果是否接得上。
-function RightPanel({ card, prevCard, nextCard }: { card: ShotCard; prevCard: ShotCard | null; nextCard: ShotCard | null }) {
+function RightPanel({ card, prevCard, nextCard, projectId, targetModel }: { card: ShotCard; prevCard: ShotCard | null; nextCard: ShotCard | null; projectId: string; targetModel?: string }) {
   const [tab, setTab] = useState<'prompt' | 'continuity'>('prompt');
 
   const continuityMatch = prevCard ? prevCard.causal.endState === card.world.priorCause : true;
-  const prompt = buildShotPrompt(card);
+  // 预览的就是真正会发出去的那段话：格式按目标模型的官方文档（H3 六段式 / Seedance 中文 / 通用）
+  const model = targetModel ?? useProjectStore.getState().projects.find((p) => p.id === projectId)?.defaultVideoModel ?? undefined;
+  const promptContract = resolvePromptContract(model);
+  const prompt = buildShotPrompt(card, { model });
 
   return (
     <div className="flex h-full flex-col">
@@ -355,7 +360,7 @@ function RightPanel({ card, prevCard, nextCard }: { card: ShotCard; prevCard: Sh
                 <span className="text-2xs font-medium text-primary">这段就是视频模型收到的原话</span>
               </div>
               <p className="text-2xs leading-relaxed text-muted-foreground">
-                由本镜的场景、人物、动作、镜头语言、表演、光线拼成。改左边任一字段，这里立即跟着变，确认镜头等同于确认这段话。
+                按目标模型的官方文档格式组装：{promptContract.name}。本镜字段取自左边编辑器，换模型即换格式，确认镜头等同于确认这段话。
               </p>
             </div>
             <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5">
@@ -862,6 +867,8 @@ export default function BlockingStage({ episode }: { episode: Episode }) {
               card={activeCard}
               prevCard={activeIdx > 0 ? cards[activeIdx - 1] : null}
               nextCard={activeIdx < cards.length - 1 ? cards[activeIdx + 1] : null}
+              projectId={episode.projectId}
+              targetModel={episode.executionTarget?.model}
             />
           ) : <div className="flex h-full items-center justify-center text-2xs text-muted-foreground">选择镜头后查看</div>}
         </div>

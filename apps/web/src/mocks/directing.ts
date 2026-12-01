@@ -4,7 +4,7 @@ import type { ConfirmedItem, Episode, ExecutionTarget, ShotCard, UnitItem } from
 import { buildAssetsFromInterpret, contextFor } from '@/mocks/assets';
 import { parseScript, getEpisodeScriptText } from '@/config/script/script-parser';
 import { useProjectStore } from '@/stores/useProjectStore';
-import { summarizeUnitCamera } from '@/lib/shot-camera';
+import { buildContractPrompt, resolvePromptContract } from '@/lib/prompt-contract';
 import { packShotsByDuration } from '@/lib/unit-packing';
 
 /** 角色表演基调（声音气质 / 肢体特征 / 情绪基线 / 人物弧线）——角色阶段产物 */
@@ -118,6 +118,10 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
       const mainAction = actionLines[0] ?? group.subtitle ?? `${scene.location ?? '场景'}内的事件`;
       const hasDialogue = group.dialogues.length > 0;
       const isSubtitleOnly = group.actions.length === 0 && group.subtitle;
+      // 前置因果直接取上一镜的收尾原文：之前写的是「承接镜 N 收尾状态」这种占位串，
+      // 与上镜真实收尾永远对不上，连续性面板就一直报「不匹配」。
+      const prevEndState = cards.length > 0 ? cards[cards.length - 1].causal.endState : '';
+      const priorNeeded = shotIndex === 1 ? '本集开场（无前置）' : prevEndState;
 
       cards.push({
         id: `${episode.id}-shot-${shotIndex}`,
@@ -155,7 +159,7 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
           timeState: context.lookAndFeel.tone.includes('冷') ? '冷月光照入' : '环境光稳定',
           weatherState: '无',
           lightingState: `主光：${context.lookAndFeel.tone.includes('冷') ? '冷白' : '暖黄'}；环境光${context.lookAndFeel.tone.includes('低饱和') ? '低饱和' : '正常'}`,
-          priorCause: shotIndex === 1 ? '本集开场，角色进入场景（从剧本开篇承接）' : `承接镜 ${shotIndex - 1} 收尾状态`,
+          priorCause: shotIndex === 1 ? '本集开场，角色进入场景（从剧本开篇承接）' : prevEndState,
         },
         event: {
           main: isSubtitleOnly ? group.subtitle ?? mainAction : mainAction,
@@ -194,8 +198,9 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
           sync: '画面事件与音效因果同步',
         },
         causal: {
-          priorNeeded: shotIndex === 1 ? '本集开场（无前置）' : `镜 ${shotIndex - 1} 收尾状态`,
-          outcome: isSubtitleOnly ? `字幕展示：${group.subtitle}` : `${mainAction.substring(0, 20)}...完成`,
+          priorNeeded,
+          // outcome 之前用 mainAction.substring(0,20) 截断，界面里出现「…完成」这种半句话；这里保留完整动作
+          outcome: isSubtitleOnly ? `字幕展示：${group.subtitle}` : `${mainAction.replace(/。$/, '')}，本镜完成`,
           nextAffect: `向镜 ${shotIndex + 1} 提供继承状态`,
           irreversible: [],
           endState: `${scene.characters[0] ?? '角色'}停留在动作结束姿态，空间关系保持`,
@@ -296,6 +301,10 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
   const assets = buildAssetsFromInterpret(episode);
   const fallbackChar = assets.find((a) => a.kind === 'character')?.name ?? '本集角色';
   const fallbackScene = assets.find((a) => a.kind === 'scene')?.name ?? '本集场景';
+  // 提示词按「本项目实际要投的模型」选官方格式：锁定执行目标优先，其次项目默认视频模型
+  const project = useProjectStore.getState().projects.find((p) => p.id === episode.projectId);
+  const modelCode = target?.model ?? project?.defaultVideoModel;
+  const aspectRatio = project?.aspectRatio;
 
   // 按镜头估时装箱：单元时长 = 打包进来的镜头估时之和（不超过模型上限），
   // 不再用写死的 13/12 秒——否则界面上出现的秒数与任何镜头都对不上。
@@ -315,17 +324,17 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
     const charNames = [...new Set(shots.flatMap((c) => c.refs.characters))].filter(Boolean);
     const sceneNames = [...new Set(shots.map((c) => c.base.location).filter(Boolean))];
     const propNames = [...new Set(shots.flatMap((c) => c.refs.props))].filter(Boolean);
-    const continuityIn = u === 0 ? '本集开场（剧本开篇状态）' : `承接单元 ${u} 收尾：${buckets[u - 1][buckets[u - 1].length - 1]?.causal.endState ?? '上一单元尾态'}`;
+    const continuityIn = u === 0 ? '本集开场（剧本开篇状态）' : buckets[u - 1][buckets[u - 1].length - 1]?.causal.endState ?? '上一单元尾态';
     const continuityOut = shots[shots.length - 1]?.causal.endState ?? `${charNames[0] ?? fallbackChar}完成本段行动并定格`;
-    // 本单元各镜头卡的镜头语言（景别/运镜/构图/焦段），合并去重后写进 prompt
-    const cameraLine = summarizeUnitCamera(shots.map((c) => c.camera));
-    // 单元提示词由本单元真实镜头内容拼：地点 + 人物 + 各镜事件，不再是「本集角色完成本段行动」这种模板句
-    const eventLine = shots
-      .map((c) => c.event.main.trim().replace(/。$/, ''))
-      .filter(Boolean)
-      .join('；');
-    const who = charNames.length > 0 ? charNames.join('、') : fallbackChar;
-    const where = sceneNames.length > 0 ? sceneNames.join(' / ') : fallbackScene;
+    // 单元提示词不再是「本集角色完成本段行动」的模板句，也不是给人看的字段摘要，
+    // 而是按目标模型的官方格式写出来的原话（MiniMax H3 六段式 / Seedance 中文结构 / 通用自然语言）。
+    const contract = resolvePromptContract(modelCode ?? target?.model);
+    const promptText = buildContractPrompt(contract, shots, {
+      durationSeconds: seconds,
+      aspectRatio,
+      hasReferenceImages: charNames.length > 0,
+      enteringState: u === 0 ? undefined : continuityIn,
+    });
     return {
       id: `${episode.id}-unit-${u + 1}`,
       label: `单元 ${u + 1}`,
@@ -341,9 +350,7 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
         ...propNames.map((n, i) => mkAsset(u, `prop-${i}`, `道具「${n}」`)),
       ],
       prompt: {
-        // 镜头语言以前只显示在分镜卡上、没进过 prompt。这里把本单元各卡的景别/运镜/构图/焦段带进来，
-        // 视频模型才有"怎么拍"的依据；同一组合会合并，不重复堆词。
-        text: `${where}，${who}：${eventLine}${u === 0 ? '；从本集开场状态进入' : `；${continuityIn}`}${cameraLine ? `；镜头：${cameraLine}` : ''}；真实电影质感，首尾态、手部与道具状态须人工核实。`,
+        text: promptText,
         status: 'AWAITING_USER',
       },
     };

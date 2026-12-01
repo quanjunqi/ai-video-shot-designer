@@ -29,6 +29,16 @@ export function summarizeUnitCamera(cameras: Array<ShotCamera | undefined>): str
   return out.join('；');
 }
 
+/** 只要英文标记（官方提示词里写 standard English camera terms，中文留给导演看） */
+export function cameraEnglish(camera: ShotCamera): string {
+  const tokens = [
+    shotSizeToken(camera.shotSize) || 'medium shot',
+    movementToken(camera.movement) || 'static camera',
+    compositionToken(camera.composition),
+  ].filter(Boolean);
+  return tokens.join(', ');
+}
+
 function shotSizeToken(size?: string): string {
   const map: Record<string, string> = {
     特写: 'close-up',
