@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import {
   Users, Loader2, Check, X, Globe, Sparkles, CheckCircle2, ChevronRight,
   Film, Search, User,
-  Download, Trash2, Plus, RefreshCw, BookOpen, Link2, ExternalLink, Zap,
+  Download, Trash2, Plus, RefreshCw, BookOpen, Link2, ExternalLink, Zap, RotateCcw,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -345,6 +345,7 @@ function CharacterDetailDrawer({
   onClose,
   onApprove,
   onReject,
+  onRevoke,
   onToggleGlobal,
 }: {
   char: Asset;
@@ -361,11 +362,13 @@ function CharacterDetailDrawer({
   onGenerate: () => void;
   onApprove: () => void;
   onReject: () => void;
+  onRevoke: () => void;
   onToggleGlobal: () => void;
   onUpdateDescription: (v: string) => void;
   onUpdatePrompt: (v: string) => void;
 }) {
   const [activeTab, setActiveTab] = useState<'info' | 'versions'>('info');
+  const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [, setProfile] = useState<CharacterProfile>(EMPTY_PROFILE);
   const [showProjectDetail, setShowProjectDetail] = useState(false);
   const [episodeVariant, setEpisodeVariant] = useState({
@@ -377,6 +380,9 @@ function CharacterDetailDrawer({
   const [variantInitialized, setVariantInitialized] = useState(false);
   const [imageTab, setImageTab] = useState<'standard' | 'variant'>('standard');
   const meta = STATUS_META[char.status];
+  // 抽屉里要审的是「这一版候选」，之前优先显示角色库那张旧基准图，
+  // 结果用户在看 A 图、批准的是 B 图，两边对不上。
+  const standardImage = char.imageUrl || projectCharacter?.imageUrl || '';
 
   // 当角色切换时，在渲染期间重新解析档案与状态变体（React 19：避免在 effect 内同步 setState）
   const [syncedCharId, setSyncedCharId] = useState<string | null>(null);
@@ -638,12 +644,18 @@ function CharacterDetailDrawer({
                 </div>
               </div>
             ) : imageTab === 'standard' ? (
-              projectCharacter?.imageUrl ? (
-                <img
-                  src={projectCharacter.imageUrl}
-                  alt={char.name}
-                  className="h-full w-full object-cover"
-                />
+              standardImage ? (
+                <button
+                  type="button"
+                  className="group/img relative h-full w-full cursor-zoom-in"
+                  onClick={() => setZoomImage(standardImage)}
+                  title="点击放大查看"
+                >
+                  <img src={standardImage} alt={char.name} className="h-full w-full object-cover" />
+                  <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-gradient-to-t from-black/60 to-transparent py-2 text-2xs text-white opacity-0 transition-opacity group-hover/img:opacity-100">
+                    <Search className="h-3 w-3" />点击放大查看
+                  </span>
+                </button>
               ) : (
                 <div className="flex h-full flex-col items-center justify-center gap-4">
                   <div className="flex h-24 w-24 items-center justify-center rounded-3xl bg-muted/50">
@@ -667,11 +679,21 @@ function CharacterDetailDrawer({
               )
             ) : (
               char.variantImageUrl ? (
-                <img
-                  src={char.variantImageUrl}
-                  alt={`${char.name} 变体`}
-                  className="h-full w-full object-cover"
-                />
+                <button
+                  type="button"
+                  className="group/img relative h-full w-full cursor-zoom-in"
+                  onClick={() => setZoomImage(char.variantImageUrl ?? null)}
+                  title="点击放大查看"
+                >
+                  <img
+                    src={char.variantImageUrl}
+                    alt={`${char.name} 变体`}
+                    className="h-full w-full object-cover"
+                  />
+                  <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-gradient-to-t from-black/60 to-transparent py-2 text-2xs text-white opacity-0 transition-opacity group-hover/img:opacity-100">
+                    <Search className="h-3 w-3" />点击放大查看
+                  </span>
+                </button>
               ) : (
                 <div className="flex h-full flex-col items-center justify-center gap-4">
                   <div className="flex h-24 w-24 items-center justify-center rounded-3xl bg-muted/50">
@@ -1013,6 +1035,25 @@ function CharacterDetailDrawer({
             </div>
           )}
 
+          {/* 已批准状态：批准不是终局，发现图不对可以退回再判断 */}
+          {char.status === 'USER_APPROVED' && (
+            <div className="mb-3 flex items-center gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
+              <p className="text-2xs text-muted-foreground">
+                v{char.currentVersion} 已批准并作为本集 canonical。发现不对可以撤销，退回待审核后重出或退回。
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="ml-auto h-8 shrink-0 text-xs"
+                onClick={onRevoke}
+              >
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                撤销批准
+              </Button>
+            </div>
+          )}
+
           <div className="flex justify-end gap-3">
             <Button
               type="button"
@@ -1131,6 +1172,43 @@ function CharacterDetailDrawer({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    {/* 大图预览：批准之前先看清这张图，别在缩略图上做判断 */}
+    <Dialog open={!!zoomImage} onOpenChange={(open) => !open && setZoomImage(null)}>
+      <DialogContent className="max-w-[92vw] border-0 bg-transparent p-0 shadow-none [&>button]:hidden">
+        <div className="relative flex max-h-[92vh] items-center justify-center">
+          {zoomImage && (
+            <img
+              src={zoomImage}
+              alt={char.name}
+              className="max-h-[92vh] max-w-[92vw] rounded-lg bg-white object-contain shadow-2xl"
+            />
+          )}
+          <div className="absolute right-3 top-3 flex items-center gap-2">
+            {zoomImage && (
+              <a
+                href={zoomImage}
+                download={`${char.name}-v${char.currentVersion}.png`}
+                className="flex h-9 items-center gap-1.5 rounded-full bg-black/50 px-3 text-2xs text-white backdrop-blur-sm transition-colors hover:bg-black/70"
+              >
+                <Download className="h-3.5 w-3.5" />
+                下载原图
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setZoomImage(null)}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <p className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/50 px-3 py-1 text-2xs text-white backdrop-blur-sm">
+            {char.name} · 候选 v{char.currentVersion}
+          </p>
+        </div>
+      </DialogContent>
+    </Dialog>
     </>
   );
 }
@@ -1142,6 +1220,7 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     removeAsset,
     approveAsset,
     rejectAsset,
+    revokeApproval,
     toggleGlobal,
     loadAssetsFromServer,
     updateAsset,
@@ -1152,6 +1231,7 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
       removeAsset: s.removeAsset,
       approveAsset: s.approveAsset,
       rejectAsset: s.rejectAsset,
+      revokeApproval: s.revokeApproval,
       toggleGlobal: s.toggleGlobal,
       loadAssetsFromServer: s.loadAssetsFromServer,
       updateAsset: s.updateAsset,
@@ -2001,6 +2081,7 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
           onGenerate={() => runGenerate(current.id)}
           onApprove={() => approveAsset(current.id, statement.trim())}
           onReject={() => rejectAsset(current.id, statement || '不符合预期')}
+          onRevoke={() => revokeApproval(current.id, `撤销批准 v${current.currentVersion}`)}
           onToggleGlobal={() => toggleGlobal(current.id)}
           onUpdateDescription={handleUpdateDescription}
           onUpdatePrompt={handleUpdatePrompt}

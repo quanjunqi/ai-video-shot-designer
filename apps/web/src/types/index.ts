@@ -717,7 +717,7 @@ export interface GenJob {
 }
 
 // ---- 追加式审核日志（6.2：artifact_id + version + sha256 + user_statement）----
-export type AuditAction = 'APPROVE' | 'REJECT' | 'REGENERATE' | 'EDIT' | 'STALE' | 'IMPORT' | 'GLOBALIZE';
+export type AuditAction = 'APPROVE' | 'REJECT' | 'REVOKE' | 'REGENERATE' | 'EDIT' | 'STALE' | 'IMPORT' | 'GLOBALIZE';
 
 export interface AuditEntry {
   id: string;

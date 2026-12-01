@@ -18,6 +18,8 @@ interface AssetState {
   addAssetVersion(id: string, input: { prompt: string; negativePrompt: string; imageUrl?: string; userStatement?: string }): void;
   approveAsset(id: string, userStatement: string): void;
   rejectAsset(id: string, userStatement: string): void;
+  // 撤销批准：放行后才发现图不对，得能退回待审核重新判断
+  revokeApproval(id: string, userStatement: string): void;
   regenerateAsset(id: string): void;
   markStale(id: string): void;
   toggleGlobal(id: string): void;
@@ -239,6 +241,38 @@ export const useAssetStore = create<AssetState>()(
               sha256: cur.sha256,
               action: 'APPROVE',
               userStatement,
+              createdAt: Date.now(),
+            },
+            ...s.auditLog,
+          ],
+        }));
+        debouncedSaveAsset(id);
+      },
+
+      // 撤销批准：已批准的版本退回待审核。
+      // 为什么需要：批准是阶段门槛（有没有图、有没有被退回），误批一张画错的图，
+      // 之前只能靠「重出」绕过，图和批准记录都留着，没人知道那张是错的。
+      revokeApproval(id, userStatement) {
+        const a = get().assets.find((x) => x.id === id);
+        if (!a) return;
+        const cur = a.versions.find((v) => v.version === a.currentVersion);
+        if (!cur || a.status !== 'USER_APPROVED') return;
+        const reopened = { ...cur, status: 'AWAITING_USER' as const };
+        const fresh = syncFromVersion(
+          { ...a, versions: a.versions.map((v) => (v.version === cur.version ? reopened : v)) },
+          reopened,
+        );
+        set((s) => ({
+          assets: s.assets.map((x) => (x.id === id ? fresh : x)),
+          auditLog: [
+            {
+              id: nextAuditId(),
+              artifactId: a.id,
+              artifactName: a.name,
+              version: cur.version,
+              sha256: cur.sha256,
+              action: 'REVOKE' as const,
+              userStatement: userStatement.trim() || '撤销批准，退回待审核',
               createdAt: Date.now(),
             },
             ...s.auditLog,

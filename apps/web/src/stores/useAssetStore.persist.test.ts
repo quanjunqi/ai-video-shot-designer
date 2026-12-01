@@ -105,6 +105,19 @@ describe('asset store 状态不能被清空', () => {
     expect(state.assets[0]?.status).toBe('USER_REJECTED');
   });
 
+  // 批准不是终局：误批一张画错的图，要能退回待审核再判断
+  it('revokeApproval 之后退回待审核并留审计', async () => {
+    const mod = await import('./useAssetStore');
+    mod.useAssetStore.setState({ assets: [pendingAsset('a4')], auditLog: [] });
+    mod.useAssetStore.getState().approveAsset('a4', '确认用于本集');
+    expect(mod.useAssetStore.getState().assets[0]?.status).toBe('USER_APPROVED');
+    mod.useAssetStore.getState().revokeApproval('a4', '撤销批准 v1');
+    const state = mod.useAssetStore.getState();
+    expect(state.assets[0]?.status).toBe('AWAITING_USER');
+    expect(state.assets[0]?.versions[0]?.status).toBe('AWAITING_USER');
+    expect(state.auditLog[0]?.action).toBe('REVOKE');
+  });
+
   // 「生成完成即待审」：新版本必须直接落成 AWAITING_USER，
   // 不能再是 DRAFT（那样图回来了还得再点一道确认才进待审队列）。
   it('addAssetVersion 之后新版本直接是待审', async () => {
