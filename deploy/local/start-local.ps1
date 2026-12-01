@@ -85,6 +85,14 @@ function Get-ServiceEnv([hashtable]$cfg, [string]$name) {
         MODEL_GATEWAY_BASE_URL             = 'http://127.0.0.1:8082'
         MODEL_GATEWAY_IMAGE_MODEL_CODE     = 'gpt-image-2'
         MODEL_GATEWAY_TEXT_MODEL_CODE      = 'kimi-k3'
+        # 视频模型码与参考图公网存储：视频上游要自己拉参考图，本机立绘取不到。
+        # 值写在 deploy/local/.env（该文件已被 .gitignore 排除，不入库）。
+        MODEL_GATEWAY_VIDEO_MODEL_CODE     = $cfg['VIDEO_MODEL_CODE']
+        OSS_ENDPOINT                       = $cfg['OSS_ENDPOINT']
+        OSS_BUCKET                         = $cfg['OSS_BUCKET']
+        OSS_ACCESS_KEY_ID                  = $cfg['OSS_ACCESS_KEY_ID']
+        OSS_ACCESS_KEY_SECRET              = $cfg['OSS_ACCESS_KEY_SECRET']
+        OSS_PUBLIC_BASE                    = $cfg['OSS_PUBLIC_BASE']
       }
     }
     'web-bff' {
