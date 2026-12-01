@@ -175,7 +175,9 @@ export const useAssetStore = create<AssetState>()(
         debouncedSaveAsset(id);
       },
 
-      // 保存新版本：旧版 SUPERSEDED，新版本 DRAFT，写审核日志
+      // 保存新版本：旧版 SUPERSEDED，新版本直接 AWAITING_USER（待审），写审核日志
+      // 「生成完成 → 自动待审」：以前新图落成 DRAFT，还得再点一遍「从分镜提取/确认」才出现在待审里，
+      // 现在图回来就是待审，用户只有两个动作：通过，或者退回重做。
       // 注意：不要在 updater 里再调用 set（外层没有 return 会把整个 state 写成 undefined）。
       addAssetVersion(id, input) {
         const a = get().assets.find((x) => x.id === id);
@@ -187,7 +189,7 @@ export const useAssetStore = create<AssetState>()(
           negativePrompt: input.negativePrompt,
           imageUrl: input.imageUrl,
           sha256: mockHash(JSON.stringify({ id, version: next, ...input })),
-          status: 'DRAFT' as ArtifactStatus,
+          status: 'AWAITING_USER' as ArtifactStatus,
           createdAt: Date.now(),
         };
         const versions = a.versions.map((v) =>

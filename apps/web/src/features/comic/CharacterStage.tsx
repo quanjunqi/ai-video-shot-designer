@@ -1,6 +1,6 @@
 // EXPORTS: default CharacterStage
 // 角色资产（网格+抽屉布局）：角色资产网格为主，点击卡片滑出详情抽屉
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Users, Loader2, Check, X, Globe, Sparkles, CheckCircle2, ChevronRight,
@@ -1129,6 +1129,7 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     rejectAsset,
     toggleGlobal,
     loadAssetsFromServer,
+    updateAsset,
   } = useAssetStore(
     useShallow((s) => ({
       assets: s.assets,
@@ -1138,6 +1139,7 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
       rejectAsset: s.rejectAsset,
       toggleGlobal: s.toggleGlobal,
       loadAssetsFromServer: s.loadAssetsFromServer,
+      updateAsset: s.updateAsset,
     })),
   );
 
@@ -1182,6 +1184,11 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
   const allProjectCharacters = useProjectCharacterStore(useShallow((s) => s.characters));
   const projectCharacters = allProjectCharacters.filter((c) => c.projectId === episode.projectId);
 
+  // 分镜需求统计（纯函数 + React Compiler 自动 memo）
+  // 提到前面：自动派生资产与手动提取都依赖它
+  const isGroupCharacter = useCharacterExtractionRuleStore((s) => s.isGroupCharacter);
+  const shotStats = buildShotStats(episode.directing, isGroupCharacter);
+
   const current = currentId ? chars.find((c) => c.id === currentId) ?? null : null;
 
   // 删除角色
@@ -1219,20 +1226,17 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     setShowExtractConfirm(true);
   };
 
-  // 确认提取选中的角色
-  const confirmExtract = () => {
-    if (selectedExtractNames.size === 0) {
-      toast.info('请至少选择一个角色');
-      return;
-    }
-
+  // 确认提取选中的角色 —— 逻辑抽成 applyExtract：
+  // 手动弹窗（选择档案）和进入资产页时的自动派生走同一条路，
+  // 后者只是把「选谁、引用哪个档案」按名字自动定好，不再拦一次确认。
+  const applyExtract = useCallback((names: Set<string>, libraryIdMap: Record<string, string>) => {
     const existingMap = new Map(chars.map((c) => [c.name, c]));
     const libraryByIdMap = new Map(projectCharacters.map((pc) => [pc.id, pc]));
-    const selectedStats = shotStats.filter((s) => selectedExtractNames.has(s.name));
+    const selectedStats = shotStats.filter((s) => names.has(s.name));
     const assetsToUpsert = selectedStats.map((s) => {
       const existing = existingMap.get(s.name);
       // 使用用户选择的角色库档案ID，如果没有选择则按名称匹配第一个
-      const selectedLibraryId = selectedLibraryIdMap[s.name];
+      const selectedLibraryId = libraryIdMap[s.name];
       const libraryChar = selectedLibraryId
         ? libraryByIdMap.get(selectedLibraryId)
         : projectCharacters.find((pc) => pc.name === s.name);
@@ -1286,10 +1290,15 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
         sourceScene: `${sourceLabel}（出场${s.shotCount}镜，覆盖${s.sceneCount}场次）${appearanceInfo ? `；${appearanceInfo}` : ''}`,
         projectCharacterId,
         currentVersion: existing?.currentVersion || 1,
+        // 角色库里已经有基准图时，单集资产直接复用它当底图：
+        // 卡片上本来显示的就是这张图，资产却记成"没图"，就会出现「明明有图还说缺 2 张」，
+        // 还把「推进下一阶段」卡在一张其实已经存在的图上。想换成单集专属立绘再点重出。
+        imageUrl: existing?.imageUrl || libraryChar?.imageUrl || '',
         versions: existing?.versions || [{
           version: 1,
           prompt,
           negativePrompt,
+          imageUrl: libraryChar?.imageUrl || '',
           sha256: `storyboard-derived-${stableId}`,
           status: 'DRAFT' as const,
           createdAt: Date.now(),
@@ -1308,7 +1317,6 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     const updatedCount = assetsToUpsert.length - newCount;
 
     upsertAssets(assetsToUpsert);
-
     // 抽取即登记项目角色库：角色表是持久档案，单集资产只是引用。
     // 不登记的话，刷新/换设备后角色只在本地资产里，立绘也没法绑定正式档案。
     const libraryState = useProjectCharacterStore.getState();
@@ -1335,9 +1343,18 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
       });
     });
 
+    return { total: assetsToUpsert.length, newCount, updatedCount };
+  }, [chars, shotStats, projectCharacters, episode.id, episode.projectId, upsertAssets]);
+
+  const confirmExtract = () => {
+    if (selectedExtractNames.size === 0) {
+      toast.info('请至少选择一个角色');
+      return;
+    }
+    const { total, newCount, updatedCount } = applyExtract(selectedExtractNames, selectedLibraryIdMap);
     setShowExtractConfirm(false);
     if (newCount > 0 && updatedCount > 0) {
-      toast.success(`提取 ${assetsToUpsert.length} 个角色（新增 ${newCount}，更新 ${updatedCount}）`);
+      toast.success(`提取 ${total} 个角色（新增 ${newCount}，更新 ${updatedCount}）`);
     } else if (newCount > 0) {
       toast.success(`新增 ${newCount} 个角色资产`);
     } else {
@@ -1404,15 +1421,55 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     toast.success(`已手动添加角色「${newAsset.name}」`);
   };
 
-  // 分镜需求统计（纯函数 + React Compiler 自动 memo）
-  const isGroupCharacter = useCharacterExtractionRuleStore((s) => s.isGroupCharacter);
-  const shotStats = buildShotStats(episode.directing, isGroupCharacter);
-
   // 页面加载时从后端拉取资产数据和项目级角色库
+  // 用「加载完的剧集 id」判断就绪，避免在 effect 里同步 setState（会触发级联渲染）
+  // 两个请求都要等：只等资产不等角色库时，自动派生会在档案还是空的时候跑，
+  // 拿不到角色库基准图，四张卡就会变成"有图却说缺图"。
+  const [assetsLoadedFor, setAssetsLoadedFor] = useState<string | null>(null);
   useEffect(() => {
-    loadAssetsFromServer(episode.projectId, episode.id).catch(() => {});
-    useProjectCharacterStore.getState().loadFromBackend(episode.projectId).catch(() => {});
+    let alive = true;
+    Promise.allSettled([
+      loadAssetsFromServer(episode.projectId, episode.id),
+      useProjectCharacterStore.getState().loadFromBackend(episode.projectId),
+    ]).finally(() => {
+      if (alive) setAssetsLoadedFor(episode.id);
+    });
+    return () => {
+      alive = false;
+    };
   }, [episode.projectId, episode.id, loadAssetsFromServer]);
+
+  // 分镜里有、本集资产里没有的角色，进页面就自动补齐（原来要「点从分镜提取 → 勾选 → 选档案 → 确认」四步）。
+  // 必须等服务端资产列表回来再跑，否则会在列表未到时抢先建壳子；档案按名字自动匹配，匹配不到就走空档案规则。
+  const autoExtractedEpisode = useRef<string | null>(null);
+  useEffect(() => {
+    if (assetsLoadedFor !== episode.id || shotStats.length === 0) return;
+    if (autoExtractedEpisode.current === episode.id) return;
+    const existingNames = new Set(chars.map((c) => c.name));
+    const missing = shotStats.filter((s) => !existingNames.has(s.name));
+    if (missing.length === 0) return;
+    autoExtractedEpisode.current = episode.id;
+    const libraryMap: Record<string, string> = {};
+    missing.forEach((s) => {
+      const match = projectCharacters.find((pc) => pc.name === s.name);
+      libraryMap[s.name] = match ? match.id : 'new';
+    });
+    const { newCount } = applyExtract(new Set(missing.map((s) => s.name)), libraryMap);
+    if (newCount > 0) toast.info(`已按分镜自动补上 ${newCount} 个角色资产，可直接生成`);
+  }, [assetsLoadedFor, shotStats, chars, projectCharacters, episode.id, applyExtract]);
+
+  // 角色库的基准图是异步回来的，可能晚于自动派生（那时档案还是空的，派生出来的资产没图）。
+  // 这里补一次：本集资产没图、但同名角色库有基准图的，直接把库图记到资产上。
+  // 卡片本来就显示这张图，不补的话会出现「明明有图还说缺 2 张」。
+  useEffect(() => {
+    if (projectCharacters.length === 0) return;
+    const byName = new Map(projectCharacters.map((pc) => [pc.name, pc]));
+    chars.forEach((c) => {
+      if (c.imageUrl || c.versions.some((v) => v.imageUrl)) return;
+      const libraryImage = byName.get(c.name)?.imageUrl;
+      if (libraryImage) updateAsset(c.id, { imageUrl: libraryImage });
+    });
+  }, [projectCharacters, chars, updateAsset]);
 
   // 筛选角色
   const filteredChars = useMemo(() => {
@@ -1551,16 +1608,8 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
               </Button>
             </>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-9 shrink-0 whitespace-nowrap rounded-xl"
-            onClick={handleReextract}
-          >
-            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-            从分镜提取
-          </Button>
+          {/* 分镜角色现在进页面自动补齐，工具栏不再摆「从分镜提取」；
+              分镜改过、想重扫时用空态里的手动入口 */}
           <Button
             type="button"
             size="sm"
@@ -1621,7 +1670,7 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
               <p className="mt-1 text-sm text-muted-foreground">
                 {projectCharacters.length > 0
                   ? `角色库中有 ${projectCharacters.length} 个角色，可直接引用`
-                  : '从分镜提取或手动添加角色资产'}
+                  : '分镜里还没有可提取的角色，也可以手动添加'}
               </p>
             </div>
             <div className="flex gap-3">
@@ -1636,15 +1685,19 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
                   从角色库引用
                 </Button>
               )}
-              <Button
-                type="button"
-                size="lg"
-                className="h-11 rounded-xl bg-gradient-to-r from-primary to-primary/80 shadow-lg shadow-primary/20"
-                onClick={handleReextract}
-              >
-                <RefreshCw className="mr-2 h-4 w-4" />
-                从分镜提取
-              </Button>
+              {shotStats.length > 0 && (
+                // 正常情况进页面就自动补齐了；这里只留给「分镜改过、想重扫」的场景
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  className="h-11 rounded-xl"
+                  onClick={handleReextract}
+                >
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                  重新扫描分镜
+                </Button>
+              )}
               <Button
                 type="button"
                 size="lg"

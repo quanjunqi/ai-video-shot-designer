@@ -11,6 +11,7 @@ import { useProjectStore } from '@/stores/useProjectStore';
 import { useStyleStore } from '@/stores/useStyleStore';
 import { DEFAULT_STYLE_OPTIONS } from '@/mocks/styles';
 import { collectRecoveredResults, taskImageUrl } from './task-results';
+import { humanizeGenerationError } from '@/lib/error-messages';
 
 const POLL_INTERVAL_MS = 2000;
 const TASK_POLL_INTERVAL_MS = 3000;
@@ -153,7 +154,7 @@ export function useFakeGeneration() {
         // 同步分支（未走网关时可能直接返回结果或错误）
         if (!('task_id' in genRes) || !genRes.task_id) {
           const err = 'error' in genRes && genRes.error ? genRes.error : '响应未包含任务';
-          toast.error(`真实生成失败：${err}`);
+          toast.error(humanizeGenerationError(err));
           return;
         }
         const taskId = String(genRes.task_id);
@@ -172,7 +173,7 @@ export function useFakeGeneration() {
           }
         }
         if (!finalTask || finalTask.status !== 'succeeded') {
-          toast.error(`真实生成失败：${finalTask?.error || '任务未完成（可能超时，可在任务中心查看）'}`);
+          toast.error(humanizeGenerationError(finalTask?.error || '任务未完成（可能超时，可在任务中心查看）'));
           return;
         }
         // 交付可能比状态刷新晚一步：结果缺失时再读几次。
@@ -186,10 +187,10 @@ export function useFakeGeneration() {
           if (url) break;
         }
         if (!url) {
-          toast.error('真实生成失败：响应未包含图片地址');
+          toast.error(humanizeGenerationError('响应未包含图片地址（交付可能未完成，去任务中心点恢复交付）'));
           return;
         }
-        // 真实生成成功 → 新增候选版本（AWAITING_USER，用户评审后 approve）
+        // 真实生成成功 → 新增候选版本（自动待审，用户只需要「通过」或「退回」）
         useAssetStore.getState().addAssetVersion(assetId, {
           prompt: asset.prompt,
           negativePrompt: asset.negativePrompt,
@@ -199,9 +200,9 @@ export function useFakeGeneration() {
           model: opts.modelName ?? asset.model,
           stale: false,
         });
-        toast.success(`「${asset.name}」真实生成完成（${opts.modelName ?? '图片模型'}），请评审`);
+        toast.success(`「${asset.name}」生成完成，待你确认`);
       } catch (cause) {
-        toast.error(cause instanceof Error ? `真实生成失败：${cause.message}` : '真实生成失败');
+        toast.error(humanizeGenerationError(cause instanceof Error ? cause.message : ''));
       } finally {
         pendingAssets.current.delete(assetId);
         setLoading(false);

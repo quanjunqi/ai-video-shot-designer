@@ -104,4 +104,22 @@ describe('asset store 状态不能被清空', () => {
     expect(Array.isArray(state.assets)).toBe(true);
     expect(state.assets[0]?.status).toBe('USER_REJECTED');
   });
+
+  // 「生成完成即待审」：新版本必须直接落成 AWAITING_USER，
+  // 不能再是 DRAFT（那样图回来了还得再点一道确认才进待审队列）。
+  it('addAssetVersion 之后新版本直接是待审', async () => {
+    const mod = await import('./useAssetStore');
+    mod.useAssetStore.setState({ assets: [pendingAsset('a3')] });
+    mod.useAssetStore.getState().addAssetVersion('a3', {
+      prompt: 'p2',
+      negativePrompt: '',
+      imageUrl: 'http://localhost:4300/api/v1/assets/a3/content?v=2',
+    });
+    const asset = mod.useAssetStore.getState().assets[0];
+    expect(asset?.status).toBe('AWAITING_USER');
+    expect(asset?.currentVersion).toBe(2);
+    const latest = asset?.versions.find((v) => v.version === 2);
+    expect(latest?.status).toBe('AWAITING_USER');
+    expect(asset?.versions.find((v) => v.version === 1)?.status).toBe('SUPERSEDED');
+  });
 });
