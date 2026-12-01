@@ -117,6 +117,52 @@ func (c *Client) Persist(ctx context.Context, opts PersistOptions) (PersistResul
 	return c.PersistContent(ctx, opts, body, contentType)
 }
 
+// ReadContent 读取一个已落盘资产的原始内容（内网直连 asset，不套 SSRF 防护）。
+//
+// 用途只有一件：视频参考图要交给上游自己拉，而资产在本机/内网，需要先读出字节
+// 转存到公网对象存储。返回字节、Content-Type 与错误。
+func (c *Client) ReadContent(ctx context.Context, assetID string) ([]byte, string, error) {
+	if c.AssetBaseURL == "" || c.Token == "" {
+		return nil, "", fmt.Errorf("artifact: asset client not configured (base_url/token empty)")
+	}
+	if strings.TrimSpace(assetID) == "" {
+		return nil, "", fmt.Errorf("artifact: empty asset id")
+	}
+	max := c.MaxBytes
+	if max <= 0 {
+		max = DefaultMaxBytes
+	}
+	u := strings.TrimSuffix(c.AssetBaseURL, "/") + "/internal/v1/assets/" + url.PathEscape(assetID) + "/content"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	client := c.AssetHTTP
+	if client == nil {
+		client = &http.Client{Timeout: 60 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("artifact: read asset %s: %w", assetID, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("artifact: read asset %s: upstream %d", assetID, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("artifact: read asset %s: %w", assetID, err)
+	}
+	if int64(len(body)) > max {
+		return nil, "", fmt.Errorf("artifact: asset %s exceeds %d bytes", assetID, max)
+	}
+	if len(body) == 0 {
+		return nil, "", fmt.Errorf("artifact: asset %s is empty", assetID)
+	}
+	return body, resp.Header.Get("Content-Type"), nil
+}
+
 // PersistContent 把**已经在内存里**的产物落进 asset（建会话 → 上传 → 提交）。
 //
 // 存在的理由（ADR-011 P1-c）：模型中心的产物是私有文件，只能带 Key 从

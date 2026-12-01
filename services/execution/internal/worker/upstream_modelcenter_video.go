@@ -9,6 +9,8 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,12 +54,14 @@ func executeVideoViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 		mcFail(ctx, s, j, "视频任务至少需要 1 张参考图（reference_image_urls）")
 		return
 	}
-	for i, u := range refImages {
-		if err := mcRequirePublicURL(u); err != nil {
-			mcFail(ctx, s, j, fmt.Sprintf("参考图[%d] %s", i+1, err.Error()))
-			return
-		}
+	// 本机/内网地址上游取不到：先把字节转存到公网对象存储，再把公网地址交给上游。
+	// 已经是公网地址的按原样透传，不做无意义的二次搬运。
+	publicRefs, err := mcPublishReferenceImages(ctx, mc, j.ID, refImages)
+	if err != nil {
+		mcFail(ctx, s, j, err.Error())
+		return
 	}
+	refImages = publicRefs
 	refAudios := mcURLList(runtime, "reference_audio_urls")
 	for i, u := range refAudios {
 		if err := mcRequirePublicURL(u); err != nil {
@@ -140,6 +144,81 @@ func mcVideoInput(runtime map[string]interface{}, prompt string, refImages, refA
 		in.Seed = int64(f)
 	}
 	return in
+}
+
+// mcPublishReferenceImages 保证每张参考图都是公网可达地址。
+//
+//   - 本来就是公网地址：原样返回（不重复搬运）。
+//   - 本机/内网资产地址（形如 …/assets/{id}/content）：读 asset 内容 → 上传对象存储 → 返回公网地址。
+//
+// 任何一步失败都直接失败：绝不放行一个上游注定取不到的地址，白扣一次上游排队。
+func mcPublishReferenceImages(ctx context.Context, mc ModelCenterOptions, jobID string, urls []string) ([]string, error) {
+	out := make([]string, 0, len(urls))
+	for i, raw := range urls {
+		if err := mcRequirePublicURL(raw); err == nil {
+			out = append(out, strings.TrimSpace(raw))
+			continue
+		}
+		assetID := assetIDFromURL(raw)
+		if assetID == "" {
+			return nil, fmt.Errorf("参考图[%d] 既不是公网地址，也不是可转存的本机资产地址: %s", i+1, raw)
+		}
+		if mc.VideoRefs == nil {
+			return nil, errors.New("参考图在本机，但未配置公网对象存储（OSS_ENDPOINT/OSS_BUCKET/OSS_ACCESS_KEY_*）；" +
+				"视频上游只能拉公网地址")
+		}
+		if mc.Artifacts == nil {
+			return nil, errors.New("参考图在本机，但 asset 客户端未配置，无法读取立绘内容")
+		}
+		data, mime, err := mc.Artifacts.ReadContent(ctx, assetID)
+		if err != nil {
+			return nil, fmt.Errorf("读取参考图[%d]失败: %w", i+1, err)
+		}
+		ext := imageExt(mime)
+		name := fmt.Sprintf("%s/%d-%s%s", jobID, i+1, shortHash(data), ext)
+		publicURL, err := mc.VideoRefs.Put(ctx, name, data, mime)
+		if err != nil {
+			return nil, fmt.Errorf("参考图[%d]转存到对象存储失败: %w", i+1, err)
+		}
+		Logger.Info("modelcenter: reference image republished", "job_id", jobID, "index", i+1, "url", publicURL)
+		out = append(out, publicURL)
+	}
+	return out, nil
+}
+
+// assetIDFromURL 从资产内容地址里取出 asset id；不是这种形状返回空串。
+// 兼容 …/api/v1/assets/{id}/content 与 …/internal/v1/assets/{id}/content。
+func assetIDFromURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	for i := 0; i+1 < len(parts); i++ {
+		if parts[i] == "assets" && i+1 < len(parts) && strings.TrimSpace(parts[i+1]) != "" {
+			return parts[i+1]
+		}
+	}
+	return ""
+}
+
+func imageExt(mime string) string {
+	switch strings.ToLower(strings.TrimSpace(mime)) {
+	case "image/png":
+		return ".png"
+	case "image/jpeg", "image/jpg":
+		return ".jpg"
+	case "image/webp":
+		return ".webp"
+	default:
+		return ".png"
+	}
+}
+
+// shortHash 给对象名加短指纹：同一张图重复提交会复用同名对象，不产生垃圾。
+func shortHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:6])
 }
 
 // mcRequirePublicURL 校验「上游自己去拉」的地址必须是公网 HTTP(S)。

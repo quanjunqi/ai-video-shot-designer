@@ -52,6 +52,9 @@ type ModelCenterOptions struct {
 	Downloader *http.Client
 	// Artifacts 把模型中心私有产物转存进 asset；modelcenter 分支必需。
 	Artifacts *artifact.Client
+	// VideoRefs 把本机/内网的视频参考图放到公网可读的对象存储。
+	// 视频上游要自己来拉图，本机地址它取不到；未配置时视频任务会在提交前明确失败。
+	VideoRefs RefUploader
 	// PollInterval 是轮询间隔，零值用默认 3s（单测用它缩短等待）。
 	PollInterval time.Duration
 }
@@ -76,6 +79,12 @@ const (
 type mcResultPayload struct {
 	Runtime map[string]interface{} `json:"runtime,omitempty"`
 	Result  map[string]any         `json:"result"`
+}
+
+// RefUploader 是「把一份素材放到公网对象存储」的最小接口（实现见 objstore.OSS）。
+// 用接口而不是具体类型：单测不需要真连对象存储。
+type RefUploader interface {
+	Put(ctx context.Context, name string, data []byte, contentType string) (string, error)
 }
 
 // mcStore 是 modelcenter 分支需要的最小 job 存储面。

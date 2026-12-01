@@ -30,6 +30,7 @@ import (
 	"shotdesigner/services/execution/internal/creds"
 	"shotdesigner/services/execution/internal/httpapi"
 	"shotdesigner/services/execution/internal/job"
+	"shotdesigner/services/execution/internal/objstore"
 	"shotdesigner/services/execution/internal/probe"
 	"shotdesigner/services/execution/internal/quota"
 	"shotdesigner/services/execution/internal/reconcile"
@@ -75,6 +76,15 @@ type Config struct {
 	// PublicBaseURL 是浏览器可达的应用根地址（如 https://qjqhs.fun）。modelcenter
 	// 分支把产物转存进 asset 后，要用它拼出前端能直接加载的绝对 URL。
 	PublicBaseURL string
+	// OSS_* 是把本机参考图放到公网的小对象存储（阿里云 OSS）。
+	// 视频上游（AutoDL ComfyUI）自己拉图，本机地址它取不到，所以必须有一个公网可读的位置。
+	// 任何一项为空 ⇒ 视频任务在提交前明确失败，不静默放行。
+	OSSEndpoint        string
+	OSSBucket          string
+	OSSAccessKeyID     string
+	OSSAccessKeySecret string
+	// OSSPublicBase 是桶的公网访问根地址（自定义域名优先），不填则按桶域名拼。
+	OSSPublicBase string
 }
 
 // ConfigFromEnv 读环境变量并套默认值。**默认值与原 main 完全一致**：
@@ -104,6 +114,12 @@ func ConfigFromEnv() Config {
 		VideoModelCode:  os.Getenv("MODEL_GATEWAY_VIDEO_MODEL_CODE"),
 		TextModelCode:   os.Getenv("MODEL_GATEWAY_TEXT_MODEL_CODE"),
 		PublicBaseURL:   os.Getenv("APP_PUBLIC_BASE_URL"),
+
+		OSSEndpoint:        os.Getenv("OSS_ENDPOINT"),
+		OSSBucket:          os.Getenv("OSS_BUCKET"),
+		OSSAccessKeyID:     os.Getenv("OSS_ACCESS_KEY_ID"),
+		OSSAccessKeySecret: os.Getenv("OSS_ACCESS_KEY_SECRET"),
+		OSSPublicBase:      os.Getenv("OSS_PUBLIC_BASE"),
 	}
 }
 
@@ -295,6 +311,24 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 			Artifacts:  artifactClient,
 		}
 		worker.Logger.Info("execution upstream enabled", "upstream", "modelcenter", "gateway", cfg.ModelGatewayURL)
+
+		// 视频参考图出公网：本机立绘上游取不到，必须有对象存储。
+		// 配不全就不装配（视频任务会明确失败），不影响图片链路。
+		if cfg.OSSEndpoint != "" && cfg.OSSBucket != "" {
+			store, err := objstore.NewOSS(objstore.OSSOptions{
+				Endpoint:        cfg.OSSEndpoint,
+				Bucket:          cfg.OSSBucket,
+				AccessKeyID:     cfg.OSSAccessKeyID,
+				AccessKeySecret: cfg.OSSAccessKeySecret,
+				PublicBase:      cfg.OSSPublicBase,
+			})
+			if err != nil {
+				worker.Logger.Warn("video reference uploader disabled", "error", err)
+			} else {
+				workerOpts.ModelCenter.VideoRefs = store
+				worker.Logger.Info("video reference uploader enabled", "public_base", store.PublicBase())
+			}
+		}
 	}
 	h := httpapi.Handler{
 		Store: store, Token: cfg.Token, Ready: pool.Ping,
