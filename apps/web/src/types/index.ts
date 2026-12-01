@@ -659,6 +659,12 @@ export interface AssetVersion {
   sha256: string; // mock 哈希（正式为服务端校验）
   status: ArtifactStatus;
   createdAt: number;
+  /**
+   * 生成这一版时所用的角色档案快照。
+   * 没有它，改完设定就分不清 v3 是按旧设定还是新设定画的，
+   * "重出后对比哪张更对"这件事根本无从谈起。
+   */
+  profileSnapshot?: Record<string, string>;
 }
 
 export interface Asset {

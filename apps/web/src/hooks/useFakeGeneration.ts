@@ -17,7 +17,14 @@ const POLL_INTERVAL_MS = 2000;
 const TASK_POLL_INTERVAL_MS = 3000;
 const MAX_TASK_POLLS = 120; // ≈6 分钟，与角色变体立绘同一上限
 
-type GenerateOptions = { modelId?: string; modelName?: string; prompt?: string; negativePrompt?: string };
+type GenerateOptions = {
+  modelId?: string;
+  modelName?: string;
+  prompt?: string;
+  negativePrompt?: string;
+  /** 生成这一版时的角色档案快照，落进版本里，便于事后分清哪版按哪份设定画的 */
+  profileSnapshot?: Record<string, string>;
+};
 type Asset = NonNullable<ReturnType<typeof useAssetStore.getState>['assets']>[number];
 
 export function useFakeGeneration() {
@@ -145,6 +152,7 @@ export function useFakeGeneration() {
         prompt: asset.prompt,
         negativePrompt: asset.negativePrompt,
         imageUrl: url,
+        profileSnapshot: opts?.profileSnapshot,
       });
       useAssetStore.getState().updateAsset(assetId, {
         model: opts?.modelName ?? asset.model,

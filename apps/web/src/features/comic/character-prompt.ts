@@ -84,6 +84,44 @@ export interface CharacterPromptResult {
   hasAppearance: boolean;
 }
 
+/**
+ * 决定"这张脸对不对"的关键字段。缺了这些，出图必然是模型随手编的，
+ * 所以界面要在生成前就把它们指出来，而不是等画错了再猜原因。
+ */
+export const KEY_PROFILE_FIELDS: Array<{ key: keyof ProjectCharacter; label: string }> = [
+  { key: 'gender', label: '性别' },
+  { key: 'age', label: '年龄' },
+  { key: 'identity', label: '身份' },
+  { key: 'hairstyle', label: '发型' },
+  { key: 'bodyType', label: '体型' },
+  { key: 'top', label: '上装' },
+];
+
+/** 返回缺失的关键字段名（中文标签），用于抽屉里逐字段高亮。 */
+export function missingKeyFields(profile?: Profile | null): string[] {
+  if (!profile) return KEY_PROFILE_FIELDS.map((f) => f.label);
+  return KEY_PROFILE_FIELDS.filter((f) => !String(profile[f.key] ?? '').trim()).map((f) => f.label);
+}
+
+/** 档案快照：跟着版本一起存，用来回答「这一版是按哪份设定画的」。 */
+export function buildProfileSnapshot(profile?: Profile | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!profile) return out;
+  Object.entries(profile as Record<string, unknown>).forEach(([key, value]) => {
+    if (typeof value === 'string' && value.trim()) out[key] = value.trim();
+  });
+  return out;
+}
+
+/** 快照的一句话摘要（版本历史里展示）。 */
+export function snapshotSummary(snapshot?: Record<string, string> | null): string {
+  if (!snapshot) return '';
+  return ['gender', 'age', 'hairstyle', 'top', 'shoes']
+    .map((key) => snapshot[key])
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export function buildCharacterPrompt(name: string, profile?: Profile | null): CharacterPromptResult {
   const gender = profile?.gender?.trim();
   // 性别写进第一句：只放在后面的「外貌设定」里时，模型经常把它当成可有可无的修饰，

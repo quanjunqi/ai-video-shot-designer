@@ -15,7 +15,7 @@ interface AssetState {
   upsertAssets(list: Asset[]): void;
   syncServerAssets(list: ServerAsset[]): void;
   updateAsset(id: string, patch: Partial<Asset>): void;
-  addAssetVersion(id: string, input: { prompt: string; negativePrompt: string; imageUrl?: string; userStatement?: string }): void;
+  addAssetVersion(id: string, input: { prompt: string; negativePrompt: string; imageUrl?: string; userStatement?: string; profileSnapshot?: Record<string, string> }): void;
   approveAsset(id: string, userStatement: string): void;
   rejectAsset(id: string, userStatement: string): void;
   // 撤销批准：放行后才发现图不对，得能退回待审核重新判断
@@ -193,6 +193,7 @@ export const useAssetStore = create<AssetState>()(
           sha256: mockHash(JSON.stringify({ id, version: next, ...input })),
           status: 'AWAITING_USER' as ArtifactStatus,
           createdAt: Date.now(),
+          profileSnapshot: input.profileSnapshot,
         };
         const versions = a.versions.map((v) =>
           v.version === a.currentVersion ? { ...v, status: 'SUPERSEDED' as ArtifactStatus } : v,

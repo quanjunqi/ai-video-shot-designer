@@ -6,6 +6,7 @@ import {
   Users, Loader2, Check, X, Globe, Sparkles, CheckCircle2, ChevronRight,
   Film, Search, User,
   Download, Trash2, Plus, RefreshCw, BookOpen, Link2, ExternalLink, Zap, RotateCcw,
+  Pencil, ChevronDown, Save,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -23,7 +24,7 @@ import {
 } from '@/components/ui/dialog';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { collectActorNames } from './actor-names';
-import { buildCharacterPrompt } from './character-prompt';
+import { buildCharacterPrompt, buildProfileSnapshot, missingKeyFields, snapshotSummary } from './character-prompt';
 import { useCharacterExtractionRuleStore } from '@/stores/useCharacterExtractionRuleStore';
 import { useProjectCharacterStore } from '@/stores/useProjectCharacterStore';
 import { useProjectStore } from '@/stores/useProjectStore';
@@ -89,6 +90,61 @@ const EMPTY_PROFILE: CharacterProfile = {
   personality: '', typicalExpression: '', behavior: '',
   specialMarks: '', background: '',
 };
+
+/**
+ * 抽屉里可编辑的项目级设定字段。
+ * 顺序按「先定人、后定衣」排：性别/年龄/身份/体型/发型决定这是谁，
+ * 服装决定观众第一眼认不认得出。关键字段与 character-prompt 的 KEY_PROFILE_FIELDS 对齐。
+ */
+const PROFILE_FIELD_GROUPS: Array<{
+  title: string;
+  fields: Array<{ key: string; label: string; wide?: boolean; placeholder?: string }>;
+}> = [
+  {
+    title: '基本信息',
+    fields: [
+      { key: 'gender', label: '性别', placeholder: '男 / 女' },
+      { key: 'age', label: '年龄', placeholder: '28岁' },
+      { key: 'identity', label: '身份', placeholder: '夜班护士' },
+      { key: 'height', label: '身高', placeholder: '170cm' },
+    ],
+  },
+  {
+    title: '外貌特征',
+    fields: [
+      { key: 'hairstyle', label: '发型', placeholder: '长直发过肩' },
+      { key: 'hairColor', label: '发色', placeholder: '黑色' },
+      { key: 'eyeColor', label: '瞳色', placeholder: '深棕' },
+      { key: 'bodyType', label: '体型', placeholder: '纤瘦高挑' },
+      { key: 'skinTexture', label: '肤质', placeholder: '冷白皮' },
+      { key: 'facialFeatures', label: '面部特征', wide: true, placeholder: '丹凤眼、薄唇、眉骨明显' },
+      { key: 'specialMarks', label: '特殊标记', wide: true, placeholder: '左颈有旧疤' },
+    ],
+  },
+  {
+    title: '服装造型',
+    fields: [
+      { key: 'top', label: '上装', placeholder: '红色长风衣' },
+      { key: 'bottom', label: '下装', placeholder: '黑色西裤' },
+      { key: 'shoes', label: '鞋子', placeholder: '红色高跟鞋' },
+      { key: 'clothingStyle', label: '风格', placeholder: '成熟艳丽都市风' },
+      { key: 'accessories', label: '配饰', wide: true, placeholder: '金属耳饰、黑色手包' },
+    ],
+  },
+  {
+    title: '性格与表演',
+    fields: [
+      { key: 'personality', label: '性格', placeholder: '冷静、狠利' },
+      { key: 'performance', label: '典型表情/习惯', wide: true, placeholder: '习惯性挑眉，语速慢' },
+    ],
+  },
+];
+
+/** 读取模式下按组展示（与编辑表单一套字段，避免两处口径漂移）。 */
+const PROFILE_DISPLAY_GROUPS = PROFILE_FIELD_GROUPS.map((group) => ({
+  title: group.title,
+  fields: group.fields.map((f) => ({ key: f.key, label: f.label, wide: f.wide })),
+}));
 
 // 分镜统计（与 buildShotStats 产物结构一致）
 interface ShotStat {
@@ -243,7 +299,7 @@ function CharacterGridCard({
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/50">
               <User className="h-8 w-8 text-muted-foreground/40" />
             </div>
-            <p className="text-2xs text-muted-foreground">前往项目角色库生成立绘</p>
+            <p className="text-2xs text-muted-foreground">点开卡片补设定后即可出图</p>
           </div>
         )}
 
@@ -343,10 +399,15 @@ function CharacterDetailDrawer({
   setStatement,
   projectCharacter,
   onClose,
+  onGenerate,
   onApprove,
   onReject,
   onRevoke,
   onToggleGlobal,
+  onSaveProfile,
+  onFillProfile,
+  fillingProfile,
+  profilePrompt,
 }: {
   char: Asset;
   shotCount?: number;
@@ -366,10 +427,23 @@ function CharacterDetailDrawer({
   onToggleGlobal: () => void;
   onUpdateDescription: (v: string) => void;
   onUpdatePrompt: (v: string) => void;
+  /** 保存项目级标准设定（写入 project_characters，全剧生效） */
+  onSaveProfile: (form: Record<string, string>) => Promise<void>;
+  /** 只补空字段：从剧本原文再抽一次设定 */
+  onFillProfile: () => void;
+  fillingProfile?: boolean;
+  /** 按当前设定组装出来的提示词，让用户先看见"档案有没有真的进提示词" */
+  profilePrompt: { prompt: string; negativePrompt: string };
 }) {
   const [activeTab, setActiveTab] = useState<'info' | 'versions'>('info');
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [, setProfile] = useState<CharacterProfile>(EMPTY_PROFILE);
+  // 标准设定就地编辑：设定是输入、立绘是输出，改设定→重出必须同屏完成，
+  // 原来抽屉里标「只读」、要跳到角色库才能改，一来一回选中态和刚看的图都丢了。
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileDraft, setProfileDraft] = useState<Record<string, string>>({});
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [showProjectDetail, setShowProjectDetail] = useState(false);
   const [episodeVariant, setEpisodeVariant] = useState({
     emotionState: '',
@@ -383,6 +457,27 @@ function CharacterDetailDrawer({
   // 抽屉里要审的是「这一版候选」，之前优先显示角色库那张旧基准图，
   // 结果用户在看 A 图、批准的是 B 图，两边对不上。
   const standardImage = char.imageUrl || projectCharacter?.imageUrl || '';
+  const missingFields = missingKeyFields(projectCharacter);
+  const profileValue = (key: string) => String((projectCharacter as unknown as Record<string, unknown>)?.[key] ?? '').trim();
+  const startEditProfile = () => {
+    const draft: Record<string, string> = {};
+    PROFILE_FIELD_GROUPS.forEach((group) => group.fields.forEach((f) => {
+      draft[f.key] = profileValue(f.key);
+    }));
+    setProfileDraft(draft);
+    setEditingProfile(true);
+  };
+  const submitProfile = async () => {
+    setSavingProfile(true);
+    try {
+      await onSaveProfile(profileDraft);
+      setEditingProfile(false);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+  // 关键字段缺一项都不许出图：那不是生成，是让模型替剧本编一个人。
+  const canGenerate = Boolean(projectCharacter) && missingFields.length === 0 && !generatingTask;
 
   // 当角色切换时，在渲染期间重新解析档案与状态变体（React 19：避免在 effect 内同步 setState）
   const [syncedCharId, setSyncedCharId] = useState<string | null>(null);
@@ -663,7 +758,7 @@ function CharacterDetailDrawer({
                   </div>
                   <div className="text-center">
                     <p className="text-sm font-medium text-foreground">暂无标准立绘</p>
-                    <p className="mt-1 text-2xs text-muted-foreground">前往项目角色库生成</p>
+                    <p className="mt-1 text-2xs text-muted-foreground">补齐设定后点下方「按当前设定生成」</p>
                   </div>
                   <Link to={`/comic/projects/${char.projectId}?tab=characters`}>
                     <Button
@@ -792,60 +887,128 @@ function CharacterDetailDrawer({
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
           {activeTab === 'info' && (
             <div className="space-y-5">
-              {/* 标准设定（来自项目级，只读） */}
+              {/* 标准设定：项目级档案，就地可编辑，改设定→出图→审核同屏闭环 */}
               {projectCharacter ? (
                 <div className="rounded-2xl border border-border/40 bg-background/30">
-                  <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 px-4 py-3">
                     <div className="flex items-center gap-2">
                       <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-500/20">
                         <BookOpen className="h-3.5 w-3.5 text-amber-500" />
                       </div>
                       <span className="text-xs font-semibold text-foreground">标准设定</span>
-                      <Badge variant="outline" className="border-amber-500/30 text-amber-500 text-2xs">项目角色库 · 只读</Badge>
+                      <Badge variant="outline" className="border-amber-500/30 text-amber-500 text-2xs">项目级 · 全剧通用</Badge>
                     </div>
-                    <Link to={`/comic/projects/${char.projectId}?tab=characters`} className="text-2xs text-primary hover:underline">
-                      编辑完整设定 →
-                    </Link>
-                  </div>
-                  <div className="space-y-4 p-4">
-                    <div>
-                      <p className="mb-2 text-2xs font-semibold text-muted-foreground/70">基本信息</p>
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-2xs">
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">身份</span><span className="text-foreground">{projectCharacter.identity || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">性别</span><span className="text-foreground">{projectCharacter.gender || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">年龄</span><span className="text-foreground">{projectCharacter.age || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">身高</span><span className="text-foreground">{projectCharacter.height || '未设置'}</span></div>
-                      </div>
-                    </div>
-                    <div>
-                      <p className="mb-2 text-2xs font-semibold text-muted-foreground/70">外貌特征</p>
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-2xs">
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">发型</span><span className="text-foreground">{projectCharacter.hairstyle || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">发色</span><span className="text-foreground">{projectCharacter.hairColor || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">瞳色</span><span className="text-foreground">{projectCharacter.eyeColor || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">体型</span><span className="text-foreground">{projectCharacter.bodyType || '未设置'}</span></div>
-                        <div className="col-span-2 flex"><span className="w-14 shrink-0 text-muted-foreground/60">面部特征</span><span className="text-foreground">{projectCharacter.facialFeatures || '未设置'}</span></div>
-                        <div className="col-span-2 flex"><span className="w-14 shrink-0 text-muted-foreground/60">特殊标记</span><span className="text-foreground">{projectCharacter.specialMarks || '未设置'}</span></div>
-                      </div>
-                    </div>
-                    <div>
-                      <p className="mb-2 text-2xs font-semibold text-muted-foreground/70">服装造型</p>
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-2xs">
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">上衣</span><span className="text-foreground">{projectCharacter.top || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">下装</span><span className="text-foreground">{projectCharacter.bottom || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">鞋子</span><span className="text-foreground">{projectCharacter.shoes || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">风格</span><span className="text-foreground">{projectCharacter.clothingStyle || '未设置'}</span></div>
-                        <div className="col-span-2 flex"><span className="w-14 shrink-0 text-muted-foreground/60">配饰</span><span className="text-foreground">{projectCharacter.accessories || '未设置'}</span></div>
-                      </div>
-                    </div>
-                    <div>
-                      <p className="mb-2 text-2xs font-semibold text-muted-foreground/70">性格特征</p>
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-2xs">
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">性格</span><span className="text-foreground">{projectCharacter.personality || '未设置'}</span></div>
-                        <div className="flex"><span className="w-14 shrink-0 text-muted-foreground/60">典型表情</span><span className="text-foreground">{projectCharacter.typicalExpression || '未设置'}</span></div>
-                      </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-2xs text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
+                        disabled={fillingProfile}
+                        onClick={onFillProfile}
+                        title="只用剧本原文补空着的字段，已填的不覆盖"
+                      >
+                        {fillingProfile ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Sparkles className="mr-1 h-3 w-3" />}
+                        从剧本补全
+                      </Button>
+                      {!editingProfile ? (
+                        <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-2xs" onClick={startEditProfile}>
+                          <Pencil className="mr-1 h-3 w-3" />
+                          编辑
+                        </Button>
+                      ) : (
+                        <>
+                          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-2xs" onClick={() => setEditingProfile(false)} disabled={savingProfile}>
+                            取消
+                          </Button>
+                          <Button type="button" size="sm" className="h-7 px-2 text-2xs" onClick={submitProfile} disabled={savingProfile}>
+                            {savingProfile ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Save className="mr-1 h-3 w-3" />}
+                            保存
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
+
+                  {/* 缺关键字段就点名缺哪几项，而不是等画错了再猜原因 */}
+                  {missingFields.length > 0 && (
+                    <div className="mx-4 mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-2xs leading-relaxed text-amber-700 dark:text-amber-400">
+                      还缺 <span className="font-semibold">{missingFields.join('、')}</span>：这几项直接决定画出来是谁，补齐后才能出图。
+                    </div>
+                  )}
+
+                  {editingProfile ? (
+                    <div className="space-y-4 p-4">
+                      {PROFILE_FIELD_GROUPS.map((group) => (
+                        <div key={group.title}>
+                          <p className="mb-2 text-2xs font-semibold text-muted-foreground/70">{group.title}</p>
+                          <div className="grid grid-cols-2 gap-2">
+                            {group.fields.map((field) => {
+                              const isMissing = missingFields.includes(field.label);
+                              return (
+                                <div key={field.key} className={field.wide ? 'col-span-2' : undefined}>
+                                  <label className="mb-1 flex items-center gap-1 text-2xs font-medium text-muted-foreground">
+                                    {field.label}
+                                    {isMissing && <span className="text-amber-600 dark:text-amber-400">必填</span>}
+                                  </label>
+                                  <Input
+                                    value={profileDraft[field.key] ?? ''}
+                                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                                    placeholder={field.placeholder}
+                                    className={cn('h-8 rounded-lg text-xs', isMissing && 'border-amber-500/50 bg-amber-500/5')}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/30 px-3 py-2">
+                        <p className="text-2xs leading-relaxed text-muted-foreground">
+                          改动写回项目级档案（全剧通用）；已出图会标记过期，需按新设定重出。
+                        </p>
+                        <Button type="button" size="sm" className="h-7 shrink-0 text-2xs" onClick={submitProfile} disabled={savingProfile}>
+                          {savingProfile ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Save className="mr-1 h-3 w-3" />}
+                          保存设定
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-4 p-4">
+                      {PROFILE_DISPLAY_GROUPS.map((group) => (
+                        <div key={group.title}>
+                          <p className="mb-2 text-2xs font-semibold text-muted-foreground/70">{group.title}</p>
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-2xs">
+                            {group.fields.map((field) => {
+                              const value = profileValue(field.key);
+                              const isCritical = missingFields.includes(field.label);
+                              return (
+                                <div key={field.key} className={cn('flex', field.wide && 'col-span-2')}>
+                                  <span className="w-14 shrink-0 text-muted-foreground/60">{field.label}</span>
+                                  <span
+                                    className={cn(
+                                      'break-words',
+                                      value ? 'text-foreground' : isCritical ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-muted-foreground/50',
+                                    )}
+                                  >
+                                    {value || (isCritical ? '未设置（必填）' : '未设置')}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setShowProjectDetail(true)}
+                        className="flex items-center gap-1 text-2xs text-primary hover:underline"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        查看设定详情
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-2xl border border-dashed border-border/40 bg-muted/20 p-4">
@@ -856,10 +1019,49 @@ function CharacterDetailDrawer({
                     <span className="text-xs font-medium text-muted-foreground">未引用项目级设定</span>
                   </div>
                   <p className="mt-2 text-2xs text-muted-foreground">
-                    请先在顶部「角色库」中引用项目级角色设定，引用后标准设定自动填充，单集只需填写状态变化
+                    这个角色还没有项目级档案，直接出图只会得到模型随手编的一张脸。可以按剧本原文自动建一份，再在这里微调。
                   </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2 h-7 px-2 text-2xs"
+                    disabled={fillingProfile}
+                    onClick={onFillProfile}
+                  >
+                    {fillingProfile ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Sparkles className="mr-1 h-3 w-3" />}
+                    按剧本建档案
+                  </Button>
                 </div>
               )}
+
+              {/* 提示词预览：让「档案有没有真的进提示词」变成看得见的事 */}
+              <div className="rounded-2xl border border-border/40 bg-muted/20">
+                <button
+                  type="button"
+                  onClick={() => setShowPromptPreview((v) => !v)}
+                  className="flex w-full items-center justify-between px-4 py-2.5"
+                >
+                  <span className="flex items-center gap-2 text-2xs font-semibold text-muted-foreground">
+                    <Sparkles className="h-3 w-3" />
+                    生成提示词预览
+                  </span>
+                  <ChevronDown className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', showPromptPreview && 'rotate-180')} />
+                </button>
+                {showPromptPreview && (
+                  <div className="border-t border-border/40 p-3">
+                    <p className="font-mono text-2xs leading-relaxed break-words text-foreground/75">
+                      {profilePrompt.prompt}
+                    </p>
+                    <p className="mt-2 text-2xs leading-relaxed text-muted-foreground/60">
+                      负面词：{profilePrompt.negativePrompt}
+                    </p>
+                    <p className="mt-2 text-2xs text-muted-foreground/60">
+                      出图用的就是这段文字。如果这里没出现档案里的设定，说明档案没写进去，先补设定再重出。
+                    </p>
+                  </div>
+                )}
+              </div>
 
               {/* 本集状态变体（可编辑，覆盖标准设定） */}
               <div className="rounded-2xl border border-primary/30 bg-primary/5">
@@ -981,6 +1183,12 @@ function CharacterDetailDrawer({
                         <p className="text-2xs text-muted-foreground">
                           {new Date(ver.createdAt).toLocaleString('zh-CN')}
                         </p>
+                        {/* 每版都绑生成时的档案快照：改了设定之后才分得清哪版按哪份设定画的 */}
+                        {snapshotSummary(ver.profileSnapshot) && (
+                          <p className="mt-0.5 text-2xs text-muted-foreground/70">
+                            本版设定：{snapshotSummary(ver.profileSnapshot)}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <Badge className={cn('rounded-full px-2 py-0.5 text-2xs', STATUS_META[ver.status as ArtifactStatus]?.className)}>
@@ -1039,7 +1247,9 @@ function CharacterDetailDrawer({
           {char.status === 'USER_APPROVED' && (
             <div className="mb-3 flex items-center gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
               <p className="text-2xs text-muted-foreground">
-                v{char.currentVersion} 已批准并作为本集 canonical。发现不对可以撤销，退回待审核后重出或退回。
+                v{char.currentVersion} 已批准并作为本集 canonical。
+                {char.stale && <span className="ml-1 font-medium text-amber-600 dark:text-amber-400">角色设定已改，这一版按旧设定画的，建议撤销后重出。</span>}
+                {' '}发现不对可以撤销，退回待审核后重出或退回。
               </p>
               <Button
                 type="button"
@@ -1054,7 +1264,34 @@ function CharacterDetailDrawer({
             </div>
           )}
 
-          <div className="flex justify-end gap-3">
+          <div className="flex items-center gap-3">
+            {/* 生成按钮就在审核同屏：改设定→出图→看大图→批准/退回，不用换页面 */}
+            <div className="min-w-0 flex-1">
+              <Button
+                type="button"
+                className="h-11 w-full rounded-xl bg-gradient-to-r from-primary to-primary/80 shadow-md shadow-primary/20"
+                onClick={onGenerate}
+                disabled={!canGenerate}
+                title={missingFields.length > 0 ? `补齐 ${missingFields.join('、')} 后才能生成` : '按当前角色设定重新出图'}
+              >
+                {generatingTask ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    生成中…
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="mr-2 h-4 w-4" />
+                    {char.imageUrl ? '按当前设定重出' : '按当前设定生成'}
+                  </>
+                )}
+              </Button>
+              {missingFields.length > 0 && (
+                <p className="mt-1.5 text-2xs text-amber-600 dark:text-amber-400">
+                  先补齐 {missingFields.join('、')}，否则画出来和剧本无关
+                </p>
+              )}
+            </div>
             <Button
               type="button"
               variant="outline"
@@ -1160,10 +1397,22 @@ function CharacterDetailDrawer({
           <p className="mr-auto text-2xs text-muted-foreground">
             项目级设定为全剧通用，修改后所有引用剧集自动同步
           </p>
+          <Button
+            type="button"
+            size="sm"
+            className="mr-2 h-8 text-xs"
+            onClick={() => {
+              setShowProjectDetail(false);
+              startEditProfile();
+            }}
+          >
+            <Pencil className="mr-1.5 h-3.5 w-3.5" />
+            在此编辑
+          </Button>
           <Link to={`/comic/projects/${char.projectId}?tab=characters`} className="mr-2">
             <Button type="button" variant="outline" size="sm" className="h-8 text-xs">
               <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-              前往项目角色库编辑
+              去角色库管理
             </Button>
           </Link>
           <Button type="button" onClick={() => setShowProjectDetail(false)}>
@@ -1542,13 +1791,17 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
   );
 
   const fillProfilesFromScript = useCallback(
-    async (names: string[]): Promise<number> => {
-      const needed = names.filter((name) => {
-        const profile = useProjectCharacterStore.getState().characters.find(
-          (pc) => pc.projectId === episode.projectId && pc.name === name,
-        );
-        return !hasUsableProfile(profile);
-      });
+    async (names: string[], opts?: { fillGaps?: boolean }): Promise<number> => {
+      // fillGaps：抽屉里点「从剧本补全」——哪怕已经有部分设定，也把空着的字段补上；
+      // 默认模式只处理"完全没设定"的角色，避免自动流程反复拉文本模型。
+      const needed = opts?.fillGaps
+        ? names
+        : names.filter((name) => {
+            const profile = useProjectCharacterStore.getState().characters.find(
+              (pc) => pc.projectId === episode.projectId && pc.name === name,
+            );
+            return !hasUsableProfile(profile);
+          });
       if (needed.length === 0) return 0;
       if (!textModelId) {
         toast.error('没有可用的文本模型，无法从剧本补角色设定；可到模型配置启用文本模型后重试');
@@ -1720,6 +1973,8 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
       modelName: imageModelName,
       prompt: built.prompt,
       negativePrompt: built.negativePrompt,
+      // 版本绑档案快照：改完设定后，v3/v4 谁按哪份设定画的还能分清
+      profileSnapshot: buildProfileSnapshot(profile),
     });
   };
 
@@ -1756,6 +2011,45 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
     if (!current) return;
     upsertAssets([{ ...current, prompt: value }]);
   };
+
+  // 抽屉里改标准设定：写项目级档案（全剧通用），并把已出过的图标成过期。
+  // 不自动撤销批准：自动撤销会让下游已生成的分镜图突然失去基准，
+  // 交由人看着「过期」提示决定是撤销还是直接重出。
+  const handleSaveProfile = async (form: Record<string, string>) => {
+    if (!current) return;
+    const profile = useProjectCharacterStore.getState().characters.find(
+      (pc) => pc.projectId === episode.projectId && (pc.id === current.projectCharacterId || pc.name === current.name),
+    );
+    if (!profile) {
+      toast.error('这个角色还没有项目级档案，先点「按剧本建档案」再改设定');
+      return;
+    }
+    await useProjectCharacterStore.getState().updateCharacter(profile.id, form);
+    const affected = useAssetStore
+      .getState()
+      .assets
+      // 老数据可能没写 projectCharacterId，按名字兜底，否则「设定改了但图没标过期」会漏
+      .filter((a) => (a.projectCharacterId === profile.id || a.name === profile.name) && (a.imageUrl || a.versions.some((v) => v.imageUrl)));
+    affected.forEach((a) => updateAsset(a.id, { stale: true }));
+    if (affected.length > 0) {
+      toast.success(`设定已保存，${affected.length} 张已出图标记为过期，按新设定重出即可`);
+    } else {
+      toast.success('设定已保存，可以按新设定出图了');
+    }
+  };
+
+  const handleFillProfile = () => {
+    if (!current) return;
+    void fillProfilesFromScript([current.name], { fillGaps: true });
+  };
+
+  // 抽屉里的提示词预览必须跟真正提交的一致：都用「当前档案 + 同一套组装函数」。
+  const profilePrompt = useMemo(() => {
+    const profile =
+      projectCharacters.find((pc) => pc.id === current?.projectCharacterId) ??
+      projectCharacters.find((pc) => pc.name === current?.name);
+    return buildCharacterPrompt(current?.name ?? '', profile);
+  }, [projectCharacters, current?.name, current?.projectCharacterId]);
 
   return (
     <div className={embedded ? 'flex flex-col gap-4' : 'flex h-full min-h-0 flex-col gap-4'}>
@@ -2085,6 +2379,10 @@ export default function CharacterStage({ episode, embedded = false }: { episode:
           onToggleGlobal={() => toggleGlobal(current.id)}
           onUpdateDescription={handleUpdateDescription}
           onUpdatePrompt={handleUpdatePrompt}
+          onSaveProfile={handleSaveProfile}
+          onFillProfile={handleFillProfile}
+          fillingProfile={fillingProfiles}
+          profilePrompt={profilePrompt}
         />
       )}
 

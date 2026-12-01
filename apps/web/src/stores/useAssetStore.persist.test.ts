@@ -135,4 +135,18 @@ describe('asset store 状态不能被清空', () => {
     expect(latest?.status).toBe('AWAITING_USER');
     expect(asset?.versions.find((v) => v.version === 1)?.status).toBe('SUPERSEDED');
   });
+
+  // 版本必须绑住"生成时的档案"：否则改了设定，v3/v4 谁按哪份设定画的永远说不清。
+  it('addAssetVersion 记录本次生成用的档案快照', async () => {
+    const mod = await import('./useAssetStore');
+    mod.useAssetStore.setState({ assets: [pendingAsset('a5')] });
+    mod.useAssetStore.getState().addAssetVersion('a5', {
+      prompt: 'p3',
+      negativePrompt: '',
+      imageUrl: 'http://localhost:4300/api/v1/assets/a5/content?v=2',
+      profileSnapshot: { gender: '女', top: '红风衣' },
+    });
+    const latest = mod.useAssetStore.getState().assets[0]?.versions.find((v) => v.version === 2);
+    expect(latest?.profileSnapshot).toEqual({ gender: '女', top: '红风衣' });
+  });
 });

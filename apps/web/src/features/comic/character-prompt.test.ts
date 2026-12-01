@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCharacterPrompt } from './character-prompt';
+import { buildCharacterPrompt, buildProfileSnapshot, missingKeyFields, snapshotSummary } from './character-prompt';
 
 /**
  * 回归：四个角色生成出来的立绘长得一模一样。
@@ -65,5 +65,20 @@ describe('buildCharacterPrompt', () => {
   it('纯数字年龄自动补「岁」，已带单位的原样保留', () => {
     expect(buildCharacterPrompt('甲', { age: '30' }).prompt).toContain('30岁');
     expect(buildCharacterPrompt('乙', { age: '中年' }).prompt).toContain('中年');
+  });
+
+  // 「设定是输入」这件事要能被界面问出来：缺哪几项，就直接点名。
+  it('缺关键字段时逐项点名，齐了就不报缺', () => {
+    expect(missingKeyFields({ gender: '女', age: '28', identity: '护士', hairstyle: '长发', bodyType: '纤瘦' })).toEqual(['上装']);
+    expect(missingKeyFields({ gender: '女', age: '28', identity: '护士', hairstyle: '长发', bodyType: '纤瘦', top: '红风衣' })).toEqual([]);
+    expect(missingKeyFields(undefined)).toContain('性别');
+  });
+
+  // 版本绑快照：改设定前出的图，事后要能证明它是按哪份设定画的。
+  it('档案快照只收非空字段，并能给出版本摘要', () => {
+    const snapshot = buildProfileSnapshot({ gender: '女', age: '28', top: '红风衣', bottom: '', shoes: '红色高跟鞋' });
+    expect(snapshot).toEqual({ gender: '女', age: '28', top: '红风衣', shoes: '红色高跟鞋' });
+    expect(snapshotSummary(snapshot)).toBe('女 · 28 · 红风衣 · 红色高跟鞋');
+    expect(snapshotSummary(undefined)).toBe('');
   });
 });
