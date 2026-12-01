@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCharacterPrompt, buildProfileSnapshot, missingKeyFields, snapshotSummary } from './character-prompt';
+import { buildCharacterPrompt, buildProfileSnapshot, missingKeyFields, missingSuggestedFields, snapshotSummary } from './character-prompt';
 
 /**
  * 回归：四个角色生成出来的立绘长得一模一样。
@@ -68,10 +68,14 @@ describe('buildCharacterPrompt', () => {
   });
 
   // 「设定是输入」这件事要能被界面问出来：缺哪几项，就直接点名。
-  it('缺关键字段时逐项点名，齐了就不报缺', () => {
-    expect(missingKeyFields({ gender: '女', age: '28', identity: '护士', hairstyle: '长发', bodyType: '纤瘦' })).toEqual(['上装']);
-    expect(missingKeyFields({ gender: '女', age: '28', identity: '护士', hairstyle: '长发', bodyType: '纤瘦', top: '红风衣' })).toEqual([]);
-    expect(missingKeyFields(undefined)).toContain('性别');
+  // 必填只留性别/发型/上装——拦太多会让「有设定却点不动生成」变成新的阻塞点。
+  it('缺必填字段逐项点名，建议字段只提示不拦', () => {
+    expect(missingKeyFields({ gender: '女', hairstyle: '长发' })).toEqual(['上装']);
+    expect(missingKeyFields({ gender: '女', hairstyle: '长发', top: '红风衣' })).toEqual([]);
+    expect(missingKeyFields(undefined)).toEqual(['性别', '发型', '上装']);
+
+    expect(missingSuggestedFields({ gender: '女', hairstyle: '长发', top: '红风衣' })).toEqual(['年龄', '身份', '体型']);
+    expect(missingSuggestedFields(undefined)).toEqual([]);
   });
 
   // 版本绑快照：改设定前出的图，事后要能证明它是按哪份设定画的。

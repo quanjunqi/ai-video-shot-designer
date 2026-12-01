@@ -85,22 +85,35 @@ export interface CharacterPromptResult {
 }
 
 /**
- * 决定"这张脸对不对"的关键字段。缺了这些，出图必然是模型随手编的，
- * 所以界面要在生成前就把它们指出来，而不是等画错了再猜原因。
+ * 决定"这张脸对不对"的必填字段。缺了这些，出图必然是模型随手编的。
+ *
+ * 只留三项是有意的：性别（画错性别是最刺眼的错）、发型（正脸辨识度）、上装（第一眼认人）。
+ * 年龄/身份/体型缺失只会让画面更泛，不至于"不是这个人"，所以只提示不拦——
+ * 拦太多会让「我有设定却点不动生成」变成新的阻塞点。
  */
 export const KEY_PROFILE_FIELDS: Array<{ key: keyof ProjectCharacter; label: string }> = [
   { key: 'gender', label: '性别' },
-  { key: 'age', label: '年龄' },
-  { key: 'identity', label: '身份' },
   { key: 'hairstyle', label: '发型' },
-  { key: 'bodyType', label: '体型' },
   { key: 'top', label: '上装' },
 ];
 
-/** 返回缺失的关键字段名（中文标签），用于抽屉里逐字段高亮。 */
+/** 建议补但不拦生成的字段：补上画面更像这个人，缺了只是更泛。 */
+export const SUGGESTED_PROFILE_FIELDS: Array<{ key: keyof ProjectCharacter; label: string }> = [
+  { key: 'age', label: '年龄' },
+  { key: 'identity', label: '身份' },
+  { key: 'bodyType', label: '体型' },
+];
+
+/** 返回缺失的必填字段名（中文标签），用于抽屉里逐字段高亮与拦截生成。 */
 export function missingKeyFields(profile?: Profile | null): string[] {
   if (!profile) return KEY_PROFILE_FIELDS.map((f) => f.label);
   return KEY_PROFILE_FIELDS.filter((f) => !String(profile[f.key] ?? '').trim()).map((f) => f.label);
+}
+
+/** 返回缺失的建议字段名：只提示，不拦。 */
+export function missingSuggestedFields(profile?: Profile | null): string[] {
+  if (!profile) return [];
+  return SUGGESTED_PROFILE_FIELDS.filter((f) => !String(profile[f.key] ?? '').trim()).map((f) => f.label);
 }
 
 /** 档案快照：跟着版本一起存，用来回答「这一版是按哪份设定画的」。 */

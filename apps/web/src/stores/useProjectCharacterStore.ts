@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ProjectCharacter, ProjectCharacterForm } from '@/types';
 import { buildCharacterPrompt } from '@/features/comic/character-prompt';
-import { api } from '@/lib/api/client';
+import { api, ApiError } from '@/lib/api/client';
 import type { ServerProjectCharacter } from '@/lib/api/client';
 
 /** 图片尺寸映射（宽x高） */
@@ -166,9 +166,23 @@ export const useProjectCharacterStore = create<State>()(
         set({ loading: true });
         try {
           const { items } = await api.listProjectCharacters(projectId);
-          const backendChars = items.map(fromServer);
+          const local = get().characters;
+          const backendChars = items.map((sc) => {
+            const remote = fromServer(sc);
+            const mine = local.find((lc) => lc.id === remote.id);
+            if (!mine) return remote;
+            // 后端表没有这些列（发色/身高/配饰/性格），本地填过的不能被服务端数据抹掉，
+            // 否则抽屉里改完、刷新一次就丢，用户会以为"保存没生效"。
+            return {
+              ...remote,
+              hairColor: mine.hairColor || remote.hairColor,
+              height: mine.height || remote.height,
+              accessories: mine.accessories || remote.accessories,
+              personality: mine.personality || remote.personality,
+            };
+          });
           // 合并：后端数据优先，本地新增但未同步的保留
-          const localOnly = get().characters.filter(
+          const localOnly = local.filter(
             (lc) => !backendChars.some((bc) => bc.id === lc.id)
           );
           set({ characters: [...backendChars, ...localOnly] });
@@ -230,6 +244,19 @@ export const useProjectCharacterStore = create<State>()(
           if (form.imageAspectRatio !== undefined) patch.image_aspect_ratio = form.imageAspectRatio;
           await api.updateProjectCharacter(char.projectId, id, patch);
         } catch (err) {
+          // 本地有、后端没有的档案（老数据 / 曾经同步失败）：PATCH 必然 404，
+          // 这时补建一条，否则抽屉里「设定已保存」只是骗自己，刷新就没了。
+          if (err instanceof ApiError && err.status === 404) {
+            try {
+              await api.createProjectCharacter(
+                char.projectId,
+                toServerCreate({ ...char, ...form, id: char.id }),
+              );
+              return;
+            } catch (createErr) {
+              console.error('[project-characters] updateCharacter create fallback failed:', createErr);
+            }
+          }
           console.error('[project-characters] updateCharacter sync failed:', err);
         }
       },

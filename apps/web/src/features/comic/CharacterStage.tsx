@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/dialog';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { collectActorNames } from './actor-names';
-import { buildCharacterPrompt, buildProfileSnapshot, missingKeyFields, snapshotSummary } from './character-prompt';
+import { buildCharacterPrompt, buildProfileSnapshot, missingKeyFields, missingSuggestedFields, snapshotSummary } from './character-prompt';
 import { useCharacterExtractionRuleStore } from '@/stores/useCharacterExtractionRuleStore';
 import { useProjectCharacterStore } from '@/stores/useProjectCharacterStore';
 import { useProjectStore } from '@/stores/useProjectStore';
@@ -458,6 +458,7 @@ function CharacterDetailDrawer({
   // 结果用户在看 A 图、批准的是 B 图，两边对不上。
   const standardImage = char.imageUrl || projectCharacter?.imageUrl || '';
   const missingFields = missingKeyFields(projectCharacter);
+  const suggestedMissing = missingSuggestedFields(projectCharacter);
   const profileValue = (key: string) => String((projectCharacter as unknown as Record<string, unknown>)?.[key] ?? '').trim();
   const startEditProfile = () => {
     const draft: Record<string, string> = {};
@@ -476,8 +477,26 @@ function CharacterDetailDrawer({
       setSavingProfile(false);
     }
   };
-  // 关键字段缺一项都不许出图：那不是生成，是让模型替剧本编一个人。
-  const canGenerate = Boolean(projectCharacter) && missingFields.length === 0 && !generatingTask;
+  // 生成只在「真跑不了」时禁用（正在生成/没有档案）。
+  // 缺设定不把按钮变灰——灰按钮点不动也不说为什么，用户只会卡在这里；
+  // 改为可点：点了直接把设定区打开并点名缺哪几项。
+  const blockedReason = generatingTask
+    ? '正在生成本集立绘，等它回来'
+    : !projectCharacter
+      ? '这个角色还没有项目级档案'
+      : '';
+  const handleGenerateClick = () => {
+    if (blockedReason) {
+      toast.info(blockedReason);
+      return;
+    }
+    if (missingFields.length > 0) {
+      startEditProfile();
+      toast.warning(`还没填 ${missingFields.join('、')}：先补上，否则画出来和剧本无关`);
+      return;
+    }
+    onGenerate();
+  };
 
   // 当角色切换时，在渲染期间重新解析档案与状态变体（React 19：避免在 effect 内同步 setState）
   const [syncedCharId, setSyncedCharId] = useState<string | null>(null);
@@ -930,10 +949,15 @@ function CharacterDetailDrawer({
                     </div>
                   </div>
 
-                  {/* 缺关键字段就点名缺哪几项，而不是等画错了再猜原因 */}
+                  {/* 缺必填点名；建议项单独提示，不拦生成 */}
                   {missingFields.length > 0 && (
                     <div className="mx-4 mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-2xs leading-relaxed text-amber-700 dark:text-amber-400">
-                      还缺 <span className="font-semibold">{missingFields.join('、')}</span>：这几项直接决定画出来是谁，补齐后才能出图。
+                      还缺必填 <span className="font-semibold">{missingFields.join('、')}</span>：画出来是谁基本由这几项决定，补上再出图。
+                    </div>
+                  )}
+                  {missingFields.length === 0 && suggestedMissing.length > 0 && (
+                    <div className="mx-4 mt-3 rounded-xl border border-border/50 bg-muted/30 px-3 py-2 text-2xs leading-relaxed text-muted-foreground">
+                      建议补 <span className="font-medium text-foreground/80">{suggestedMissing.join('、')}</span>：不补也能出图，补了更像这个人。
                     </div>
                   )}
 
@@ -944,18 +968,20 @@ function CharacterDetailDrawer({
                           <p className="mb-2 text-2xs font-semibold text-muted-foreground/70">{group.title}</p>
                           <div className="grid grid-cols-2 gap-2">
                             {group.fields.map((field) => {
-                              const isMissing = missingFields.includes(field.label);
+                              const isRequired = missingFields.includes(field.label);
+                              const isSuggested = suggestedMissing.includes(field.label);
                               return (
                                 <div key={field.key} className={field.wide ? 'col-span-2' : undefined}>
                                   <label className="mb-1 flex items-center gap-1 text-2xs font-medium text-muted-foreground">
                                     {field.label}
-                                    {isMissing && <span className="text-amber-600 dark:text-amber-400">必填</span>}
+                                    {isRequired && <span className="text-amber-600 dark:text-amber-400">必填</span>}
+                                    {!isRequired && isSuggested && <span className="text-muted-foreground/50">建议</span>}
                                   </label>
                                   <Input
                                     value={profileDraft[field.key] ?? ''}
                                     onChange={(e) => setProfileDraft((prev) => ({ ...prev, [field.key]: e.target.value }))}
                                     placeholder={field.placeholder}
-                                    className={cn('h-8 rounded-lg text-xs', isMissing && 'border-amber-500/50 bg-amber-500/5')}
+                                    className={cn('h-8 rounded-lg text-xs', isRequired && 'border-amber-500/50 bg-amber-500/5')}
                                   />
                                 </div>
                               );
@@ -981,17 +1007,22 @@ function CharacterDetailDrawer({
                           <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-2xs">
                             {group.fields.map((field) => {
                               const value = profileValue(field.key);
-                              const isCritical = missingFields.includes(field.label);
+                              const isRequired = missingFields.includes(field.label);
+                              const isSuggested = suggestedMissing.includes(field.label);
                               return (
                                 <div key={field.key} className={cn('flex', field.wide && 'col-span-2')}>
                                   <span className="w-14 shrink-0 text-muted-foreground/60">{field.label}</span>
                                   <span
                                     className={cn(
                                       'break-words',
-                                      value ? 'text-foreground' : isCritical ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-muted-foreground/50',
+                                      value
+                                        ? 'text-foreground'
+                                        : isRequired
+                                          ? 'font-medium text-amber-600 dark:text-amber-400'
+                                          : 'text-muted-foreground/50',
                                     )}
                                   >
-                                    {value || (isCritical ? '未设置（必填）' : '未设置')}
+                                    {value || (isRequired ? '未设置（必填）' : isSuggested ? '未设置（建议）' : '未设置')}
                                   </span>
                                 </div>
                               );
@@ -1267,12 +1298,17 @@ function CharacterDetailDrawer({
           <div className="flex items-center gap-3">
             {/* 生成按钮就在审核同屏：改设定→出图→看大图→批准/退回，不用换页面 */}
             <div className="min-w-0 flex-1">
+              {missingFields.length > 0 && (
+                <p className="mb-1.5 text-2xs text-amber-600 dark:text-amber-400">
+                  缺必填 {missingFields.join('、')}：点下方按钮会先打开设定区
+                </p>
+              )}
               <Button
                 type="button"
                 className="h-11 w-full rounded-xl bg-gradient-to-r from-primary to-primary/80 shadow-md shadow-primary/20"
-                onClick={onGenerate}
-                disabled={!canGenerate}
-                title={missingFields.length > 0 ? `补齐 ${missingFields.join('、')} 后才能生成` : '按当前角色设定重新出图'}
+                onClick={handleGenerateClick}
+                disabled={Boolean(generatingTask)}
+                title={blockedReason || '按当前角色设定重新出图'}
               >
                 {generatingTask ? (
                   <>
@@ -1286,9 +1322,9 @@ function CharacterDetailDrawer({
                   </>
                 )}
               </Button>
-              {missingFields.length > 0 && (
-                <p className="mt-1.5 text-2xs text-amber-600 dark:text-amber-400">
-                  先补齐 {missingFields.join('、')}，否则画出来和剧本无关
+              {suggestedMissing.length > 0 && missingFields.length === 0 && (
+                <p className="mt-1.5 text-2xs text-muted-foreground/70">
+                  建议补 {suggestedMissing.join('、')}，画面会更像这个人（不补也能出图）
                 </p>
               )}
             </div>
