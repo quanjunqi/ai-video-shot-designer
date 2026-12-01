@@ -215,10 +215,17 @@ function CharacterGridCard({
       <div className="relative aspect-square overflow-hidden bg-gradient-to-br from-muted/50 to-muted/20">
         {generatingTask ? (
           <div className="flex h-full flex-col items-center justify-center gap-3">
-            <ProgressRing progress={generatingTask.progress} size={64} />
+            {/* 网关任务排队阶段没有百分比，只有 0 → 100；这时显示 0% 看着像卡死 */}
+            {generatingTask.progress > 0 ? (
+              <ProgressRing progress={generatingTask.progress} size={64} />
+            ) : (
+              <Loader2 className="h-8 w-8 animate-spin text-primary/70" />
+            )}
             <div className="text-center">
               <p className="text-xs font-medium text-foreground">生成中...</p>
-              <p className="mt-0.5 text-2xs text-muted-foreground">正在绘制角色立绘</p>
+              <p className="mt-0.5 text-2xs text-muted-foreground">
+                {generatingTask.progress > 0 ? '正在绘制角色立绘' : '已提交，等待模型回图'}
+              </p>
             </div>
           </div>
         ) : displayImage ? (
@@ -616,10 +623,16 @@ function CharacterDetailDrawer({
               <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-border/40 bg-gradient-to-br from-muted/50 to-muted/20 shadow-inner">
             {generatingTask ? (
               <div className="flex h-full flex-col items-center justify-center gap-4">
-                <ProgressRing progress={generatingTask.progress} size={100} />
+                {generatingTask.progress > 0 ? (
+                  <ProgressRing progress={generatingTask.progress} size={100} />
+                ) : (
+                  <Loader2 className="h-10 w-10 animate-spin text-primary/70" />
+                )}
                 <div className="text-center">
                   <p className="text-base font-semibold text-foreground">AI 生成中...</p>
-                  <p className="mt-1 text-xs text-muted-foreground">正在绘制角色立绘，请稍候</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {generatingTask.progress > 0 ? '正在绘制角色立绘，请稍候' : '已提交，等待模型回图'}
+                  </p>
                 </div>
               </div>
             ) : imageTab === 'standard' ? (
