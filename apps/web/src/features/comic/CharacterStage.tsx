@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dialog';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { collectActorNames } from './actor-names';
+import { buildCharacterPrompt } from './character-prompt';
 import { useCharacterExtractionRuleStore } from '@/stores/useCharacterExtractionRuleStore';
 import { useProjectCharacterStore } from '@/stores/useProjectCharacterStore';
 import { useProjectStore } from '@/stores/useProjectStore';
@@ -124,116 +125,11 @@ function parseProfileFromDescription(description: string): CharacterProfile {
   return profile;
 }
 
-// 基于角色档案生成提示词
-function generatePromptFromProfile(profile: CharacterProfile): string {
-  const parts: string[] = [];
-  
-  // 身份段
-  parts.push(`${profile.name || '角色'}，角色立绘设定图`);
-  
-  // 外貌段（纯视觉描述）
-  const appearanceParts: string[] = [];
-  if (profile.gender) appearanceParts.push(profile.gender);
-  if (profile.age) appearanceParts.push(`${profile.age}岁`);
-  if (profile.hairstyle) appearanceParts.push(profile.hairstyle);
-  if (profile.hairColor) appearanceParts.push(`${profile.hairColor}头发`);
-  if (profile.eyeColor) appearanceParts.push(`${profile.eyeColor}眼睛`);
-  if (profile.facialFeatures) appearanceParts.push(profile.facialFeatures);
-  if (profile.bodyType) appearanceParts.push(profile.bodyType);
-  if (profile.height) appearanceParts.push(profile.height);
-  if (appearanceParts.length > 0) parts.push(appearanceParts.join('，'));
-  
-  // 服装段（纯视觉描述，区分穿着和佩戴）
-  const wearingParts: string[] = [];
-  if (profile.top) wearingParts.push(profile.top);
-  if (profile.bottom) wearingParts.push(profile.bottom);
-  if (profile.shoes) wearingParts.push(profile.shoes);
-  if (profile.clothingStyle) wearingParts.push(profile.clothingStyle);
-  if (wearingParts.length > 0) parts.push(`穿着${wearingParts.join('，')}`);
-  
-  // 配饰段（只包含穿戴类配饰，不包含手持道具）
-  if (profile.accessories) {
-    // 过滤掉明显是道具的词汇（手机、武器、工具等应在道具资产阶段生成）
-    const propKeywords = ['手机', '电话', '武器', '刀', '剑', '枪', '工具', '书本', '包', '箱子'];
-    const accessoryItems = profile.accessories.split(/[，,、；;]/).filter(item => {
-      const trimmed = item.trim();
-      return trimmed && !propKeywords.some(keyword => trimmed.includes(keyword));
-    });
-    if (accessoryItems.length > 0) {
-      parts.push(`佩戴${accessoryItems.join('，')}`);
-    }
-  }
-  
-  // 表情段（角色立绘用中性表情基线，不放入抽象性格描述）
-  // 性格描述不直接放入提示词，AI图像模型无法理解抽象性格
-  // 如果需要特定表情，应在单集状态中明确指定视觉化的表情描述
-  parts.push('中性表情基线');
-  
-  // 特殊标记（纯视觉描述，如疤痕、纹身等）
-  if (profile.specialMarks) parts.push(profile.specialMarks);
-  
-  // 构图段（固定）
-  parts.push('四视图身份资产：正面全身、90度侧面全身、背面全身、正面胸部以上脸部特写');
-  parts.push('完整服装造型，细节清晰');
-  parts.push('纯白色背景，Studio Lighting，无阴影，专业设定图风格');
-  parts.push('双脚完全入镜，绝不裁切，横向多视图无分割线呈现');
-  
-  // 质量段（固定）
-  parts.push('masterpiece, best quality, ultra detailed, 8k');
-  
-  return parts.join(', ');
-}
-
-// 生成负面提示词（固定）
-function generateNegativePrompt(): string {
-  return [
-    'low quality, blurry, distorted, deformed, watermark, text, signature',
-    'extra fingers, missing fingers, fused fingers, too many fingers',
-    'bad anatomy, bad proportions, missing limbs, extra limbs',
-    'cropped, out of frame, cut off',
-    'ugly, duplicate, morbid, mutilated',
-    'shadow, dark background, cluttered background',
-    'dynamic pose, action scene, environment, props, handheld items, weapons, tools',
-    'multiple characters, group photo, crowd',
-  ].join(', ');
-}
-
 // 项目级角色设定的展示视图：允许读取合并描述（performance）之外的细分展示字段
 interface ProjectCharacterView extends ProjectCharacter {
   typicalExpression?: string;
   behavior?: string;
   background?: string;
-}
-
-// 从项目级角色设定映射为档案（补齐空值，保证 generatePromptFromProfile 的字段完整）
-function toCharacterProfile(pc: ProjectCharacter): CharacterProfile {
-  return {
-    name: pc.name,
-    gender: pc.gender,
-    age: pc.age,
-    identity: pc.identity,
-    hairstyle: pc.hairstyle,
-    hairColor: pc.hairColor ?? '',
-    eyeColor: pc.eyeColor,
-    facialFeatures: pc.facialFeatures,
-    bodyType: pc.bodyType,
-    height: pc.height ?? '',
-    top: pc.top,
-    bottom: pc.bottom,
-    shoes: pc.shoes,
-    accessories: pc.accessories ?? '',
-    clothingStyle: pc.clothingStyle,
-    personality: pc.personality ?? '',
-    typicalExpression: '',
-    behavior: '',
-    specialMarks: pc.specialMarks,
-    background: '',
-  };
-}
-
-// 从项目级角色设定生成提示词（复用 generatePromptFromProfile）
-function generatePromptFromProjectCharacter(pc: ProjectCharacter): string {
-  return generatePromptFromProfile(toCharacterProfile(pc));
 }
 
 function ProgressRing({ progress, size = 80 }: { progress: number; size?: number }) {
@@ -1345,16 +1241,9 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
         s.bodyStates.length > 0 ? `身体状态：${s.bodyStates.join('、')}` : '',
       ].filter(Boolean).join('；');
 
-      // 如果角色库有匹配，基于角色库设定生成 description 和 prompt
+      // description 只用于展示「引用自角色库」的来源；prompt 一律由
+      // buildCharacterPrompt 按当前档案组装，避免再退回「只差名字」的模板。
       let description = existing?.description || '';
-      const promptParts = [
-        `${s.name}，角色立绘设定图`,
-        '四视图身份资产：正面全身、90度侧面全身、背面全身、正面胸部以上脸部特写',
-        '完整服装造型，细节清晰',
-        '中性表情基线',
-        '纯白色背景，Studio Lighting，无阴影，专业设定图风格',
-        '双脚完全入镜，绝不裁切，横向多视图无分割线呈现',
-      ];
 
       if (libraryChar && !existing) {
         // 从角色库填充基本设定
@@ -1374,56 +1263,11 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
           libraryChar.accessories ? `配饰：${libraryChar.accessories}` : '',
         ].filter(Boolean);
         description = `引用自角色库\n${profileParts.join('\n')}`;
-
-        // 基于角色库设定生成视觉描述 prompt
-        const visualParts = [
-          libraryChar.gender || '',
-          libraryChar.age ? `${libraryChar.age}岁` : '',
-          libraryChar.hairstyle || '',
-          libraryChar.hairColor ? `${libraryChar.hairColor}头发` : '',
-          libraryChar.eyeColor ? `${libraryChar.eyeColor}眼睛` : '',
-          libraryChar.facialFeatures || '',
-          libraryChar.bodyType || '',
-        ].filter(Boolean);
-        if (visualParts.length > 0) {
-          promptParts.splice(1, 0, visualParts.join('，'));
-        }
-
-        // 服装描述（区分穿着和佩戴）
-        const wearingParts = [
-          libraryChar.top || '',
-          libraryChar.bottom || '',
-          libraryChar.shoes || '',
-          libraryChar.clothingStyle || '',
-        ].filter(Boolean);
-        if (wearingParts.length > 0) {
-          promptParts.splice(2, 0, `穿着${wearingParts.join('，')}`);
-        }
-        if (libraryChar.accessories) {
-          // 过滤道具类词汇
-          const propKeywords = ['手机', '电话', '武器', '刀', '剑', '枪', '工具', '书本', '包', '箱子'];
-          const accessories = libraryChar.accessories.split(/[，,、；;]/).filter(item => {
-            const trimmed = item.trim();
-            return trimmed && !propKeywords.some(keyword => trimmed.includes(keyword));
-          });
-          if (accessories.length > 0) {
-            promptParts.splice(3, 0, `佩戴${accessories.join('，')}`);
-          }
-        }
       }
 
-      promptParts.push('masterpiece, best quality, ultra detailed, 8k');
-      const prompt = promptParts.filter(Boolean).join(', ');
-
-      const negativePrompt = [
-        'low quality, blurry, distorted, deformed, watermark, text, signature',
-        'extra fingers, missing fingers, fused fingers, too many fingers',
-        'bad anatomy, bad proportions, missing limbs, extra limbs',
-        'cropped, out of frame, cut off',
-        'ugly, duplicate, morbid, mutilated',
-        'shadow, dark background, cluttered background',
-        'dynamic pose, action scene, environment, props',
-      ].join(', ');
+      const built = buildCharacterPrompt(s.name, libraryChar);
+      const prompt = built.prompt;
+      const negativePrompt = built.negativePrompt;
 
       const stableId = `${episode.id}-char-${s.name.replace(/\s+/g, '-')}`;
       const sourceLabel = libraryChar ? '引用自角色库' : '分镜提取';
@@ -1601,7 +1445,23 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
 
   const runGenerate = (id: string) => {
     if (getTaskByAsset(id)) return;
-    generate(id, { modelId: imageModelId, modelName: imageModelName });
+    const target = chars.find((c) => c.id === id);
+    // 生成前按「当前角色档案」重组 prompt：资产上存的只是上次派生时的快照，
+    // 设定补全后再用旧快照重出图，出来的还是同一张脸。
+    const profile = target
+      ? projectCharacters.find((pc) => pc.id === target.projectCharacterId) ??
+        projectCharacters.find((pc) => pc.name === target.name)
+      : undefined;
+    const built = target ? buildCharacterPrompt(target.name, profile) : null;
+    if (target && built) {
+      upsertAssets([{ ...target, prompt: built.prompt, negativePrompt: built.negativePrompt }]);
+    }
+    generate(id, {
+      modelId: imageModelId,
+      modelName: imageModelName,
+      prompt: built?.prompt,
+      negativePrompt: built?.negativePrompt,
+    });
   };
 
   const runBatch = () => {
@@ -2382,7 +2242,8 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
                                 onClick={() => {
                                   // 引用项目级角色到单集
                                   const stableId = `${episode.id}-char-${pc.name.replace(/\s+/g, '-')}`;
-                                  const prompt = generatePromptFromProjectCharacter(pc);
+                                  const built = buildCharacterPrompt(pc.name, pc);
+                                  const prompt = built.prompt;
                                   upsertAssets([{
                                     id: stableId,
                                     projectId: episode.projectId,
@@ -2398,13 +2259,13 @@ export default function CharacterStage({ episode }: { episode: Episode }) {
                                     versions: [{
                                       version: 1,
                                       prompt,
-                                      negativePrompt: generateNegativePrompt(),
+                                      negativePrompt: built.negativePrompt,
                                       sha256: '',
                                       status: 'DRAFT' as const,
                                       createdAt: Date.now(),
                                     }],
                                     prompt,
-                                    negativePrompt: generateNegativePrompt(),
+                                    negativePrompt: built.negativePrompt,
                                     model: '',
                                     stale: false,
                                     createdAt: Date.now(),

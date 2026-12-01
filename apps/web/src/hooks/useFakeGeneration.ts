@@ -24,7 +24,7 @@ export function useFakeGeneration() {
 
   // 任务成功但本地没有图（刷新过、或失败后由服务端补交付）→ 回填为候选版本，让用户评审。
   const recoverResults = useCallback((items: ServerTask[]) => {
-    for (const { taskId, assetId, url, nameHint, episodeId, projectId } of collectRecoveredResults(items)) {
+    for (const { taskId, assetId, url, nameHint } of collectRecoveredResults(items)) {
       if (recoveredTasks.current.has(taskId)) continue;
       const assets = useAssetStore.getState().assets;
       const hasImage = (item: (typeof assets)[number]) =>
@@ -37,40 +37,12 @@ export function useFakeGeneration() {
           ? assets.find((item) => item.kind === 'character' && item.name === nameHint && !hasImage(item))
           : undefined);
       if (!asset) {
-        // 连同名资产都没有（本地资产库被清空过）：按任务里的剧集/角色名把角色资产补出来，
-        // 否则服务端已经有图，页面上却一个角色都没有。
-        if (!nameHint || !episodeId || !projectId) continue;
-        const id = `${episodeId}-char-${nameHint}`;
-        useAssetStore.getState().upsertAssets([{
-          id,
-          projectId,
-          episodeId,
-          kind: 'character',
-          name: nameHint,
-          description: '',
-          scope: 'episode',
-          sourceScene: '从任务结果恢复',
-          currentVersion: 1,
-          versions: [{
-            version: 1,
-            prompt: nameHint,
-            negativePrompt: '',
-            imageUrl: url,
-            sha256: `recovered-${taskId}`,
-            status: 'DRAFT',
-            createdAt: Date.now(),
-          }],
-          prompt: nameHint,
-          negativePrompt: '',
-          imageUrl: url,
-          status: 'DRAFT',
-          model: 'recovered-from-task',
-          stale: false,
-          createdAt: Date.now(),
-          source: 'local',
-        }]);
+        // 找不到对应资产就到此为止：服务端资产行由 loadAssetsFromServer 落地。
+        // 这里**绝不能**再按名字造一条新资产——之前那么做会在页面刚打开、
+        // 服务端列表还没回来时抢先建出 `${episodeId}-char-${名字}` 的壳子：
+        // prompt 只有名字、没有设定，于是同一角色出现两张卡，还会被当成
+        // 下次生成的底稿（画面自然全都长一个样）。
         recoveredTasks.current.add(taskId);
-        toast.success(`已恢复「${nameHint}」的生成结果，请评审`);
         continue;
       }
       // 已有图（含已评审的 canonical 或本次会话已写入的候选）就不再覆盖。
@@ -130,7 +102,7 @@ export function useFakeGeneration() {
   );
 
   const generate = useCallback(
-    async (assetId: string, opts?: { modelId?: string; modelName?: string }) => {
+    async (assetId: string, opts?: { modelId?: string; modelName?: string; prompt?: string; negativePrompt?: string }) => {
       const assetState = useAssetStore.getState?.();
       const asset = assetState?.assets?.find((item) => item.id === assetId);
       if (!asset || getTaskByAsset(assetId) || pendingAssets.current.has(assetId)) return;
@@ -156,7 +128,10 @@ export function useFakeGeneration() {
         }
         // 风格 prompt 优先，缺省用 description
         const stylePrompt = (style?.prompt?.trim() || style?.description?.trim());
-        const finalPrompt = stylePrompt ? `${asset.prompt}, ${stylePrompt}` : asset.prompt;
+        // 调用方可传入"按当前角色档案实时组装"的 prompt：资产上那份是上次派生时的快照，
+        // 设定改过之后再用旧快照重出图，四张脸只会继续长一样。
+        const basePrompt = opts?.prompt?.trim() || asset.prompt;
+        const finalPrompt = stylePrompt ? `${basePrompt}, ${stylePrompt}` : basePrompt;
 
         const genRes = await api.generate({
           modelId: opts.modelId,

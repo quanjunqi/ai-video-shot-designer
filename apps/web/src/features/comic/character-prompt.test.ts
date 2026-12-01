@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { buildCharacterPrompt } from './character-prompt';
+
+/**
+ * 回归：四个角色生成出来的立绘长得一模一样。
+ * 原因是 prompt 只有「名字 + 四视图模板」，去掉名字后完全一致。
+ * 现在要求：档案里有什么就写什么；档案为空也必须带"必须与其他角色不同"的约束。
+ */
+describe('buildCharacterPrompt', () => {
+  it('档案齐全时把外貌与服装写进 prompt', () => {
+    const { prompt, hasAppearance } = buildCharacterPrompt('老周', {
+      gender: '男',
+      age: '68',
+      identity: '拾荒老人',
+      hairstyle: '稀疏白发贴头',
+      facialFeatures: '深法令纹、眼窝深',
+      top: '洗白旧夹克',
+      bodyType: '佝偻瘦小',
+    });
+    expect(hasAppearance).toBe(true);
+    expect(prompt).toContain('老周');
+    expect(prompt).toContain('68岁');
+    expect(prompt).toContain('拾荒老人');
+    expect(prompt).toContain('稀疏白发贴头');
+    expect(prompt).toContain('洗白旧夹克');
+    expect(prompt).toContain('禁止复用同一张脸');
+  });
+
+  it('档案为空时也要有区分度约束，不能只给名字', () => {
+    const { prompt, hasAppearance } = buildCharacterPrompt('跟班甲');
+    expect(hasAppearance).toBe(false);
+    expect(prompt.length).toBeGreaterThan('跟班甲，角色立绘设定图'.length);
+    expect(prompt).toContain('有辨识度');
+    expect(prompt).toContain('通用路人脸');
+  });
+
+  it('两个不同角色的 prompt 不能只差名字', () => {
+    const a = buildCharacterPrompt('跟班甲', { gender: '男', age: '30', bodyType: '壮硕', hairstyle: '寸头' });
+    const b = buildCharacterPrompt('跟班乙', { gender: '男', age: '26', bodyType: '瘦高', hairstyle: '低马尾' });
+    const stripA = a.prompt.replace('跟班甲', '');
+    const stripB = b.prompt.replace('跟班乙', '');
+    expect(stripA).not.toEqual(stripB);
+    expect(a.prompt).toContain('壮硕');
+    expect(b.prompt).toContain('瘦高');
+  });
+
+  it('负面词包含反同脸约束', () => {
+    const { negativePrompt } = buildCharacterPrompt('陈默');
+    expect(negativePrompt).toContain('same face as other characters');
+    expect(negativePrompt).toContain('identical character design');
+  });
+
+  it('纯数字年龄自动补「岁」，已带单位的原样保留', () => {
+    expect(buildCharacterPrompt('甲', { age: '30' }).prompt).toContain('30岁');
+    expect(buildCharacterPrompt('乙', { age: '中年' }).prompt).toContain('中年');
+  });
+});

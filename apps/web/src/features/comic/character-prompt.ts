@@ -1,0 +1,113 @@
+import type { ProjectCharacter } from '@/types';
+
+/**
+ * 角色立绘 prompt 组装。
+ *
+ * 为什么单独抽出来：之前 prompt 是「分镜派生」时写死在资产上的，
+ * 只有「角色名，角色立绘设定图, 四视图…」这一套模板，四张图只差名字，
+ * 生成出来自然是同一张脸（跟班甲/跟班乙/老周/陈默长得一模一样就是这个原因）。
+ *
+ * 现在改为「生成时按当前角色档案组装」：档案里有什么就写什么；
+ * 档案是空的就明确要求按身份构造独特外形，并压掉"复制脸"。
+ */
+
+const VIEW_TEMPLATE = [
+  '四视图身份资产：正面全身、90度侧面全身、背面全身、正面胸部以上脸部特写',
+  '完整服装造型，细节清晰',
+  '中性表情基线',
+  '纯白色背景，Studio Lighting，无阴影，专业设定图风格',
+  '双脚完全入镜，绝不裁切，横向多视图无分割线呈现',
+];
+
+const BASE_NEGATIVE = [
+  'low quality, blurry, distorted, deformed, watermark, text, signature',
+  'extra fingers, missing fingers, fused fingers, too many fingers',
+  'bad anatomy, bad proportions, missing limbs, extra limbs',
+  'cropped, out of frame, cut off',
+  'ugly, duplicate, morbid, mutilated',
+  'shadow, dark background, cluttered background',
+  'dynamic pose, action scene, environment, props',
+];
+
+/** 同脸/同设计的压制词：这是"角色全都长一样"的直接对策。 */
+const ANTI_CLONE_NEGATIVE = [
+  'same face as other characters, identical character design, clone face, twin, reused character design',
+  'generic face, same hairstyle as another character, uniform appearance',
+];
+
+type Profile = Partial<ProjectCharacter>;
+
+type Slot = [label: string, value: string | undefined];
+
+function filled(slots: Slot[]): string[] {
+  return slots
+    .filter(([, value]) => typeof value === 'string' && value.trim().length > 0)
+    .map(([label, value]) => (label ? `${label}：${value!.trim()}` : value!.trim()));
+}
+
+function normalizeAge(age?: string): string | undefined {
+  const value = age?.trim();
+  if (!value) return undefined;
+  return /^\d+$/.test(value) ? `${value}岁` : value;
+}
+
+/** 外貌：先定人（性别/年龄/身份/脸/发型/体型），后定衣。 */
+export function describeAppearance(profile: Profile): string[] {
+  return filled([
+    ['性别', profile.gender],
+    ['年龄', normalizeAge(profile.age)],
+    ['身份', profile.identity],
+    ['体型', profile.bodyType],
+    ['发型', profile.hairstyle],
+    ['发色', profile.hairColor],
+    ['瞳色', profile.eyeColor],
+    ['脸部特征', profile.facialFeatures],
+    ['特殊标记', profile.specialMarks],
+    ['肤质', profile.skinTexture],
+  ]);
+}
+
+export function describeOutfit(profile: Profile): string[] {
+  return filled([
+    ['上装', profile.top],
+    ['下装', profile.bottom],
+    ['鞋子', profile.shoes],
+    ['服装风格', profile.clothingStyle],
+    ['配饰', profile.accessories],
+  ]);
+}
+
+export interface CharacterPromptResult {
+  prompt: string;
+  negativePrompt: string;
+  /** 档案里是否有任何可用于区分外形的字段。 */
+  hasAppearance: boolean;
+}
+
+export function buildCharacterPrompt(name: string, profile?: Profile | null): CharacterPromptResult {
+  const parts: string[] = [`${name}，角色立绘设定图`];
+
+  const appearance = profile ? describeAppearance(profile) : [];
+  const outfit = profile ? describeOutfit(profile) : [];
+
+  if (appearance.length > 0) parts.push(`外貌设定：${appearance.join('，')}`);
+  if (outfit.length > 0) parts.push(`服装设定：${outfit.join('，')}`);
+
+  parts.push(...VIEW_TEMPLATE);
+
+  if (appearance.length === 0 && outfit.length === 0) {
+    // 没有任何外形信息：要求"造"一个有辨识度的人，而不是套默认脸。
+    parts.push(
+      '按角色身份与年龄层次构造有辨识度的个人外形：脸型、五官比例、发型、体型、服装至少四项给出明确选择',
+      '不使用通用路人脸，不与同片其他角色共用同一套外形设计',
+    );
+  } else {
+    parts.push('五官、年龄、体型、发型与同片其他角色明显不同，禁止复用同一张脸');
+  }
+
+  return {
+    prompt: parts.filter(Boolean).join(', '),
+    negativePrompt: [...BASE_NEGATIVE, ...ANTI_CLONE_NEGATIVE].join(', '),
+    hasAppearance: appearance.length > 0 || outfit.length > 0,
+  };
+}

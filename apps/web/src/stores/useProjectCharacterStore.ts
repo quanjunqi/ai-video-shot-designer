@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ProjectCharacter, ProjectCharacterForm } from '@/types';
+import { buildCharacterPrompt } from '@/features/comic/character-prompt';
 import { api } from '@/lib/api/client';
 import type { ServerProjectCharacter } from '@/lib/api/client';
 
@@ -23,47 +24,12 @@ export function buildCharacterReferencePrompt(
   visualStyle?: string,
   aspectRatio: string = '9:16'
 ): { prompt: string; negativePrompt: string } {
-  const parts: string[] = [`${char.name}，角色立绘设定图`];
+  // 外形与服装段落统一由 buildCharacterPrompt 组装，
+  // 避免「角色库一处模板、单集资产另一处模板」互相漂移后又退回同一张脸。
+  const built = buildCharacterPrompt(char.name, char);
+  const parts: string[] = [built.prompt];
 
-  // 基本身份（性别+年龄+身份职业）
-  const identityParts = [
-    char.gender || '',
-    char.age ? (char.age.includes('岁') ? char.age : `${char.age}岁`) : '',
-    char.identity || '',
-  ].filter(Boolean);
-  if (identityParts.length > 0) parts.push(identityParts.join('，'));
-
-  // 外貌特征（发型+瞳色+面部+体型+皮肤+特殊标记）
-  const visualParts = [
-    char.hairstyle || '',
-    char.eyeColor ? `${char.eyeColor}瞳色` : '',
-    char.facialFeatures || '',
-    char.bodyType || '',
-    char.skinTexture || '',
-    char.specialMarks || '',
-  ].filter(Boolean);
-  if (visualParts.length > 0) parts.push(visualParts.join('，'));
-
-  // 穿着（上装+下装+鞋子+风格配饰）
-  const wearingParts = [
-    char.top || '',
-    char.bottom || '',
-    char.shoes || '',
-    char.clothingStyle || '',
-  ].filter(Boolean);
-  if (wearingParts.length > 0) parts.push(`穿着${wearingParts.join('，')}`);
-
-  // 表演基调（中性表情基线参考）
-  if (char.performance) {
-    parts.push(`表演基调：${char.performance}`);
-  }
-
-  // 四视图设定图规范
-  parts.push('四视图身份资产：正面全身、90度侧面全身、背面全身、正面胸部以上脸部特写');
-  parts.push('完整服装造型，细节清晰');
-  parts.push('中性表情基线');
-  parts.push('纯白色背景，Studio Lighting，无阴影，专业设定图风格');
-  parts.push('双脚完全入镜，绝不裁切，横向多视图无分割线呈现');
+  // 设定图额外的出图规范（文字/视图分隔）
   parts.push('画面中绝对不出现任何文字、标签、标注、字母、数字、水印');
   parts.push('视图之间仅用留白分隔，不添加任何文字说明或视图名称标签');
 
@@ -78,14 +44,10 @@ export function buildCharacterReferencePrompt(
   parts.push('masterpiece, best quality, ultra detailed, 8k');
 
   const negativePrompt = [
-    'low quality, blurry, distorted, deformed, watermark, text, signature, label, annotation, caption, letter, number, word, font, typography, writing',
-    'extra fingers, missing fingers, fused fingers, too many fingers',
-    'bad anatomy, bad proportions, missing limbs, extra limbs',
-    'cropped, out of frame, cut off',
-    'ugly, duplicate, morbid, mutilated',
-    'shadow, dark background, cluttered background',
-    'dynamic pose, action scene, environment, props',
-  ].join(', ');
+    built.negativePrompt,
+    'label, annotation, caption, letter, number, word, font, typography, writing',
+    'multiple characters, group photo, crowd',
+  ].filter(Boolean).join(', ');
 
   return { prompt: parts.filter(Boolean).join(', '), negativePrompt };
 }
