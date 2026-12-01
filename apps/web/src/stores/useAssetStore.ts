@@ -418,10 +418,39 @@ export const useAssetStore = create<AssetState>()(
           const { items } = await api.listEpisodeAssets(projectId, episodeId);
           if (items && items.length > 0) {
             const serverAssets = items.map(episodeAssetFromServer);
-            set((s) => {
-              const rest = s.assets.filter((a) => a.episodeId !== episodeId);
-              return { assets: [...rest, ...serverAssets] };
+            const localForEpisode = get().assets.filter((a) => a.episodeId === episodeId);
+            const carried = new Set<string>();
+            // 服务端只认它自己知道的版本：本地刚补交付的候选（保存还在防抖队列里，
+            // 或补交付后才回来）如果直接整条替换会被冲掉，用户看到的就是
+            // 「任务成功了、图也在服务端，卡片却还是旧的那张」。
+            const merged = serverAssets.map((server) => {
+              const local = localForEpisode.find((a) => a.id === server.id);
+              if (!local) return server;
+              const knownUrls = new Set(server.versions.map((v) => v.imageUrl));
+              const extra = local.versions.filter((v) => v.imageUrl && !knownUrls.has(v.imageUrl));
+              if (extra.length === 0) return server;
+              carried.add(server.id);
+              const base = server.versions.length;
+              const versions = [
+                ...server.versions,
+                ...extra.map((v, i) => ({ ...v, version: base + i + 1 })),
+              ];
+              const newest = versions[versions.length - 1];
+              return {
+                ...server,
+                versions,
+                currentVersion: newest.version,
+                prompt: newest.prompt,
+                negativePrompt: newest.negativePrompt,
+                imageUrl: newest.imageUrl,
+                status: newest.status,
+              };
             });
+            set((s) => ({
+              assets: [...s.assets.filter((a) => a.episodeId !== episodeId), ...merged],
+            }));
+            // 本地独有的版本要尽快回写，否则关掉页面就只剩本地缓存了。
+            carried.forEach((id) => debouncedSaveAsset(id));
           } else {
             // 后端为空但 localStorage 有数据：自动迁移
             const localAssets = get().getAssetsByEpisode(episodeId);
