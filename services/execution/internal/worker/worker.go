@@ -143,6 +143,10 @@ func executeJob(ctx context.Context, s job.Store, cat *catalog.Client, cred *cre
 			executeImageViaModelCenter(ctx, s, opts.ModelCenter, j)
 			return
 		}
+		if j.Kind == "video" {
+			executeVideoViaModelCenter(ctx, s, opts.ModelCenter, j)
+			return
+		}
 		Logger.Info("upstream: kind not migrated to model center yet, using legacy path", "job_id", j.ID, "kind", j.Kind)
 	}
 

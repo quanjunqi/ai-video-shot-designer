@@ -64,6 +64,9 @@ type Handler struct {
 	// GatewayImages 为真时图片生成也交给网关（EXECUTION_UPSTREAM=modelcenter 且配置了网关）。
 	// 为假时走本地目录的旧行为，便于回滚。
 	GatewayImages bool
+	// GatewayVideos 同上，只管视频。与图片分开是刻意的：视频的上游约束不同
+	// （参考图必须公网可达），出问题时能单独关掉视频而不影响已在跑的图片。
+	GatewayVideos bool
 }
 
 type Store interface {

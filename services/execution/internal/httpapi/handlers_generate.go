@@ -139,6 +139,13 @@ func (h Handler) generate(w http.ResponseWriter, r *http.Request) {
 			func(status, jobID, errMsg string) { writeAudit(status, nil, errMsg, jobID, "") })
 		return
 	}
+	// 视频同理，但走独立开关与独立 runtime 白名单：视频只接受 prompt/duration/resolution/
+	// 公网参考图与音频/seed，不接受宽高、张数、编辑或本地文件。
+	if h.GatewayVideos && in.Modality == "video" {
+		h.generateVideoViaGateway(w, r, ws, actor, in, projectID, episodeID,
+			func(status, jobID, errMsg string) { writeAudit(status, nil, errMsg, jobID, "") })
+		return
+	}
 
 	if h.Catalog == nil || h.Creds == nil || h.EngineClient == nil {
 		writeAudit("failed", nil, "execution engine not configured", "", "")

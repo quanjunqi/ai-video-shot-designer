@@ -69,6 +69,9 @@ type Config struct {
 	// 请求体带 model_code，等它支持按能力路由后这两项连同读取处一起删除。
 	ImageModelCode string
 	TextModelCode  string
+	// VideoModelCode 是「视频能力 → 模型标识」的部署配置；与图片分开（两者是不同的上游模型）。
+	// 任务里带了 model_code 时以任务为准，这一项只是没带时的兜底。
+	VideoModelCode string
 	// PublicBaseURL 是浏览器可达的应用根地址（如 https://qjqhs.fun）。modelcenter
 	// 分支把产物转存进 asset 后，要用它拼出前端能直接加载的绝对 URL。
 	PublicBaseURL string
@@ -98,6 +101,7 @@ func ConfigFromEnv() Config {
 		ModelGatewayURL: os.Getenv("MODEL_GATEWAY_BASE_URL"),
 		Upstream:        os.Getenv("EXECUTION_UPSTREAM"),
 		ImageModelCode:  os.Getenv("MODEL_GATEWAY_IMAGE_MODEL_CODE"),
+		VideoModelCode:  os.Getenv("MODEL_GATEWAY_VIDEO_MODEL_CODE"),
 		TextModelCode:   os.Getenv("MODEL_GATEWAY_TEXT_MODEL_CODE"),
 		PublicBaseURL:   os.Getenv("APP_PUBLIC_BASE_URL"),
 	}
@@ -281,6 +285,7 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 		workerOpts.ModelCenter = worker.ModelCenterOptions{
 			BaseURL:        cfg.ModelGatewayURL,
 			ImageModelCode: cfg.ImageModelCode,
+			VideoModelCode: cfg.VideoModelCode,
 			PublicBaseURL:  cfg.PublicBaseURL,
 			Creds:          credsClient,
 			// 模型中心是内网目标：不套 SSRF 防护（否则自断链路）；参考图 URL 由用户提供，
@@ -305,6 +310,8 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 		// 图片生成也走网关：仅在开启 modelcenter 执行且配置了网关地址时。
 		// 否则 503/旧行为，不把 job 交给解析不到模型的执行器。
 		GatewayImages: cfg.Upstream == worker.UpstreamModelCenter && cfg.ModelGatewayURL != "",
+		// 视频单独开关：上游约束不同（参考图必须公网可达），可独立关掉而不影响图片。
+		GatewayVideos: cfg.Upstream == worker.UpstreamModelCenter && cfg.ModelGatewayURL != "",
 	}
 	return &App{
 		cfg:           cfg,

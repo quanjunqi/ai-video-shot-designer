@@ -39,6 +39,8 @@ type ModelCenterOptions struct {
 	BaseURL string
 	// ImageModelCode 是「图片能力 → 模型标识」的部署配置：只用于发请求，不回显、不进日志。
 	ImageModelCode string
+	// VideoModelCode 是「视频能力 → 模型标识」的部署配置（与图片分开：两者是不同的上游模型）。
+	VideoModelCode string
 	// PublicBaseURL 是浏览器可达的应用根地址（如 https://qjqhs.fun），
 	// 用来把转存后的资产变成前端能直接 <img> 的绝对 URL。
 	PublicBaseURL string
@@ -138,7 +140,7 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 	// 已有 task id 说明是进程重启/重跑：只续查，不再提交。
 	if taskID != "" {
 		Logger.Info("modelcenter: resuming existing task", "job_id", j.ID, "gateway_task_id", taskID, "gateway_files", len(knownFiles))
-		mcAwaitResult(ctx, s, mc, client, j, taskID, runtime)
+		mcAwaitResult(ctx, s, mc, client, j, taskID, runtime, "image")
 		return
 	}
 
@@ -189,12 +191,13 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 		return
 	}
 	Logger.Info("modelcenter: image task accepted", "job_id", j.ID, "gateway_task_id", taskID, "operation", operation)
-	mcAwaitResult(ctx, s, mc, client, j, taskID, runtime)
+	mcAwaitResult(ctx, s, mc, client, j, taskID, runtime, "image")
 }
 
 // mcAwaitResult 轮询到终态并落盘。unknown 不判终态（要核实原任务）；
 // 等待超时也不重发——任务可能还在跑，重发就是重复计费。
-func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client *modelcenter.Client, j job.Job, taskID string, runtime map[string]interface{}) {
+// kind 决定产物怎么落（image/video）：只在交付这一步不同，提交与轮询完全一致。
+func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client *modelcenter.Client, j job.Job, taskID string, runtime map[string]interface{}, kind string) {
 	ticker := time.NewTicker(mc.pollInterval())
 	defer ticker.Stop()
 	for {
@@ -218,7 +221,7 @@ func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client
 		}
 		switch t.State {
 		case modelcenter.StateSucceeded:
-			mcDeliver(ctx, s, mc, client, j, taskID, t, runtime)
+			mcDeliver(ctx, s, mc, client, j, taskID, t, runtime, kind)
 			return
 		case modelcenter.StateFailed:
 			code := ""
@@ -239,7 +242,8 @@ func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client
 
 // mcDeliver 下载产物 → 转存 asset → 写结果。下载/转存失败都只影响交付，不影响「上游已成功」这个事实，
 // 因此失败文案明确要求「恢复交付，不要重发」。
-func mcDeliver(ctx context.Context, s mcStore, mc ModelCenterOptions, client *modelcenter.Client, j job.Job, taskID string, t modelcenter.ImageTask, runtime map[string]interface{}) {
+// kind=video 时落成视频资产并写 output.video_urls.N；图片仍写 output.image_urls.N。
+func mcDeliver(ctx context.Context, s mcStore, mc ModelCenterOptions, client *modelcenter.Client, j job.Job, taskID string, t modelcenter.ImageTask, runtime map[string]interface{}, kind string) {
 	if len(t.Files) == 0 {
 		mcFail(ctx, s, j, "modelcenter task succeeded but returned no files ("+taskID+")")
 		return
@@ -247,6 +251,10 @@ func mcDeliver(ctx context.Context, s mcStore, mc ModelCenterOptions, client *mo
 	if mc.Artifacts == nil {
 		mcFail(ctx, s, j, "modelcenter: asset client not configured; 上游已完成，请恢复交付而非重发")
 		return
+	}
+	keyPrefix := "output.image_urls.%d"
+	if kind == "video" {
+		keyPrefix = "output.video_urls.%d"
 	}
 	result := map[string]any{}
 	for i, f := range t.Files {
@@ -261,7 +269,7 @@ func mcDeliver(ctx context.Context, s mcStore, mc ModelCenterOptions, client *mo
 			ActorID:     "system:execution",
 			ProjectID:   j.ProjectID,
 			EpisodeID:   j.EpisodeID,
-			Kind:        "image",
+			Kind:        kind,
 			Name:        fmt.Sprintf("%s-%d", j.ID, i+1),
 		}, body, contentType)
 		if err != nil {
@@ -274,7 +282,7 @@ func mcDeliver(ctx context.Context, s mcStore, mc ModelCenterOptions, client *mo
 			mcFail(ctx, s, j, "modelcenter: build public url: "+err.Error())
 			return
 		}
-		result[fmt.Sprintf("output.image_urls.%d", i)] = url
+		result[fmt.Sprintf(keyPrefix, i)] = url
 	}
 
 	raw, err := json.Marshal(mcResultPayload{Runtime: runtime, Result: result})

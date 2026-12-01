@@ -134,6 +134,104 @@ func gatewayImageRuntime(input, parameters map[string]any) (map[string]any, stri
 	return runtime, ""
 }
 
+// generateVideoViaGateway 把一次视频请求落成 kind=video 的 job，返回 202。
+//
+// 与图片的差别在 runtime 白名单：视频只认 prompt / duration / resolution /
+// reference_image_urls / reference_audio_urls / seed。宽高、张数、编辑、蒙版、
+// 本地文件一律拒绝——上游工作流根本没有这些输入，收了就会在提交前悄悄丢掉。
+func (h Handler) generateVideoViaGateway(
+	w http.ResponseWriter,
+	r *http.Request,
+	ws, actor string,
+	in generateRequest,
+	projectID, episodeID string,
+	writeAudit func(status, jobID, errMsg string),
+) {
+	if strings.TrimSpace(in.ModelID) == "" {
+		writeAudit("failed", "", "modelId is required")
+		writeError(w, 422, "INVALID_GENERATE", "modelId is required")
+		return
+	}
+	runtime, missing := gatewayVideoRuntime(in.Input, in.Parameters)
+	if missing != "" {
+		writeAudit("failed", "", missing)
+		writeError(w, 422, "INVALID_GENERATE", missing)
+		return
+	}
+	runtime["model_code"] = strings.TrimSpace(in.ModelID)
+
+	payloadBytes, err := json.Marshal(map[string]any{
+		"modelId":  in.ModelID,
+		"runtime":  runtime,
+		"metadata": in.Metadata,
+	})
+	if err != nil {
+		writeAudit("failed", "", "marshal payload: "+err.Error())
+		writeError(w, 500, "JOB_CREATE_FAILED", "marshal payload: "+err.Error())
+		return
+	}
+	idempotencyKey := fmt.Sprintf("gen-%d-%d", time.Now().UnixNano(), os.Getpid())
+	j, _, err := h.Store.Create(r.Context(), ws, actor, job.Input{
+		Kind:           "video",
+		Label:          "视频生成",
+		IdempotencyKey: idempotencyKey,
+		ProjectID:      projectID,
+		EpisodeID:      episodeID,
+		IntentPayload:  payloadBytes,
+	})
+	if err != nil {
+		writeAudit("failed", "", err.Error())
+		writeError(w, 500, "JOB_CREATE_FAILED", err.Error())
+		return
+	}
+	writeAudit("queued", j.ID, "")
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"task_id":  j.ID,
+		"status":   j.Status,
+		"poll_url": "/internal/v1/tasks/" + j.ID,
+	})
+}
+
+// gatewayVideoRuntime 只搬视频契约里存在的键；缺参考图直接拒绝（工作流第 1 张是必填）。
+func gatewayVideoRuntime(input, parameters map[string]any) (map[string]any, string) {
+	runtime := map[string]any{}
+	prompt, _ := input["prompt"].(string)
+	if strings.TrimSpace(prompt) == "" {
+		return nil, "prompt is required"
+	}
+	if v := input["width"]; v != nil {
+		return nil, "video does not accept width/height"
+	}
+	if v := input["height"]; v != nil {
+		return nil, "video does not accept width/height"
+	}
+	if v := input["count"]; v != nil {
+		return nil, "video does not accept count (single clip only)"
+	}
+	runtime["prompt"] = prompt
+
+	pick := func(key string) any {
+		if v, ok := parameters[key]; ok {
+			return v
+		}
+		return input[key]
+	}
+	for _, key := range []string{"duration", "resolution", "seed"} {
+		if v := pick(key); v != nil {
+			runtime[key] = v
+		}
+	}
+	refs, _ := pick("reference_image_urls").([]any)
+	if len(refs) == 0 {
+		return nil, "reference_image_urls is required (at least 1 public http(s) url)"
+	}
+	runtime["reference_image_urls"] = refs
+	if audios, ok := pick("reference_audio_urls").([]any); ok && len(audios) > 0 {
+		runtime["reference_audio_urls"] = audios
+	}
+	return runtime, ""
+}
+
 // imageURLOf 取图片字段的 URL（字符串或 {url} 两种形状）。
 func imageURLOf(v any) string {
 	switch t := v.(type) {
