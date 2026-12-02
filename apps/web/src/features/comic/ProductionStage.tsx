@@ -721,33 +721,40 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                     <ImageIcon className="h-3 w-3 text-primary" />
                     静帧
                   </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={shot.keyframeStatus === 'running' || episode.status === 'done'}
-                    onClick={() => void genKeyframe(shot)}
-                  >
-                    {shot.keyframeStatus === 'running' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                    {shot.keyframeStatus === 'running' ? '生成中…' : shot.keyframeUrl ? '重新生成静帧' : '生成静帧'}
-                  </Button>
-                  {shot.keyframeStatus === 'ready' && (
+                  {/* 静帧只是出片前的闸门：Take 已采纳后就不该再让人确认一次静帧 */}
+                  {shot.takeStatus === 'accepted' ? (
+                    <span className="text-2xs text-success">已采纳 Take，静帧闸门已结清</span>
+                  ) : (
                     <>
-                      <Button type="button" size="sm" onClick={() => decideKeyframe(shot.id, true)}>
-                        <Check className="h-3.5 w-3.5" />
-                        确认静帧
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={shot.keyframeStatus === 'running' || episode.status === 'done'}
+                        onClick={() => void genKeyframe(shot)}
+                      >
+                        {shot.keyframeStatus === 'running' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                        {shot.keyframeStatus === 'running' ? '生成中…' : shot.keyframeUrl ? '重新生成静帧' : '生成静帧'}
                       </Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => decideKeyframe(shot.id, false)}>
-                        <X className="h-3.5 w-3.5" />
-                        退回
-                      </Button>
+                      {shot.keyframeStatus === 'ready' && (
+                        <>
+                          <Button type="button" size="sm" onClick={() => decideKeyframe(shot.id, true)}>
+                            <Check className="h-3.5 w-3.5" />
+                            确认静帧
+                          </Button>
+                          <Button type="button" size="sm" variant="outline" onClick={() => decideKeyframe(shot.id, false)}>
+                            <X className="h-3.5 w-3.5" />
+                            退回
+                          </Button>
+                        </>
+                      )}
+                      {shot.keyframeStatus === 'confirmed' && (
+                        <span className="text-2xs text-success">静帧已确认（缩略图可点开放大）</span>
+                      )}
+                      {!shot.keyframeUrl && shot.keyframeStatus !== 'running' && (
+                        <span className="text-2xs text-muted-foreground">先看一眼画面再花钱拍视频</span>
+                      )}
                     </>
-                  )}
-                  {shot.keyframeStatus === 'confirmed' && (
-                    <span className="text-2xs text-success">静帧已确认（缩略图可点开放大）</span>
-                  )}
-                  {!shot.keyframeUrl && shot.keyframeStatus !== 'running' && (
-                    <span className="text-2xs text-muted-foreground">先看一眼画面再花钱拍视频</span>
                   )}
                 </div>
 
