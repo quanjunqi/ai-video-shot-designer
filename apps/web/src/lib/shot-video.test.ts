@@ -151,4 +151,31 @@ describe('buildVideoGeneratePayload', () => {
     expect(payload.input).not.toHaveProperty('width');
     expect(payload.input).not.toHaveProperty('count');
   });
+
+  // 视频任务曾经因为没带归属，上游已生成成片、落盘时才 422（白花钱）。
+  it('带 metadata 归属时原样透传，不带就不出现该键', () => {
+    const withMeta = buildVideoGeneratePayload({
+      modelCode: 'h3-video-ref',
+      prompt: '中景，推门进入',
+      durationSeconds: 8,
+      aspect: '16:9',
+      referenceImageUrls: ['https://cdn.example.com/a.png'],
+      metadata: { product: 'comic', project_id: 'proj_1', episode_id: 'proj_1-ep-1', shot_id: 'u1' },
+    });
+    expect(withMeta.metadata).toEqual({
+      product: 'comic',
+      project_id: 'proj_1',
+      episode_id: 'proj_1-ep-1',
+      shot_id: 'u1',
+    });
+
+    const without = buildVideoGeneratePayload({
+      modelCode: 'h3-video-ref',
+      prompt: '中景，推门进入',
+      durationSeconds: 8,
+      aspect: '16:9',
+      referenceImageUrls: ['https://cdn.example.com/a.png'],
+    });
+    expect(without).not.toHaveProperty('metadata');
+  });
 });

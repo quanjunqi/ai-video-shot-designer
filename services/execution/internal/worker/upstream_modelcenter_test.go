@@ -173,6 +173,7 @@ func imageJob(payload string) job.Job {
 		Kind:          "image",
 		WorkspaceID:   "ws_1",
 		ProjectID:     "p_1",
+		EpisodeID:     "e_1",
 		IntentPayload: json.RawMessage(payload),
 	}
 }
@@ -394,6 +395,21 @@ func TestModelCenterSubmitUnknownStateStopsSpinning(t *testing.T) {
 	}
 	if submits := atomic.LoadInt32(&h.submits); submits != 1 {
 		t.Fatalf("只能提交一次，实际 %d", submits)
+	}
+}
+
+// 没有项目/剧集归属就连提交都不该发：否则上游生成完、落盘时才失败（视频白花钱）。
+func TestModelCenterMissingOwnershipFailsBeforeSubmit(t *testing.T) {
+	h := newMCHarness(t, func(*ModelCenterOptions) {}, nil)
+	j := imageJob(`{"runtime":{"prompt":"p"}}`)
+	j.EpisodeID = ""
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, j)
+	done, ok, _, msg := h.store.snapshot()
+	if !done || ok || !strings.Contains(msg, "project_id") {
+		t.Fatalf("缺归属应在提交前失败，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+	if submits := atomic.LoadInt32(&h.submits); submits != 0 {
+		t.Fatalf("缺归属时不应提交，实际 %d 次", submits)
 	}
 }
 

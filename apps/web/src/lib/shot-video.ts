@@ -104,6 +104,8 @@ export interface VideoPayloadInput {
   aspect?: string;
   referenceImageUrls: string[];
   seed?: number;
+  /** 产物归属：不带给执行服务，产物就没有项目/剧集可落盘（上游会白跑一趟）。 */
+  metadata?: { product: string; project_id: string; episode_id: string; shot_id?: string };
 }
 
 /** 组装 `/api/v1/generate` 的视频请求体（纯函数，便于单测与复用）。 */
@@ -119,5 +121,6 @@ export function buildVideoGeneratePayload(input: VideoPayloadInput) {
       reference_image_urls: input.referenceImageUrls,
       ...(input.seed === undefined ? {} : { seed: input.seed }),
     },
+    ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
   };
 }

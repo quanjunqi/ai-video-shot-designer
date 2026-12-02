@@ -102,6 +102,12 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 		mcFail(ctx, s, j, "modelcenter: job has no workspace_id")
 		return
 	}
+	// 产物要落进本项目/本集的资产库：没归属就没法落，也不能先花钱再失败
+	// （真实事故：视频任务 project_id 为空，上游已生成 2.3MB 成片，落盘时才 422）。
+	if strings.TrimSpace(j.ProjectID) == "" || strings.TrimSpace(j.EpisodeID) == "" {
+		mcFail(ctx, s, j, "内部错误：任务缺少 project_id/episode_id，生成结果无处落盘。请在视频生产页重新发起（勿在此任务上重试）")
+		return
+	}
 	var payload jobPayload
 	if len(j.IntentPayload) > 0 && string(j.IntentPayload) != "null" {
 		if err := json.Unmarshal(j.IntentPayload, &payload); err != nil {

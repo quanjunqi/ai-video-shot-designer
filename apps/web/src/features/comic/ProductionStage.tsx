@@ -307,6 +307,12 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
       durationSeconds: unit?.durationSeconds ?? target.maxUnitSeconds,
       aspect: project?.aspectRatio,
       referenceImageUrls: refs,
+      metadata: {
+        product: 'comic',
+        project_id: projectId,
+        episode_id: episode.id,
+        shot_id: shot.id,
+      },
     });
 
     const jobId = enqueue({
