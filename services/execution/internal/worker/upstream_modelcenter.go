@@ -261,11 +261,12 @@ func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client
 				code = *t.ErrorCode
 			}
 			// 连不上上游（请求没写出去）：上游没收到、没计费，可以放心重来。
-			// 上游链路实测有 1/3 概率连不上，这里自动重试（重试带 attempt 后缀的幂等键，
-			// 见 submitIdempotencyKey），别让用户每点三次就撞一次失败。
+			// 实测这条链路是「成串抖动」：要么连得上，要么连续几十秒连不上
+			// （2026-12-02 探针 5 次里 1 次 dial 5s 超时），所以重试不能挤在一起，
+			// 要按 mcConnectBackoff 拉开到约 1 分钟，让抖动窗口过去。
 			if code == "UPSTREAM_CONNECT_FAILED" {
 				if j.Attempt < mcConnectRetryLimit {
-					mcRetry(ctx, s, j, "模型中心连不上上游（请求未发出、未计费），自动重试")
+					mcRetryAfter(ctx, s, j, "模型中心连不上上游（请求未发出、未计费），自动重试", mcConnectRetryDelay(j.Attempt))
 					return
 				}
 				mcFail(ctx, s, j, "模型中心连不上上游（请求未发出、未计费），重试 "+strconv.Itoa(j.Attempt)+" 次仍失败，可直接重新生成")
@@ -641,7 +642,23 @@ func mcFail(ctx context.Context, s mcStore, j job.Job, msg string) {
 }
 
 // mcConnectRetryLimit：连不上上游（请求根本没发出、没计费）时的自动重试上限。
-const mcConnectRetryLimit = 3
+// 与提交前上传等差距很大：链路抖动是成串出现的，3 次挤在 30 秒内根本跨不过去。
+const mcConnectRetryLimit = 6
+
+// mcConnectBackoff：连不上上游时的等待梯度（第 1 次失败后等 3s，依次递增），
+// 总窗口约 70 秒，足以跨过现场观测到的一分钟内成串失败。
+var mcConnectBackoff = []time.Duration{3 * time.Second, 6 * time.Second, 12 * time.Second, 20 * time.Second, 30 * time.Second}
+
+// mcConnectRetryDelay 返回第 attempt 次失败后应等待的时长；超出梯度表取最后一档。
+func mcConnectRetryDelay(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	if attempt > len(mcConnectBackoff) {
+		return mcConnectBackoff[len(mcConnectBackoff)-1]
+	}
+	return mcConnectBackoff[attempt-1]
+}
 
 // submitIdempotencyKey 首次提交用 Job ID；只有「确定没提交成功」的重试才换
 // 带 attempt 后缀的键，避免拿回网关里那条已经终态失败的任务。
@@ -656,13 +673,19 @@ func submitIdempotencyKey(j job.Job) string {
 func mcRetry(ctx context.Context, s mcStore, j job.Job, msg string) {
 	cfg := job.DefaultRetryConfig()
 	backoff := cfg.Backoff(j.Attempt, nil)
+	mcRetryAfter(ctx, s, j, msg, backoff)
+}
+
+// mcRetryAfter 与 mcRetry 相同，但由调用方指定等待时长（连不上上游时用固定梯度，
+// 而不是指数退避：抖动窗口只有一两分钟，指数退避会先浪费在 5s/10s 上，后面又跳太远）。
+func mcRetryAfter(ctx context.Context, s mcStore, j job.Job, msg string, backoff time.Duration) {
 	retried, err := s.FailOrRetry(ctx, j.ID, msg, backoff.Seconds())
 	if err != nil {
 		mcFail(ctx, s, j, msg)
 		return
 	}
 	if retried {
-		Logger.Warn("modelcenter: retry later (submit not attempted)", "job_id", j.ID, "attempt", j.Attempt, "reason", msg)
+		Logger.Warn("modelcenter: retry later (submit not attempted)", "job_id", j.ID, "attempt", j.Attempt, "wait", backoff.String(), "reason", msg)
 		return
 	}
 	// 重试耗尽：FailOrRetry 已把任务转入死信，这里不再重复写终态。

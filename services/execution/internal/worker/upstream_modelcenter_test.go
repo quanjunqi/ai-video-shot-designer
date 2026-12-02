@@ -550,6 +550,30 @@ func TestModelCenterConnectFailureExhaustedIsHonest(t *testing.T) {
 	}
 }
 
+// 连不上上游的退避必须是「拉开的总窗口」，而不是 3 次挤在 30 秒内：
+// 现场抖动是成串的，短窗口会连续撞同一段断网。
+func TestConnectRetryBackoffSpansRoughlyOneMinute(t *testing.T) {
+	if mcConnectRetryLimit != len(mcConnectBackoff)+1 {
+		t.Fatalf("重试上限应与退避表配套：limit=%d backoff=%d", mcConnectRetryLimit, len(mcConnectBackoff))
+	}
+	if got := mcConnectRetryDelay(1); got != 3*time.Second {
+		t.Fatalf("第 1 次失败后应等 3s，得到 %v", got)
+	}
+	if got := mcConnectRetryDelay(len(mcConnectBackoff)); got != 30*time.Second {
+		t.Fatalf("最后一档应封顶 30s，得到 %v", got)
+	}
+	if got := mcConnectRetryDelay(99); got != 30*time.Second {
+		t.Fatalf("超出梯度表应取最后一档，得到 %v", got)
+	}
+	var total time.Duration
+	for i := 1; i < mcConnectRetryLimit; i++ {
+		total += mcConnectRetryDelay(i)
+	}
+	if total < 60*time.Second || total > 90*time.Second {
+		t.Fatalf("总退避窗口应约 1 分钟，实际 %v", total)
+	}
+}
+
 // 幂等键只在重试时换：首次仍是 Job ID，保证「同一 Job 首投」不产生两个网关任务。
 func TestSubmitIdempotencyKeyOnlyChangesOnRetry(t *testing.T) {
 	j := imageJob(`{"runtime":{"prompt":"p"}}`)
