@@ -177,8 +177,9 @@ func imageJob(payload string) job.Job {
 	}
 }
 
-// 主路径：参考图先上传拿 file_id → 提交用 edit + reference_file_ids → 轮询到 succeeded →
+// 主路径：参考图先上传拿 file_id → 提交用 generate + reference_file_ids → 轮询到 succeeded →
 // 下载 → 转存 → 结果里是浏览器可达的绝对 URL，且不出现 modelId（应用不感知模型）。
+// 注意：带参考图是「生成」不是「编辑」——网关的 edit 只收 source_file_id，不收参考图。
 func TestModelCenterImageHappyPath(t *testing.T) {
 	var refURL string
 	h := newMCHarness(t, func(o *ModelCenterOptions) {}, func(w http.ResponseWriter, r *http.Request, h *mcHarness) {
@@ -212,8 +213,8 @@ func TestModelCenterImageHappyPath(t *testing.T) {
 	if got := atomic.LoadInt32(&h.submits); got != 1 {
 		t.Fatalf("提交次数 = %d，应为 1", got)
 	}
-	if h.submitBody["model_code"] != "img-code" || h.submitBody["operation"] != "edit" {
-		t.Fatalf("提交体 = %+v", h.submitBody)
+	if h.submitBody["model_code"] != "img-code" || h.submitBody["operation"] != "generate" {
+		t.Fatalf("提交体 = %+v（带参考图必须走 generate，走 edit 会被网关拒绝）", h.submitBody)
 	}
 	in, _ := h.submitBody["input"].(map[string]any)
 	if in["aspect_ratio"] != "16:9" || in["prompt"] != "雾夜钟楼" {
@@ -238,6 +239,51 @@ func TestModelCenterImageHappyPath(t *testing.T) {
 	_ = json.Unmarshal(raw, &probe)
 	if _, exists := probe["modelId"]; exists {
 		t.Fatal("结果里不应出现 modelId（应用不感知模型）")
+	}
+}
+
+// 原图编辑：只带 source_image（不带参考图）时必须发 edit + source_file_id，
+// 这是网关契约里「基于一张原图改」的唯一合法形状。
+func TestModelCenterSourceImageUsesEdit(t *testing.T) {
+	h := newMCHarness(t, func(o *ModelCenterOptions) {}, func(w http.ResponseWriter, r *http.Request, h *mcHarness) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/tasks/t-1") {
+			_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"failed","error_code":"STOP_FOR_TEST"}`)
+			return
+		}
+		t.Errorf("modelcenter: unexpected %s %s", r.Method, r.URL.Path)
+	})
+	j := imageJob(`{"runtime":{"prompt":"改一下","source_image":"data:image/png;base64,` + b64("SRC") + `"}}`)
+
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, j)
+
+	if h.submitBody["operation"] != "edit" {
+		t.Fatalf("只带原图必须走 edit，提交体 = %+v", h.submitBody)
+	}
+	in, _ := h.submitBody["input"].(map[string]any)
+	if in["source_file_id"] == "" || in["source_file_id"] == nil {
+		t.Fatalf("edit 必须带 source_file_id，input = %+v", in)
+	}
+}
+
+// 原图 + 参考图同时出现：网关两条路互斥（edit 不收参考图，generate 不收原图）。
+// 必须在提交前就明确失败，既不静默丢参数，也不让上游白跑一次。
+func TestModelCenterSourceAndReferenceRejectedBeforeSubmit(t *testing.T) {
+	h := newMCHarness(t, func(o *ModelCenterOptions) {}, func(w http.ResponseWriter, _ *http.Request, _ *mcHarness) {
+		t.Error("不应提交：原图与参考图互斥，必须在提交前失败")
+		w.WriteHeader(500)
+	})
+	j := imageJob(`{"runtime":{"prompt":"p","source_image":"data:image/png;base64,` + b64("SRC") +
+		`","reference_images":[{"url":"data:image/png;base64,` + b64("REF") + `"}]}}`)
+
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, j)
+
+	if got := atomic.LoadInt32(&h.submits); got != 0 {
+		t.Fatalf("提交次数 = %d，必须为 0", got)
+	}
+	done, ok, _, msg := h.store.snapshot()
+	if !done || ok || !strings.Contains(msg, "不能同时带原图与参考图") {
+		t.Fatalf("应落失败并说明互斥，得到 done=%v ok=%v msg=%q", done, ok, msg)
 	}
 }
 

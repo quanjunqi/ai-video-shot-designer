@@ -168,8 +168,16 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 		}
 	}
 
+	// 网关契约里「编辑」与「参考生成」是两条互斥的路：
+	//   edit     = 基于一张原图改（只收 source_file_id，**不接受**参考图）
+	//   generate = 带参考图生成新图（收 reference_file_ids，上限由模型配置的 reference_max 决定）
+	// 参考图不是原图：以前只要带参考图就发 edit，会被网关按「模型未开放编辑或原图参数不正确」拒掉。
 	operation := "generate"
-	if len(refIDs) > 0 || sourceID != "" {
+	if sourceID != "" && len(refIDs) > 0 {
+		mcFail(ctx, s, j, "同一任务不能同时带原图与参考图：网关编辑只收原图，参考生成不接受原图")
+		return
+	}
+	if sourceID != "" {
 		operation = "edit"
 	}
 	in := mcImageInput(runtime, prompt, refIDs, sourceID, maskID)
