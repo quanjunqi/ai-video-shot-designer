@@ -26,6 +26,7 @@ import { CheckCircle2, Circle, Loader2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { api, type ServerTask } from '@/lib/api/client';
 import { attemptsNote, extractResultUrl, formatTaskTime, parseTaskPayload } from '@/features/genworkbench/result-utils';
+import { isRecoverableDeliveryError, humanizeGenerationError } from '@/lib/error-messages';
 import { parameterRows } from '@/features/tasks/task-detail-utils';
 import { kindMeta, statusMeta } from '@/features/tasks/task-meta';
 
@@ -113,7 +114,15 @@ export default function TaskDetailSheet({ taskId, open, onOpenChange }: TaskDeta
 
               {task.error ? (
                 <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-2xs text-destructive">
-                  {task.error}
+                  {humanizeGenerationError(task.error)}
+                  <span className="mt-1 block break-all font-mono text-2xs text-destructive/70">{task.error}</span>
+                </div>
+              ) : null}
+
+              {isRecoverableDeliveryError(task.error) ? (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2 text-2xs text-amber-700 dark:text-amber-400">
+                  上游已经出图、也计过费，只是取回时超时没入库。列表里这个任务的按钮是「重新读取结果」，
+                  它只续查原有上游任务、不会重新提交生成——不用重新生成，也不会再扣一次钱。
                 </div>
               ) : null}
 

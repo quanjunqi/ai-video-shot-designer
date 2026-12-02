@@ -6,12 +6,15 @@
 //   2) 「结果确认中」这类不能自动重试的状态**永远不出现「重试」按钮**——重试就是重复计费。
 //      当前 BFF 契约只有 queued/running/succeeded/failed/cancelled 五态，故只按真实状态出按钮；
 //      真出现 unknown 一类语义时，这里必须走 `noRetry` 分支，不得复用 failed 的按钮。
+//      例外口径：失败的 `IMAGE_DELIVERY_FAILED` 是"上游已出图、结果没取回"，同一条 retry 接口
+//      只续查不重新提交，故按钮写「重新读取结果」，并在 title 里写明不重复扣费。
 //   3) 耗时只取 created_at →（终态 ? updated_at : now），未结束显示 "—"，不给 0 或假进度条。
 import { Eye, RotateCw, X } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { kindMeta } from '@/features/tasks/task-meta';
+import { isRecoverableDeliveryError } from '@/lib/error-messages';
 import { cn } from '@/lib/utils';
 import type { ServerTask } from '@/lib/api/client';
 
@@ -85,6 +88,9 @@ export default function JobsTable({ tasks, busyId, onOpenDetail, onAction, now }
         const km = kindMeta(task.kind);
         const canCancel = task.status === 'queued' || task.status === 'running';
         const canRetry = task.status === 'failed' || task.status === 'cancelled';
+        // 交付失败是"图已生成、只是没取回"：同一个接口续查、不重新提交，
+        // 所以按钮不能写「重试」（用户会以为是再画一张、再花一次钱）。
+        const rescue = canRetry && isRecoverableDeliveryError(task.error);
         return (
           <div
             key={task.id}
@@ -125,13 +131,14 @@ export default function JobsTable({ tasks, busyId, onOpenDetail, onAction, now }
                   type="button"
                   size="sm"
                   disabled={busyId === task.id}
+                  title={rescue ? '上游已经出图，这里只是重新读取结果，不会重新生成、不重复扣费' : undefined}
                   onClick={(event) => {
                     event.stopPropagation();
                     onAction(task.id, 'retry');
                   }}
                 >
                   <RotateCw />
-                  重试
+                  {rescue ? '重新读取结果' : '重试'}
                 </Button>
               ) : canCancel ? (
                 <Button

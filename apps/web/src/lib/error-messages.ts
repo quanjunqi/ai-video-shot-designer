@@ -2,6 +2,16 @@
 // 原则：说清「发生了什么 + 要不要花钱重做 + 下一步点哪」，错误码留在括号里方便排查。
 const RULES: Array<{ match: RegExp; text: string }> = [
   {
+    // 交付失败 ≠ 生成失败：上游已经出图，只是我们取回时超了预算，结果还没入库。
+    // 这条必须排在最前，否则会被下面的 timeout 规则吃掉，说成"上游超时、别急着重提"。
+    match: /IMAGE_DELIVERY_FAILED/i,
+    text: '图已经画出来了，只是取回时超时、尚未入库；到任务中心点「重新读取结果」就能拿回，不会重新生成、不重复扣费',
+  },
+  {
+    match: /DELIVERY_RESULT_REJECTED/i,
+    text: '上游交付的图尺寸比例不符合要求，已丢弃不入库；这条读不回来，只能换比例或换模型重出',
+  },
+  {
     match: /IDEMPOTENCY_CONFLICT|idempotency key .*(different request|reused)/i,
     text: '这次提交和同一时刻的另一条撞在了一起。本次没有扣费，直接重试一次即可',
   },
@@ -61,4 +71,15 @@ export function humanizeGenerationError(raw?: string | null): string {
 export function extractCode(raw: string): string | undefined {
   const hit = raw.match(/\b[A-Z][A-Z0-9_]{5,40}\b/);
   return hit?.[0];
+}
+
+/**
+ * 这条失败能不能"免费救回"。
+ *
+ * 交付类失败是唯一一种：上游已经把图生成完并计过费，只是结果没落盘，
+ * 重新读取上游结果即可（`/tasks/{id}/retry` 会续查、不重新提交）。
+ * 其余失败（鉴权、额度、参数、比例不符）重新读取没有意义，只能改条件重出。
+ */
+export function isRecoverableDeliveryError(raw?: string | null): boolean {
+  return /IMAGE_DELIVERY_FAILED/i.test((raw ?? '').trim());
 }
