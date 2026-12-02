@@ -1,7 +1,7 @@
 // EXPORTS: default EpisodeWorkbenchPage
 // 单集导演工坊（5）：固定布局，顶部上下文 / 左侧阶段导航 / 中央决策 / 右侧来源版本依赖
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Lock, ChevronRight, FileText, Database, PartyPopper, Clapperboard } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -63,6 +63,14 @@ export default function EpisodeWorkbenchPage() {
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
   const assets = useAssetStore(useShallow((s) => s.getAssetsByEpisode(episodeId)));
   const jobs = useTaskStore((s) => s.jobs);
+  // 工作台可以被直接刷新/深链进来（不经过项目页）：必须先从服务端拉一遍本项目的剧集，
+  // 否则读到的是 localStorage 里的旧副本——静帧、Take 这些服务端已写入的产物会「看不见」，
+  // 更糟的是旧副本回写会覆盖服务端（服务端已按单元合并兜底，但页面本身也得看真数据）。
+  const loadEpisodesFromServer = useEpisodeStore((s) => s.loadFromServer);
+  useEffect(() => {
+    if (!projectId) return;
+    loadEpisodesFromServer(projectId).catch(() => {});
+  }, [projectId, loadEpisodesFromServer]);
   // 分镜锁定后补建缺失的角色/场景资产：任何阶段进页都会补，不再只在分镜页派生
   useStoryboardAssetDerivation(episode);
   // 左侧剧集切换列表：同项目、按集序排；不可用 useMemo 之外的派生，避免每次渲染新数组触发重渲染
