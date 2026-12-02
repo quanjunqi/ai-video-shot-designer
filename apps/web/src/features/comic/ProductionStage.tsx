@@ -434,7 +434,8 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
     const base = useEpisodeStore.getState().getEpisode(episode.id)?.production ?? shots;
     updateEpisode(episode.id, {
       production: base.map((s) =>
-        s.id === shotId ? { ...s, keyframeStatus: confirmed ? 'confirmed' : 'none', keyframeUrl: confirmed ? s.keyframeUrl : undefined } : s,
+        // 退回时用显式 null 清除图片：服务端按单元合并，undefined 会被当成「没带这个字段」而保留旧图
+        s.id === shotId ? { ...s, keyframeStatus: confirmed ? 'confirmed' : 'none', keyframeUrl: confirmed ? s.keyframeUrl : null } : s,
       ),
     });
     toast[confirmed ? 'success' : 'info'](confirmed ? '静帧已确认，可以拍摄视频了' : '静帧已退回，可重新生成');

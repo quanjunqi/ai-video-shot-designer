@@ -434,8 +434,9 @@ export interface Shot {
   takeImageUrl?: string;
   /** 真实生成返回的视频地址（有它时按视频渲染，图片位仍兼容旧数据） */
   takeVideoUrl?: string;
-  /** 静帧故事板：出视频前的关键帧（真实生图，非占位） */
-  keyframeUrl?: string;
+  /** 静帧故事板：出视频前的关键帧（真实生图，非占位）
+   *  null 是「显式清除」——服务端按单元合并，undefined 表示「没带这个字段」会被保留 */
+  keyframeUrl?: string | null;
   /** 静帧状态：none=未生成 running=生成中 ready=已生成待确认 confirmed=已确认（视频提交的前置条件） */
   keyframeStatus?: 'none' | 'running' | 'ready' | 'confirmed';
 }
