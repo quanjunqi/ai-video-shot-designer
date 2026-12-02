@@ -1,0 +1,5 @@
+# 前端：build.ps1 在宿主机用 Node 构建到 bin/web，镜像只做静态托管 + /api 反代 web-bff。
+FROM dockerproxy.net/library/nginx:1.26.3
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY bin/web/ /usr/share/nginx/html/
+EXPOSE 8080

@@ -45,6 +45,10 @@ type ModelCenterOptions struct {
 	// PublicBaseURL 是浏览器可达的应用根地址（如 https://qjqhs.fun），
 	// 用来把转存后的资产变成前端能直接 <img> 的绝对 URL。
 	PublicBaseURL string
+	// InternalBaseURL 是容器内可达的应用根地址（如 http://web-bff:8080）。
+	// 数据里存的参考图是 PublicBaseURL 开头的，容器里那个 localhost 是它自己，
+	// 所以下载前要把前缀换成这里；留空表示同机部署，不重写。
+	InternalBaseURL string
 	// Creds 用来取工作区在模型中心的访问 Key（明文只在内存）。
 	Creds *creds.Client
 	// HTTP 访问模型中心（内网目标，不套 SSRF 防护）。
@@ -383,7 +387,7 @@ func mcUploadImages(ctx context.Context, mc ModelCenterOptions, client *modelcen
 }
 
 func mcUploadOne(ctx context.Context, mc ModelCenterOptions, client *modelcenter.Client, rawURL, name, modelCode string) (string, error) {
-	content, contentType, err := mcFetchImage(ctx, mc.Downloader, rawURL, mc.MaxImageBytes(), mc.PublicBaseURL)
+	content, contentType, err := mcFetchImage(ctx, mc.Downloader, rawURL, mc.MaxImageBytes(), mc.PublicBaseURL, mc.InternalBaseURL)
 	if err != nil {
 		return "", err
 	}
@@ -412,7 +416,7 @@ func (o ModelCenterOptions) MaxImageBytes() int64 { return mcMaxReferenceByte }
 
 // mcFetchImage 读取参考图：支持 http(s) 与 data: URL；相对路径按应用根地址补齐。
 // http(s) 走带 SSRF 防护的 Downloader（URL 由用户提供）。
-func mcFetchImage(ctx context.Context, dl *http.Client, raw string, max int64, publicBase string) ([]byte, string, error) {
+func mcFetchImage(ctx context.Context, dl *http.Client, raw string, max int64, publicBase, internalBase string) ([]byte, string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, "", errors.New("empty image url")
@@ -427,6 +431,9 @@ func mcFetchImage(ctx context.Context, dl *http.Client, raw string, max int64, p
 		}
 		u = strings.TrimRight(publicBase, "/") + "/" + strings.TrimLeft(raw, "/")
 	}
+	// 容器化部署后「http://localhost:4300」在容器里指的是自己，拉不到资产。
+	// 把对外地址前缀换成内网地址（web-bff / asset 的服务名），对外地址保持不变。
+	u = rewriteInternalBase(u, publicBase, internalBase)
 	parsed, err := url.Parse(u)
 	if err != nil {
 		return nil, "", fmt.Errorf("parse image url: %w", err)
@@ -462,6 +469,23 @@ func mcFetchImage(ctx context.Context, dl *http.Client, raw string, max int64, p
 		return nil, "", errors.New("empty image body")
 	}
 	return buf, ct, nil
+}
+
+// rewriteInternalBase 把「对外地址前缀」换成「容器内可达前缀」。
+// 只在两者都非空、且 URL 确实以对外前缀开头时改写；其余一律原样返回。
+func rewriteInternalBase(raw, publicBase, internalBase string) string {
+	publicBase = strings.TrimRight(strings.TrimSpace(publicBase), "/")
+	internalBase = strings.TrimRight(strings.TrimSpace(internalBase), "/")
+	if publicBase == "" || internalBase == "" || publicBase == internalBase {
+		return raw
+	}
+	if raw == publicBase {
+		return internalBase
+	}
+	if strings.HasPrefix(raw, publicBase+"/") {
+		return internalBase + raw[len(publicBase):]
+	}
+	return raw
 }
 
 // decodeDataURL 只接受 base64 的 data URL（前端 canvas 截图多是这种形态）。

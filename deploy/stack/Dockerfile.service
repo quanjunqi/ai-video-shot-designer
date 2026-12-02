@@ -1,0 +1,6 @@
+# 统一运行镜像：二进制由 build.ps1 在宿主机交叉编译到 bin/，镜像只负责放进去。
+# 不依赖容器里装 Go 工具链（本机 Go 1.27，公共镜像还没跟上），也不在构建期联网装包。
+FROM docker.m.daocloud.io/library/alpine:3.20
+ARG SERVICE
+COPY bin/${SERVICE} /usr/local/bin/service
+ENTRYPOINT ["/usr/local/bin/service"]

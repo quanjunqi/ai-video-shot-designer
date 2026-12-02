@@ -1,0 +1,573 @@
+# 镜序 Studio + 模型中心网关：一个 Compose 项目、一张固定网络（aigc-net）。
+# 服务之间一律用「服务名:端口」这种内网域名互调，不再依赖宿主机 127.0.0.1 端口。
+# 数据卷全部复用已有卷（external），切到容器化不会丢库、不丢对象存储。
+#
+# 用法：
+#   pwsh -File deploy/stack/build.ps1     # 交叉编译 Linux 二进制 + 构建前端
+#   docker compose --env-file deploy/stack/.env -f deploy/stack/compose.yaml up -d
+#   docker compose -f deploy/stack/compose.yaml ps
+name: aigc-stack
+
+networks:
+  default:
+    name: aigc-net
+
+x-sd-db: &sd-db
+  POSTGRES_USER: ${POSTGRES_USER}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+services:
+  # ========================= 镜序 · 数据层 =========================
+  postgres:
+    image: docker.m.daocloud.io/library/postgres:17-alpine
+    environment:
+      <<: *sd-db
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - sd-postgres-data:/var/lib/postgresql/data
+      - ../local/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  redis:
+    image: docker.m.daocloud.io/library/redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - sd-redis-data:/data
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # 镜序自己的对象存储（SeaweedFS，S3 协议）。
+  object-store:
+    image: docker.m.daocloud.io/chrislusf/seaweedfs@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/aigc/s3.json", "-volume.max=16", "-master.volumeSizeLimitMB=64"]
+    volumes:
+      - sd-s3-data:/data
+      - ./s3-shotdesigner.json:/etc/aigc/s3.json:ro
+    ports:
+      - "127.0.0.1:9333:8333"
+    restart: unless-stopped
+
+  # ========================= 镜序 · 建库与迁移 =========================
+  sd-db-init:
+    image: docker.m.daocloud.io/library/postgres:17-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: postgres
+    command:
+      - sh
+      - -ec
+      - |
+        for db in workspace asset execution; do
+          psql -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname='$$db'" | grep -q 1 \
+            || psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE $$db"
+        done
+    restart: "no"
+
+  sd-migrate-production:
+    image: docker.m.daocloud.io/library/postgres:17-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    volumes:
+      - ../../services/production/migrations:/migrations:ro
+      - ../local/migrate.sh:/migrate.sh:ro
+    command: ["sh", "/migrate.sh"]
+    restart: "no"
+
+  sd-migrate-workspace:
+    image: docker.m.daocloud.io/library/postgres:17-alpine
+    depends_on:
+      sd-db-init:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: workspace
+    volumes:
+      - ../../services/workspace/migrations:/migrations:ro
+      - ../local/migrate.sh:/migrate.sh:ro
+    command: ["sh", "/migrate.sh"]
+    restart: "no"
+
+  sd-migrate-asset:
+    image: docker.m.daocloud.io/library/postgres:17-alpine
+    depends_on:
+      sd-db-init:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: asset
+    volumes:
+      - ../../services/asset/migrations:/migrations:ro
+      - ../local/migrate.sh:/migrate.sh:ro
+    command: ["sh", "/migrate.sh"]
+    restart: "no"
+
+  sd-migrate-execution:
+    image: docker.m.daocloud.io/library/postgres:17-alpine
+    depends_on:
+      sd-db-init:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: execution
+    volumes:
+      - ../../services/execution/migrations:/migrations:ro
+      - ../local/migrate.sh:/migrate.sh:ro
+    command: ["sh", "/migrate.sh"]
+    restart: "no"
+
+  # ========================= 镜序 · 业务服务 =========================
+  production:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: production
+    image: aigc-stack/production:local
+    depends_on:
+      sd-migrate-production:
+        condition: service_completed_successfully
+    environment:
+      PRODUCTION_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      PRODUCTION_INTERNAL_TOKEN: ${PRODUCTION_INTERNAL_TOKEN}
+      PRODUCTION_LISTEN_ADDR: 0.0.0.0:8081
+    expose: ["8081"]
+    ports:
+      - "127.0.0.1:18081:8081"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  workspace:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: workspace
+    image: aigc-stack/workspace:local
+    depends_on:
+      sd-migrate-workspace:
+        condition: service_completed_successfully
+    environment:
+      WORKSPACE_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/workspace?sslmode=disable
+      WORKSPACE_INTERNAL_TOKEN: ${WORKSPACE_INTERNAL_TOKEN}
+      WORKSPACE_CRED_KEY: ${WORKSPACE_CRED_KEY}
+      WORKSPACE_LISTEN_ADDR: 0.0.0.0:8082
+    expose: ["8082"]
+    ports:
+      - "127.0.0.1:18082:8082"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  asset:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: asset
+    image: aigc-stack/asset:local
+    depends_on:
+      sd-migrate-asset:
+        condition: service_completed_successfully
+      object-store:
+        condition: service_started
+    environment:
+      ASSET_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/asset?sslmode=disable
+      ASSET_INTERNAL_TOKEN: ${ASSET_INTERNAL_TOKEN}
+      ASSET_S3_ENDPOINT: object-store:8333
+      ASSET_S3_BUCKET: ${ASSET_S3_BUCKET:-assets}
+      ASSET_S3_ACCESS_KEY: ${ASSET_S3_ACCESS_KEY:-sdlocal}
+      ASSET_S3_SECRET_KEY: ${ASSET_S3_SECRET_KEY:-sdlocal-secret-2026}
+      ASSET_MAX_BYTES: ${ASSET_MAX_BYTES:-104857600}
+      ASSET_LISTEN_ADDR: 0.0.0.0:8084
+    expose: ["8084"]
+    ports:
+      - "127.0.0.1:8084:8084"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8084/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  execution:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: execution
+    image: aigc-stack/execution:local
+    depends_on:
+      sd-migrate-execution:
+        condition: service_completed_successfully
+      gateway-runtime:
+        condition: service_healthy
+    environment:
+      EXECUTION_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/execution?sslmode=disable
+      EXECUTION_INTERNAL_TOKEN: ${EXECUTION_INTERNAL_TOKEN}
+      EXECUTION_LISTEN_ADDR: 0.0.0.0:8085
+      EXECUTION_WORKSPACE_URL: http://workspace:8082
+      WORKSPACE_INTERNAL_TOKEN: ${WORKSPACE_INTERNAL_TOKEN}
+      ASSET_BASE_URL: http://asset:8084
+      ASSET_INTERNAL_TOKEN: ${ASSET_INTERNAL_TOKEN}
+      # 对外地址（浏览器用）与容器内地址分开：库里存的 localhost:4300 在容器里拉不到。
+      APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:-http://localhost:4300}
+      APP_INTERNAL_BASE_URL: http://web-bff:8080
+      # 生成一律走模型中心；目标用内网域名，不走宿主机端口。
+      EXECUTION_UPSTREAM: modelcenter
+      MODEL_GATEWAY_BASE_URL: http://gateway-runtime:8082
+      MODEL_GATEWAY_IMAGE_MODEL_CODE: ${MODEL_GATEWAY_IMAGE_MODEL_CODE:-gpt-image-2}
+      MODEL_GATEWAY_VIDEO_MODEL_CODE: ${VIDEO_MODEL_CODE:-h3-video-ref}
+      MODEL_GATEWAY_TEXT_MODEL_CODE: ${MODEL_GATEWAY_TEXT_MODEL_CODE:-kimi-k3}
+      # 参考图/原图是内网资产地址，netguard 默认拒私网，本地开发显式放开。
+      EXECUTION_ALLOW_PRIVATE_UPSTREAM: "1"
+      # 视频参考图必须公网可达（上游自己来拉图）。
+      VIDEO_MODEL_CODE: ${VIDEO_MODEL_CODE:-h3-video-ref}
+      OSS_ENDPOINT: ${OSS_ENDPOINT}
+      OSS_BUCKET: ${OSS_BUCKET}
+      OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID}
+      OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET}
+      OSS_PUBLIC_BASE: ${OSS_PUBLIC_BASE}
+    expose: ["8085"]
+    ports:
+      - "127.0.0.1:8085:8085"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8085/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  outbox-relay:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: outbox-relay
+    image: aigc-stack/outbox-relay:local
+    depends_on:
+      production:
+        condition: service_healthy
+      execution:
+        condition: service_healthy
+    environment:
+      OUTBOX_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      OUTBOX_EXECUTION_URL: http://execution:8085
+      OUTBOX_EXECUTION_TOKEN: ${EXECUTION_INTERNAL_TOKEN}
+      OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-20}
+      OUTBOX_LEASE_SECONDS: ${OUTBOX_LEASE_SECONDS:-60}
+      OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-20}
+      OUTBOX_POLL_SECONDS: ${OUTBOX_POLL_SECONDS:-2}
+    restart: unless-stopped
+
+  web-bff:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: web-bff
+    image: aigc-stack/web-bff:local
+    depends_on:
+      workspace:
+        condition: service_healthy
+      production:
+        condition: service_healthy
+      asset:
+        condition: service_healthy
+      execution:
+        condition: service_healthy
+    environment:
+      BFF_LISTEN_ADDR: 0.0.0.0:8080
+      BFF_WORKSPACE_URL: http://workspace:8082
+      BFF_PRODUCTION_URL: http://production:8081
+      BFF_ASSET_URL: http://asset:8084
+      BFF_EXECUTION_URL: http://execution:8085
+      WORKSPACE_INTERNAL_TOKEN: ${WORKSPACE_INTERNAL_TOKEN}
+      PRODUCTION_INTERNAL_TOKEN: ${PRODUCTION_INTERNAL_TOKEN}
+      ASSET_INTERNAL_TOKEN: ${ASSET_INTERNAL_TOKEN}
+      EXECUTION_INTERNAL_TOKEN: ${EXECUTION_INTERNAL_TOKEN}
+      BFF_DEV_WORKSPACE_ID: ${BFF_DEV_WORKSPACE_ID:-ws_dev}
+      BFF_DEV_ACTOR_ID: ${BFF_DEV_ACTOR_ID:-user_dev}
+    expose: ["8080"]
+    ports:
+      - "127.0.0.1:8090:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    image: aigc-stack/web:local
+    depends_on:
+      web-bff:
+        condition: service_healthy
+    # 只绑 IPv4 loopback：Windows 上 localhost 先解析成 ::1，绑双栈时浏览器会先撞 8 秒超时。
+    ports:
+      - "127.0.0.1:${WEB_PORT:-4300}:8080"
+    restart: unless-stopped
+
+  # ========================= 模型中心 · 数据层 =========================
+  gateway-postgres:
+    image: docker.m.daocloud.io/library/postgres@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${GATEWAY_POSTGRES_PASSWORD}
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD}
+      EXECUTION_DB_PASSWORD: ${EXECUTION_DB_PASSWORD}
+    volumes:
+      - gw-postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  gateway-redis:
+    image: docker.m.daocloud.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    environment:
+      REDIS_PASSWORD: ${GATEWAY_REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - gw-redis-data:/data
+    ports:
+      - "127.0.0.1:56379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  gateway-object-store:
+    image: docker.m.daocloud.io/chrislusf/seaweedfs@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
+    command: ["server", "-dir=/data", "-ip=127.0.0.1", "-ip.bind=0.0.0.0", "-s3", "-s3.port=8333", "-s3.config=/etc/aigc/s3.json", "-volume.max=16", "-master.volumeSizeLimitMB=64"]
+    volumes:
+      - gw-s3-data:/data
+      - ./s3-gateway.json:/etc/aigc/s3.json:ro
+    ports:
+      - "127.0.0.1:59000:8333"
+    restart: unless-stopped
+
+  # ========================= 模型中心 · 迁移与初始化 =========================
+  gw-migrate-admin:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: gateway-migrate
+    image: aigc-stack/gateway-migrate:local
+    depends_on:
+      gateway-postgres:
+        condition: service_healthy
+    command: ["-domain", "admin"]
+    environment:
+      ADMIN_DATABASE_URL: postgres://aigc_admin:${ADMIN_DB_PASSWORD}@gateway-postgres:5432/aigc_admin?sslmode=disable
+    restart: "no"
+
+  gw-migrate-execution:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: gateway-migrate
+    image: aigc-stack/gateway-migrate:local
+    depends_on:
+      gateway-postgres:
+        condition: service_healthy
+    command: ["-domain", "execution"]
+    environment:
+      EXECUTION_DATABASE_URL: postgres://aigc_execution:${EXECUTION_DB_PASSWORD}@gateway-postgres:5432/aigc_execution?sslmode=disable
+    restart: "no"
+
+  gw-storage-init:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: gateway-storage-init
+    image: aigc-stack/gateway-storage-init:local
+    depends_on:
+      gateway-object-store:
+        condition: service_started
+    environment:
+      S3_ENDPOINT: gateway-object-store:8333
+      S3_ACCESS_KEY: ${AIGC_S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${AIGC_S3_SECRET_KEY}
+      S3_BUCKET: ${AIGC_S3_BUCKET:-aigc-private}
+      S3_SECURE: "false"
+      S3_BOOTSTRAP_ACCESS_KEY: ${S3_BOOTSTRAP_ACCESS_KEY}
+      S3_BOOTSTRAP_SECRET_KEY: ${S3_BOOTSTRAP_SECRET_KEY}
+    restart: "no"
+
+  # ========================= 模型中心 · 服务 =========================
+  gateway-admin:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: gateway-admin
+    image: aigc-stack/gateway-admin:local
+    depends_on:
+      gw-migrate-admin:
+        condition: service_completed_successfully
+      gw-migrate-execution:
+        condition: service_completed_successfully
+    environment: &gw-env
+      APP_ENV: ${APP_ENV:-development}
+      # 容器内服务互访用内网域名（http），开发环境显式放行；生产无效。
+      ALLOW_INSECURE_SERVICE_ORIGINS: ${ALLOW_INSECURE_SERVICE_ORIGINS:-true}
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-local}
+      ADMIN_ADDR: 0.0.0.0:18083
+      RUNTIME_ADDR: 0.0.0.0:8082
+      WORKER_ADDR: 0.0.0.0:8083
+      ADMIN_DATABASE_URL: postgres://aigc_admin:${ADMIN_DB_PASSWORD}@gateway-postgres:5432/aigc_admin?sslmode=disable
+      EXECUTION_DATABASE_URL: postgres://aigc_execution:${EXECUTION_DB_PASSWORD}@gateway-postgres:5432/aigc_execution?sslmode=disable
+      REDIS_URL: redis://:${GATEWAY_REDIS_PASSWORD}@gateway-redis:6379/0
+      ADMIN_SERVICE_URL: http://gateway-admin:18083
+      RUNTIME_SERVICE_URL: http://gateway-runtime:8082
+      ADMIN_TO_RUNTIME_TOKEN: ${ADMIN_TO_RUNTIME_TOKEN}
+      RUNTIME_TO_ADMIN_TOKEN: ${RUNTIME_TO_ADMIN_TOKEN}
+      CREDENTIAL_MASTER_KEY: ${CREDENTIAL_MASTER_KEY}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-http://localhost:4300}
+      UPSTREAM_ALLOWED_PORTS: ${UPSTREAM_ALLOWED_PORTS:-443,18090,20128}
+      UPSTREAM_ALLOWED_CIDRS: ${UPSTREAM_ALLOWED_CIDRS:-127.0.0.0/8,::1/128,192.168.51.0/24}
+      UPSTREAM_ALLOW_PUBLIC_HTTPS: "true"
+      UPSTREAM_RESPONSE_HEADER_TIMEOUT: ${UPSTREAM_RESPONSE_HEADER_TIMEOUT:-5m}
+      S3_ENDPOINT: gateway-object-store:8333
+      S3_ACCESS_KEY: ${AIGC_S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${AIGC_S3_SECRET_KEY}
+      S3_BUCKET: ${AIGC_S3_BUCKET:-aigc-private}
+      S3_SECURE: "false"
+    expose: ["18083"]
+    ports:
+      - "127.0.0.1:18083:18083"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:18083/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  gateway-runtime:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: gateway-runtime
+    image: aigc-stack/gateway-runtime:local
+    depends_on:
+      gw-migrate-admin:
+        condition: service_completed_successfully
+      gw-migrate-execution:
+        condition: service_completed_successfully
+    environment:
+      <<: *gw-env
+      ADMIN_ADDR: 0.0.0.0:18083
+    expose: ["8082"]
+    ports:
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  gateway-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        SERVICE: gateway-worker
+    image: aigc-stack/gateway-worker:local
+    depends_on:
+      gw-migrate-admin:
+        condition: service_completed_successfully
+      gw-migrate-execution:
+        condition: service_completed_successfully
+      gw-storage-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *gw-env
+    expose: ["8083"]
+    ports:
+      - "127.0.0.1:8083:8083"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  # 全部复用已有数据卷：切容器化不迁移、不丢数据。
+  sd-postgres-data:
+    external: true
+    name: shotdesigner_postgres-data
+  sd-redis-data:
+    external: true
+    name: shotdesigner_redis-data
+  sd-s3-data:
+    external: true
+    name: sd-objectstore-data
+  gw-postgres-data:
+    external: true
+    name: aigc-dev_postgres-data
+  gw-redis-data:
+    external: true
+    name: aigc-dev_redis-data
+  gw-s3-data:
+    external: true
+    name: aigc-dev_s3-data

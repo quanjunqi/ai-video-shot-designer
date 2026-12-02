@@ -76,6 +76,9 @@ type Config struct {
 	// PublicBaseURL 是浏览器可达的应用根地址（如 https://qjqhs.fun）。modelcenter
 	// 分支把产物转存进 asset 后，要用它拼出前端能直接加载的绝对 URL。
 	PublicBaseURL string
+	// InternalBaseURL 是容器内可达的应用根地址（如 http://web-bff:8080）：
+	// 库里的参考图存的是 PublicBaseURL 开头，容器里的 localhost 是它自己，下载前要换前缀。
+	InternalBaseURL string
 	// OSS_* 是把本机参考图放到公网的小对象存储（阿里云 OSS）。
 	// 视频上游（AutoDL ComfyUI）自己拉图，本机地址它取不到，所以必须有一个公网可读的位置。
 	// 任何一项为空 ⇒ 视频任务在提交前明确失败，不静默放行。
@@ -114,6 +117,7 @@ func ConfigFromEnv() Config {
 		VideoModelCode:  os.Getenv("MODEL_GATEWAY_VIDEO_MODEL_CODE"),
 		TextModelCode:   os.Getenv("MODEL_GATEWAY_TEXT_MODEL_CODE"),
 		PublicBaseURL:   os.Getenv("APP_PUBLIC_BASE_URL"),
+		InternalBaseURL: os.Getenv("APP_INTERNAL_BASE_URL"),
 
 		OSSEndpoint:        os.Getenv("OSS_ENDPOINT"),
 		OSSBucket:          os.Getenv("OSS_BUCKET"),
@@ -299,11 +303,12 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 	workerOpts := worker.Options{Upstream: upstream}
 	if upstream == worker.UpstreamModelCenter {
 		workerOpts.ModelCenter = worker.ModelCenterOptions{
-			BaseURL:        cfg.ModelGatewayURL,
-			ImageModelCode: cfg.ImageModelCode,
-			VideoModelCode: cfg.VideoModelCode,
-			PublicBaseURL:  cfg.PublicBaseURL,
-			Creds:          credsClient,
+			BaseURL:         cfg.ModelGatewayURL,
+			ImageModelCode:  cfg.ImageModelCode,
+			VideoModelCode:  cfg.VideoModelCode,
+			PublicBaseURL:   cfg.PublicBaseURL,
+			InternalBaseURL: cfg.InternalBaseURL,
+			Creds:           credsClient,
 			// 模型中心是内网目标：不套 SSRF 防护（否则自断链路）；参考图 URL 由用户提供，
 			// 仍走 upstreamPolicy 的防护（见 mcFetchImage）。
 			HTTP:       &http.Client{Timeout: 90 * time.Second},

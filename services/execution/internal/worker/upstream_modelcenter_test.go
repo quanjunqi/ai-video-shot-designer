@@ -562,3 +562,23 @@ func TestSubmitIdempotencyKeyOnlyChangesOnRetry(t *testing.T) {
 		t.Fatalf("重试幂等键应带 attempt 后缀，得到 %q", got)
 	}
 }
+
+// 容器化后「对外地址」在容器里是它自己：下载参考图前必须换成内网地址，
+// 否则 execution 会去拉 http://localhost:4300 而拿到 connection refused。
+func TestRewriteInternalBase(t *testing.T) {
+	cases := []struct{ raw, want string }{
+		{"http://localhost:4300/api/v1/assets/ast_1/content", "http://web-bff:8080/api/v1/assets/ast_1/content"},
+		{"http://localhost:4300", "http://web-bff:8080"},
+		{"https://cdn.example.com/a.png", "https://cdn.example.com/a.png"},
+		{"http://localhost:43000/api/v1/assets/x", "http://localhost:43000/api/v1/assets/x"},
+	}
+	for _, c := range cases {
+		if got := rewriteInternalBase(c.raw, "http://localhost:4300", "http://web-bff:8080"); got != c.want {
+			t.Fatalf("rewrite %q => %q, want %q", c.raw, got, c.want)
+		}
+	}
+	// 未配置内网地址（同机部署）时原样返回。
+	if got := rewriteInternalBase("http://localhost:4300/a", "http://localhost:4300", ""); got != "http://localhost:4300/a" {
+		t.Fatalf("空内网地址不应改写，得到 %q", got)
+	}
+}
