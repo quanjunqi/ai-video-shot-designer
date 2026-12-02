@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCharacterPrompt, buildProfileSnapshot, missingKeyFields, missingSuggestedFields, snapshotSummary } from './character-prompt';
+import { buildCharacterPrompt, buildProfileSnapshot, missingKeyFields, missingSuggestedFields, promptHasProfile, snapshotSummary } from './character-prompt';
 
 /**
  * 回归：四个角色生成出来的立绘长得一模一样。
@@ -84,5 +84,20 @@ describe('buildCharacterPrompt', () => {
     expect(snapshot).toEqual({ gender: '女', age: '28', top: '红风衣', shoes: '红色高跟鞋' });
     expect(snapshotSummary(snapshot)).toBe('女 · 28 · 红风衣 · 红色高跟鞋');
     expect(snapshotSummary(undefined)).toBe('');
+  });
+});
+
+
+// 空档案时代生成的版本没有「外貌设定」这一段，画出来是模型编的脸。
+// 界面要能据此把这版标成「旧档案」，否则用户会以为设定改了链路没生效。
+describe('promptHasProfile', () => {
+  it('带外貌设定的是按档案画的', () => {
+    expect(promptHasProfile(buildCharacterPrompt('焦叔', { gender: '男', hairstyle: '花白短发', top: '修车服' }).prompt)).toBe(true);
+  });
+
+  it('旧模板（只有名字和四视图）判为未带档案', () => {
+    expect(promptHasProfile('焦叔，角色立绘设定图, 四视图身份资产：正面全身、90度侧面全身')).toBe(false);
+    expect(promptHasProfile('')).toBe(false);
+    expect(promptHasProfile(undefined)).toBe(false);
   });
 });

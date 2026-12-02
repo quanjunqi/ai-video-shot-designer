@@ -135,6 +135,17 @@ export function snapshotSummary(snapshot?: Record<string, string> | null): strin
     .join(' · ');
 }
 
+/**
+ * 这一版提示词里有没有档案设定。
+ *
+ * 空档案时代生成的版本只有「角色名，角色立绘设定图, 四视图…」，没有「外貌设定」这一段，
+ * 画出来必然是模型随手编的脸。这类版本必须能被一眼认出来，否则用户会以为
+ * 「设定已经改了、链路却没生效」——实际上只是这一版早于档案。
+ */
+export function promptHasProfile(prompt?: string | null): boolean {
+  return Boolean(prompt && prompt.includes('外貌设定'));
+}
+
 export function buildCharacterPrompt(name: string, profile?: Profile | null): CharacterPromptResult {
   const gender = profile?.gender?.trim();
   // 性别写进第一句：只放在后面的「外貌设定」里时，模型经常把它当成可有可无的修饰，
