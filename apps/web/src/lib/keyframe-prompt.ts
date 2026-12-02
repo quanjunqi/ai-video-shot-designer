@@ -52,16 +52,17 @@ const VOID_VALUES = new Set([
   '可编辑',
 ]);
 
-/** 带标签的短语：值本身没信息时整段不要，避免出现「表情，」这种半截话。 */
+/** 带标签的短语：值本身没信息时整段不要，避免出现「表情，」这种半截话。
+ * 值内部的冒号拍平成逗号（「点状光源主导：歪脖灯」→「点状光源主导，歪脖灯」），
+ * 但保留标签自己的冒号——之前在 clean() 里全局拍平，把「机位：」也变成了「机位，」。 */
 function prefixed(prefix: string, raw: string | undefined): string {
-  const s = clean(raw);
+  const s = clean(raw).replace(/：/g, '，');
   return s ? `${prefix}${s}` : '';
 }
 
 function clean(raw: string | undefined): string {
   const s = (raw ?? '')
     .replace(/（可编辑）/g, '')
-    .replace(/：/g, '，')
     .replace(/^[\s，,、]+|[\s，,、]+$/g, '')
     .trim();
   if (!s) return '';
