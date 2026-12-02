@@ -5,7 +5,7 @@
 // 任务标 external：完成与否由服务端任务决定，本地 tickAll 不再伪造进度。
 // 2026-12-02：单元规划阶段取消，镜头→片段装箱在本页静默完成（buildExecutableUnits），用户只看到「片段 N（时长）」。
 import { useEffect, useState } from 'react';
-import { Clapperboard, Loader2, Check, X, PartyPopper, ClipboardCheck, FileText, GitBranch, ShieldCheck, Target, Image as ImageIcon } from 'lucide-react';
+import { Clapperboard, Film, Loader2, Check, X, PartyPopper, ClipboardCheck, FileText, GitBranch, ShieldCheck, Target, Image as ImageIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,7 +28,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { buildShots } from '@/mocks/shots';
 import { api, type ServerTask } from '@/lib/api/client';
 import { resolveTaskResult } from '@/features/genworkbench/result-utils';
-import { buildVideoGeneratePayload, buildVideoReferences, checkVideoPromptDirection, referenceUrlsForUnit } from '@/lib/shot-video';
+import { buildShotFrameReferences, buildVideoGeneratePayload, checkVideoPromptDirection, referenceUrlsForUnit } from '@/lib/shot-video';
+import { buildKeyframePrompt } from '@/lib/keyframe-prompt';
 import { buildContractPrompt, resolvePromptContract } from '@/lib/prompt-contract';
 import type { Episode, ExecutionTarget, Shot, ShotCard } from '@/types';
 
@@ -125,25 +126,11 @@ async function pollVideoTask(taskId: string, jobId: string, episodeId: string, s
   }
 }
 
-/** 静帧（关键帧）提示词：用镜头卡的视觉域拼一句中文，不套视频模型的六段式契约。 */
-function keyframePromptOf(cards: ShotCard[], shotType: string): string {
-  const last = cards[cards.length - 1];
-  const who = [...new Set(cards.flatMap((c) => c.refs?.characters ?? []))].join('、') || '空镜';
-  const location = [...new Set(cards.map((c) => c.base.location).filter(Boolean))].join(' / ') || '本集场景';
-  const event = last?.event?.main || cards.map((c) => c.event?.main).filter(Boolean).join('；') || '';
-  const light = last ? [last.visual.keyLight, last.visual.colorTemp, last.visual.overallTone].filter(Boolean).join('，') : '';
-  const end = last?.causal?.endState;
-  const parts = [
-    `漫剧单帧关键帧，${shotType}`,
-    `地点：${location}`,
-    who === '空镜' ? '无人空镜' : `人物：${who}`,
-    event ? `画面内容：${event}` : '',
-    light ? `光影：${light}` : '',
-    end ? `画面停在：${end}` : '',
-    '构图完整、人物比例正确、无文字水印',
-  ];
-  return parts.filter(Boolean).join('。');
-}
+/**
+ * 静帧（关键帧）提示词：按摄影指导的写法取镜头卡的视觉域（景别/机位/主体/光线/构图），
+ * 不套视频模型的六段式契约——视频提示词里的时间码、运镜、声音对图片模型没有意义，
+ * 反而会让它自己编机位。实现见 lib/keyframe-prompt.ts（纯函数，有单测）。
+ */
 
 /**
  * 静帧轮询：复用视频轮询的节奏，成功后把图片地址写进 shot.keyframeUrl。
@@ -289,7 +276,25 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
       return;
     }
     const origin = typeof window === 'undefined' ? '' : window.location.origin;
-    const refs = buildVideoReferences(referenceUrlsForUnit(unit, episodeAssets), origin);
+    // 衔接模式决定参考图组合：开启首尾帧时，本片段静帧是首帧、下一片段静帧是尾帧，
+    // 两者按顺序排在参考图最前面（网关视频契约只认 reference_image_urls，没有单独的
+    // first/last_frame 字段）。尾帧没出就别拍——否则上游会自己编结尾，白花一次钱。
+    const mode =
+      episode.executionTarget?.transitionMode ??
+      resolveTransitionDefault(useProjectStore.getState().projects.find((p) => p.id === projectId)?.defaultTransitionMode);
+    const nextShot = shots[shots.findIndex((s) => s.id === shot.id) + 1];
+    if (mode === 'first_last_frame' && nextShot && !nextShot.keyframeUrl) {
+      toast.error(
+        `已开启首尾帧：尾帧要用片段 ${nextShot.index} 的静帧，请先给它出静帧并确认（否则结尾会被上游自己编）`,
+      );
+      return;
+    }
+    const refs = buildShotFrameReferences({
+      firstFrameUrl: shot.keyframeUrl ?? undefined,
+      lastFrameUrl: mode === 'first_last_frame' ? (nextShot?.keyframeUrl ?? undefined) : undefined,
+      assetUrls: referenceUrlsForUnit(unit, episodeAssets),
+      origin,
+    });
     if (refs.length === 0) {
       toast.error('该片段没有可用参考图：请先在资产阶段生成本集素材（占位图不能当参考图）');
       return;
@@ -379,13 +384,13 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
     }
     const project = useProjectStore.getState().projects.find((p) => p.id === projectId);
     const origin = typeof window === 'undefined' ? '' : window.location.origin;
-    const refs = buildVideoReferences(referenceUrlsForUnit(unit, episodeAssets), origin);
+    const refs = buildShotFrameReferences({ assetUrls: referenceUrlsForUnit(unit, episodeAssets), origin });
     if (refs.length === 0) {
       toast.error('没有可用参考图：请先在资产阶段生成角色/场景图（静帧靠参考图保持一致性）');
       return;
     }
 
-    const prompt = keyframePromptOf(unitCards, shot.shotType);
+    const prompt = buildKeyframePrompt(unitCards, shot.shotType);
     const jobId = enqueue({
       kind: 'image',
       label: `静帧 片段 ${shot.index}`,
@@ -470,6 +475,9 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
   const [transitionMode, setTransitionMode] = useState<TransitionMode>(() =>
     episode.executionTarget?.transitionMode ?? resolveTransitionDefault(project?.defaultTransitionMode),
   );
+  // 真正生效的衔接模式：执行目标锁定后以锁定值为准（拍摄时的参考图组合按它算）
+  const frameMode: TransitionMode =
+    episode.executionTarget?.transitionMode ?? resolveTransitionDefault(project?.defaultTransitionMode);
 
   const lockTarget = () => {
     if (!videoModelName) {
@@ -620,6 +628,11 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
               version: bound?.currentVersion,
             };
           });
+          // 首尾帧状态（执行目标里选的衔接模式）：首帧=本片段静帧，尾帧=下一片段静帧。
+          // 这是这次真正会传给上游的参考图组合，所以必须在卡片上看得见，而不是藏在执行目标里。
+          const nextShot = shots[shots.findIndex((s) => s.id === shot.id) + 1];
+          const tailReady = Boolean(nextShot?.keyframeUrl);
+          const tailBlocking = frameMode === 'first_last_frame' && Boolean(nextShot) && !tailReady;
           return (
             <div key={shot.id} className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:flex-row">
               <div className="relative h-20 w-32 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
@@ -758,14 +771,53 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                   )}
                 </div>
 
+                {/* 首尾帧：执行目标里选的衔接方式在这里落成可见的两张图，缺哪张就缺哪张 */}
+                {frameMode === 'first_last_frame' && shot.takeStatus !== 'accepted' && (
+                  <div
+                    className={`mt-2 flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5 ${
+                      tailBlocking ? 'border-warning/40 bg-warning/5' : 'border-border bg-muted/30'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1 text-2xs font-medium text-muted-foreground">
+                      <Film className="h-3 w-3 text-primary" />
+                      首尾帧
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-2xs">
+                      首帧
+                      <b className="font-medium text-foreground">片段 {shot.index} 静帧</b>
+                      {shot.keyframeUrl ? <span className="text-success">✓</span> : <span className="text-warning">待生成</span>}
+                    </span>
+                    {nextShot ? (
+                      <span className="inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-2xs">
+                        尾帧
+                        <b className="font-medium text-foreground">片段 {nextShot.index} 静帧</b>
+                        {tailReady ? <span className="text-success">✓</span> : <span className="text-warning">待生成</span>}
+                      </span>
+                    ) : (
+                      <span className="rounded border border-border bg-card px-1.5 py-0.5 text-2xs">
+                        末片段：无尾帧，只按首帧收尾
+                      </span>
+                    )}
+                    <span className="text-2xs text-muted-foreground">
+                      {tailBlocking ? '尾帧没出就别拍：否则结尾会被上游自己编' : '上游按「首帧→尾帧」顺序收到这两张图'}
+                    </span>
+                  </div>
+                )}
+
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={shot.takeStatus === 'running' || shot.takeStatus === 'accepted' || waitingForPrevious || episode.status === 'done' || shot.keyframeStatus !== 'confirmed'}
+                    disabled={shot.takeStatus === 'running' || shot.takeStatus === 'accepted' || waitingForPrevious || episode.status === 'done' || shot.keyframeStatus !== 'confirmed' || tailBlocking}
                     onClick={() => void runShot(shot)}
-                    title={shot.keyframeStatus !== 'confirmed' ? '需要先确认静帧' : undefined}
+                    title={
+                      shot.keyframeStatus !== 'confirmed'
+                        ? '需要先确认静帧'
+                        : tailBlocking
+                          ? `开启首尾帧：需先给片段 ${nextShot?.index} 出静帧作为尾帧`
+                          : undefined
+                    }
                   >
                     {shot.takeStatus === 'running' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                     {shot.takeStatus === 'running' ? '拍摄中…' : waitingForPrevious ? '等待上一片段' : shot.takeStatus === 'candidate' || shot.takeStatus === 'rejected' ? '重新拍摄' : '拍摄视频'}

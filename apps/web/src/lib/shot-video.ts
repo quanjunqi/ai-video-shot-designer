@@ -1,5 +1,5 @@
 // EXPORTS: resolutionForAspect, clampVideoDuration, absoluteMediaUrl, buildVideoReferences,
-//          referenceUrlsForUnit, buildVideoGeneratePayload
+//          referenceUrlsForUnit, buildShotFrameReferences, buildVideoGeneratePayload
 //
 // 生产阶段真正的「拍摄」请求：把执行单元编译成一条视频生成请求（模型中心视频契约）。
 //
@@ -95,6 +95,39 @@ export function checkVideoPromptDirection(prompt: string): { ok: boolean; missin
   if (!方向.test(text)) missing.push('人物运动方向（走进还是走出）');
   if (!首尾.test(text)) missing.push('首尾帧状态');
   return { ok: missing.length === 0, missing };
+}
+
+export interface ShotFrameReferencesInput {
+  /** 首帧：本片段已确认的静帧 */
+  firstFrameUrl?: string;
+  /** 尾帧：下一片段的静帧（开启首尾帧时） */
+  lastFrameUrl?: string;
+  /** 角色/场景/道具等参考图（顺序沿用「角色 → 场景 → 道具」） */
+  assetUrls: (string | undefined)[];
+  origin: string;
+  limit?: number;
+}
+
+/**
+ * 开启首尾帧时的参考图顺序：**首帧 → 尾帧 → 角色/场景参考图**。
+ *
+ * 网关视频契约只收 reference_image_urls（没有单独的 first_frame/last_frame 字段），
+ * 所以「首尾帧」在调用层就等价于把这一对的图按顺序排在参考图最前面：
+ * 第 1 张是起始画面，第 2 张是收尾画面。顺序错了上游会把尾帧当成普通参考图。
+ */
+export function buildShotFrameReferences(input: ShotFrameReferencesInput): string[] {
+  const limit = input.limit ?? 9;
+  const out: string[] = [];
+  const push = (url?: string) => {
+    if (!url) return;
+    const abs = absoluteMediaUrl(url, input.origin);
+    if (!abs || !isUsableReference(abs) || out.includes(abs) || out.length >= limit) return;
+    out.push(abs);
+  };
+  push(input.firstFrameUrl);
+  push(input.lastFrameUrl);
+  for (const url of input.assetUrls) push(url);
+  return out;
 }
 
 export interface VideoPayloadInput {

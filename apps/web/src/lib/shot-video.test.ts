@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   absoluteMediaUrl,
+  buildShotFrameReferences,
   buildVideoGeneratePayload,
   buildVideoReferences,
   checkVideoPromptDirection,
@@ -56,8 +57,39 @@ describe('buildVideoReferences', () => {
   });
 });
 
-function asset(patch: Partial<Asset>): Asset {
-  return {
+describe('buildShotFrameReferences', () => {
+  it('首帧、尾帧排在资产参考图之前，顺序就是上游看到的顺序', () => {
+    const refs = buildShotFrameReferences({
+      firstFrameUrl: '/api/v1/assets/kf1/content',
+      lastFrameUrl: '/api/v1/assets/kf2/content',
+      assetUrls: ['/api/v1/assets/char/content', '/api/v1/assets/scene/content'],
+      origin: 'http://localhost:4300',
+    });
+    expect(refs).toEqual([
+      'http://localhost:4300/api/v1/assets/kf1/content',
+      'http://localhost:4300/api/v1/assets/kf2/content',
+      'http://localhost:4300/api/v1/assets/char/content',
+      'http://localhost:4300/api/v1/assets/scene/content',
+    ]);
+  });
+
+  it('没开首尾帧时只传资产参考图；首帧与资产重复时只保留一次', () => {
+    const onlyAssets = buildShotFrameReferences({
+      assetUrls: ['/api/v1/assets/char/content'],
+      origin: 'http://o',
+    });
+    expect(onlyAssets).toEqual(['http://o/api/v1/assets/char/content']);
+
+    const dedup = buildShotFrameReferences({
+      firstFrameUrl: '/api/v1/assets/char/content',
+      assetUrls: ['/api/v1/assets/char/content'],
+      origin: 'http://o',
+    });
+    expect(dedup).toEqual(['http://o/api/v1/assets/char/content']);
+  });
+});
+
+function asset(patch: Partial<Asset>): Asset {  return {
     id: 'a',
     projectId: 'p',
     episodeId: 'e',
