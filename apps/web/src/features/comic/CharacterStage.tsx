@@ -249,11 +249,6 @@ function CharacterGridCard({
     || (libraryIsNewer ? projectCharacter?.imageUrl : char.imageUrl)
     || char.imageUrl
     || projectCharacter?.imageUrl;
-  // 这一版是不是"空档案时代"画的：提示词里没有外貌设定，脸是模型自己编的。
-  // 不标出来，用户会以为"设定改了链路没生效"，实际只是这一版早于档案。
-  const drawnWithoutProfile =
-    Boolean(char.imageUrl) &&
-    !promptHasProfile((char.versions ?? []).find((v) => v.version === char.currentVersion)?.prompt);
   return (
     <motion.div
       layout
@@ -355,17 +350,6 @@ function CharacterGridCard({
           </span>
           <span className="text-border">·</span>
           <span>v{char.currentVersion}</span>
-          {drawnWithoutProfile && (
-            <>
-              <span className="text-border">·</span>
-              <span
-                className="font-medium text-amber-600 dark:text-amber-400"
-                title="这一版生成时角色档案是空的，提示词里没有外形设定；按现在的设定重出才会换脸"
-              >
-                旧档案
-              </span>
-            </>
-          )}
           {/* 有上一版才出现；点它不触发卡片选中 */}
           <span className="ml-auto" onClick={(e) => e.stopPropagation()}>
             <VersionCompareButton versions={char.versions} currentVersion={char.currentVersion} ratio="1:1" title={char.name} />
@@ -482,9 +466,6 @@ function CharacterDetailDrawer({
   // 抽屉里要审的是「这一版候选」，之前优先显示角色库那张旧基准图，
   // 结果用户在看 A 图、批准的是 B 图，两边对不上。
   const standardImage = char.imageUrl || projectCharacter?.imageUrl || '';
-  // 抽屉里正在审的这一版是不是空档案时代画的（提示词里没有外形设定）
-  const currentVersionPrompt = (char.versions ?? []).find((v) => v.version === char.currentVersion)?.prompt;
-  const currentDrawnWithoutProfile = Boolean(char.imageUrl) && !promptHasProfile(currentVersionPrompt);
   const missingFields = missingKeyFields(projectCharacter);
   const suggestedMissing = missingSuggestedFields(projectCharacter);
   const profileValue = (key: string) => String((projectCharacter as unknown as Record<string, unknown>)?.[key] ?? '').trim();
@@ -1259,8 +1240,8 @@ function CharacterDetailDrawer({
                           </p>
                         )}
                         {ver.imageUrl && !promptHasProfile(ver.prompt) && (
-                          <p className="mt-0.5 text-2xs text-amber-600 dark:text-amber-400">
-                            旧档案：这一版提示词里没有外形设定，重出才会用上现在这份
+                          <p className="mt-0.5 text-2xs text-muted-foreground/60">
+                            这版记录的是早期模板提示词（不含外形设定）；图可能是从角色库标准立绘同步来的，不能当「按设定出图」的凭证
                           </p>
                         )}
                       </div>
@@ -1288,12 +1269,6 @@ function CharacterDetailDrawer({
           {char.status === 'AWAITING_USER' && (
             <div className="mb-3 space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
               <div className="text-2xs font-medium text-amber-700 dark:text-amber-400">候选 v{char.currentVersion} 待审核</div>
-              {currentDrawnWithoutProfile && (
-                <p className="text-2xs leading-relaxed text-amber-700 dark:text-amber-400">
-                  这一版生成时档案是空的，提示词里没有外形设定——脸是模型自己编的，不是右边这份设定。
-                  先点下面「按当前设定重出」，再批准。
-                </p>
-              )}
               <Input
                 value={statement}
                 onChange={(e) => setStatement(e.target.value)}
