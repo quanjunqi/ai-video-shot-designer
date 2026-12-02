@@ -294,14 +294,19 @@ func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client
 			mcFail(ctx, s, j, "modelcenter task failed: "+taskID+" "+code)
 			return
 		case modelcenter.StateUnknown:
-			// 提交阶段就「结果未知」且没拿到上游任务号：网关已经把它钉在 unknown，不会再推进，
-			// 继续轮询只会让界面一直转圈（真实发生过：静帧按钮转 10 分钟以上）。
-			// 这种情况上游可能已经收到并计费，所以只报错、不重发，由人到模型中心核实。
-			if t.Phase == "submitting" && t.ErrorCode != nil && *t.ErrorCode == "UPSTREAM_RESULT_UNKNOWN" {
-				mcFail(ctx, s, j, "modelcenter: 提交结果未知（"+taskID+"，未拿到上游任务号，上游可能已生成并计费）；请到模型中心核实后再决定，勿直接重发")
+			// 网关只在两种情况下把任务钉在 unknown：提交阶段没拿到上游任务号（上游可能已收单），
+			// 或轮询到 45 分钟截止仍没拿到结果（上游可能仍在跑）。两种都是「无人知晓」，而且
+			// 网关不会再推进，继续轮询只会让按钮一直转圈。如实报错、绝不重发，由人到模型中心核实；
+			// 之后上游若真出结果，在模型中心恢复即可，不用重新计费。
+			if t.ErrorCode != nil && *t.ErrorCode == "UPSTREAM_RESULT_UNKNOWN" {
+				detail := "提交结果未知（未拿到上游任务号，上游可能已生成并计费）"
+				if t.Phase != "submitting" {
+					detail = "轮询超时仍未拿到结果（上游可能仍在生成并计费）"
+				}
+				mcFail(ctx, s, j, "modelcenter: "+detail+"（"+taskID+"）；请到模型中心核实或恢复结果，勿直接重发")
 				return
 			}
-			// 其它 unknown（轮询阶段超时等）仍按「未核实」继续等，由 deadline 兜底。
+			// 其它 unknown 仍按「未核实」继续等，由 deadline 兜底。
 			continue
 		case modelcenter.StateQueued, modelcenter.StateProcessing:
 			continue

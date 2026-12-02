@@ -398,9 +398,24 @@ func TestModelCenterSubmitUnknownStateStopsSpinning(t *testing.T) {
 	}
 }
 
+// 轮询到 45 分钟截止、网关把任务钉在 unknown@polling：上游可能仍在跑，
+// 但不能一直转圈——当场如实失败，且绝不重发。
+func TestModelCenterPollUnknownStateFailsWithoutResubmit(t *testing.T) {
+	h := newMCHarness(t, func(*ModelCenterOptions) {}, func(w http.ResponseWriter, _ *http.Request, _ *mcHarness) {
+		_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"unknown","phase":"polling","error_code":"UPSTREAM_RESULT_UNKNOWN","upstream_task_id":"up-1"}`)
+	})
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, imageJob(`{"runtime":{"prompt":"p"}}`))
+	done, ok, _, msg := h.store.snapshot()
+	if !done || ok || !strings.Contains(msg, "轮询超时仍未拿到结果") {
+		t.Fatalf("unknown@polling 应立刻失败并说明上游可能仍在跑，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+	if submits := atomic.LoadInt32(&h.submits); submits != 1 {
+		t.Fatalf("已拿到任务号的任务只能提交一次，实际 %d", submits)
+	}
+}
+
 // 没有项目/剧集归属就连提交都不该发：否则上游生成完、落盘时才失败（视频白花钱）。
-func TestModelCenterMissingOwnershipFailsBeforeSubmit(t *testing.T) {
-	h := newMCHarness(t, func(*ModelCenterOptions) {}, nil)
+func TestModelCenterMissingOwnershipFailsBeforeSubmit(t *testing.T) {	h := newMCHarness(t, func(*ModelCenterOptions) {}, nil)
 	j := imageJob(`{"runtime":{"prompt":"p"}}`)
 	j.EpisodeID = ""
 	executeImageViaModelCenter(context.Background(), h.store, h.opts, j)
