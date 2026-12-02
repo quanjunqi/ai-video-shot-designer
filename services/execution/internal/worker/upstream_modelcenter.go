@@ -232,6 +232,8 @@ func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client
 	defer ticker.Stop()
 	// 交付失败只救回一次：救不回来就落失败，绝不退回「重新生成」。
 	deliveryRecovered := false
+	// 连不上上游时请网关续查的次数：已经提交的任务只能等结果，不能重发。
+	recoveries := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -260,16 +262,21 @@ func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client
 			if t.ErrorCode != nil {
 				code = *t.ErrorCode
 			}
-			// 连不上上游（请求没写出去）：上游没收到、没计费，可以放心重来。
-			// 实测这条链路是「成串抖动」：要么连得上，要么连续几十秒连不上
-			// （2026-12-02 探针 5 次里 1 次 dial 5s 超时），所以重试不能挤在一起，
-			// 要按 mcConnectBackoff 拉开到约 1 分钟，让抖动窗口过去。
-			if code == "UPSTREAM_CONNECT_FAILED" {
-				if j.Attempt < mcConnectRetryLimit {
-					mcRetryAfter(ctx, s, j, "模型中心连不上上游（请求未发出、未计费），自动重试", mcConnectRetryDelay(j.Attempt))
-					return
+			// 连不上上游：这里**已经拿到网关任务号**，提交早就成功了，上游可能已在生成、
+			// 已在计费（2026-12-02 现场：轮询读不到上游被判失败，业务侧按「未计费」重发，
+			// 上游其实在跑）。所以绝不重发：请网关把这条任务捞回轮询，免费续查。
+			if code == "UPSTREAM_CONNECT_FAILED" || code == "UPSTREAM_RESULT_UNKNOWN" {
+				if recoveries < mcResultRecoverLimit {
+					recoveries++
+					Logger.Warn("modelcenter: poll cannot reach upstream, asking gateway to resume (no regeneration)",
+						"job_id", j.ID, "gateway_task_id", taskID, "code", code, "recovery", recoveries)
+					if _, recErr := client.RecoverDelivery(ctx, taskID); recErr != nil {
+						mcFail(ctx, s, j, "模型中心读不到上游结果（gateway_task_id="+taskID+"；上游可能已生成并计费，请勿重发）："+recErr.Error())
+						return
+					}
+					continue
 				}
-				mcFail(ctx, s, j, "模型中心连不上上游（请求未发出、未计费），重试 "+strconv.Itoa(j.Attempt)+" 次仍失败，可直接重新生成")
+				mcFail(ctx, s, j, "模型中心连不上上游、续查 "+strconv.Itoa(recoveries)+" 次仍未拿到结果（gateway_task_id="+taskID+"；上游可能已生成并计费，请勿直接重发，先在模型中心恢复结果）")
 				return
 			}
 			// 交付失败 ≠ 生成失败：上游已经把图画出来了，只是模型中心把结果搬回来时断了
@@ -641,24 +648,9 @@ func mcFail(ctx context.Context, s mcStore, j job.Job, msg string) {
 	}
 }
 
-// mcConnectRetryLimit：连不上上游（请求根本没发出、没计费）时的自动重试上限。
-// 与提交前上传等差距很大：链路抖动是成串出现的，3 次挤在 30 秒内根本跨不过去。
-const mcConnectRetryLimit = 6
-
-// mcConnectBackoff：连不上上游时的等待梯度（第 1 次失败后等 3s，依次递增），
-// 总窗口约 70 秒，足以跨过现场观测到的一分钟内成串失败。
-var mcConnectBackoff = []time.Duration{3 * time.Second, 6 * time.Second, 12 * time.Second, 20 * time.Second, 30 * time.Second}
-
-// mcConnectRetryDelay 返回第 attempt 次失败后应等待的时长；超出梯度表取最后一档。
-func mcConnectRetryDelay(attempt int) time.Duration {
-	if attempt < 1 {
-		attempt = 1
-	}
-	if attempt > len(mcConnectBackoff) {
-		return mcConnectBackoff[len(mcConnectBackoff)-1]
-	}
-	return mcConnectBackoff[attempt-1]
-}
+// mcResultRecoverLimit：已提交任务读不到上游结果时，请网关续查的次数上限。
+// 每次续查都会把网关任务重新排队轮询，属于免费操作；超过上限就如实报错、交人工。
+const mcResultRecoverLimit = 3
 
 // submitIdempotencyKey 首次提交用 Job ID；只有「确定没提交成功」的重试才换
 // 带 attempt 后缀的键，避免拿回网关里那条已经终态失败的任务。
@@ -676,8 +668,7 @@ func mcRetry(ctx context.Context, s mcStore, j job.Job, msg string) {
 	mcRetryAfter(ctx, s, j, msg, backoff)
 }
 
-// mcRetryAfter 与 mcRetry 相同，但由调用方指定等待时长（连不上上游时用固定梯度，
-// 而不是指数退避：抖动窗口只有一两分钟，指数退避会先浪费在 5s/10s 上，后面又跳太远）。
+// mcRetryAfter 与 mcRetry 相同，但由调用方指定等待时长。
 func mcRetryAfter(ctx context.Context, s mcStore, j job.Job, msg string, backoff time.Duration) {
 	retried, err := s.FailOrRetry(ctx, j.ID, msg, backoff.Seconds())
 	if err != nil {

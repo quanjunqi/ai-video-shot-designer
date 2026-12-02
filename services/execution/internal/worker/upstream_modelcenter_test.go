@@ -516,61 +516,65 @@ func b64(s string) string {
 	return b.String()
 }
 
-// 连不上上游（网关已判定「请求没写出去」）：确实没提交，可以安全重试——自动重排，
-// 而不是拿「结果未知，请核实」去吓用户。重试换带 attempt 后缀的幂等键，避免拿回旧失败任务。
-func TestModelCenterConnectFailureRetriesAutomatically(t *testing.T) {
-	h := newMCHarness(t, func(*ModelCenterOptions) {}, func(w http.ResponseWriter, _ *http.Request, _ *mcHarness) {
-		_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"failed","error_code":"UPSTREAM_CONNECT_FAILED"}`)
+// 已提交任务只是轮询读不到上游：绝不重发（上游可能已在生成并计费），
+// 而是请网关把它捞回轮询续查，续查成功后继续等结果。
+func TestModelCenterPollConnectFailureAsksGatewayToResume(t *testing.T) {
+	recoveries := int32(0)
+	h := newMCHarness(t, func(*ModelCenterOptions) {}, func(w http.ResponseWriter, r *http.Request, h *mcHarness) {
+		if strings.HasSuffix(r.URL.Path, "/delivery-recovery") {
+			atomic.AddInt32(&recoveries, 1)
+			_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"processing"}`)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/tasks/t-1") {
+			// 续查后上游恢复：第二次轮询即完成。
+			if atomic.LoadInt32(&recoveries) == 0 {
+				_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"failed","error_code":"UPSTREAM_CONNECT_FAILED"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"succeeded","files":[{"file_id":"out-1","width":1024,"height":576,"bytes":9}]}`)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/files/out-1/download") {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("PRODUCT"))
+			return
+		}
+		t.Errorf("modelcenter: unexpected %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(404)
 	})
-	h.store.retryResult = true
 	executeImageViaModelCenter(context.Background(), h.store, h.opts, imageJob(`{"runtime":{"prompt":"p"}}`))
-	done, _, _, msg := h.store.snapshot()
-	if done {
-		t.Fatalf("可重试的失败不应落终态，msg=%q", msg)
+
+	done, ok, _, msg := h.store.snapshot()
+	if atomic.LoadInt32(&recoveries) == 0 {
+		t.Fatalf("应请网关续查而不是重发，recoveries=0")
 	}
-	if h.store.retryCalls != 1 {
-		t.Fatalf("连不上上游应自动重试一次，retryCalls=%d", h.store.retryCalls)
+	if atomic.LoadInt32(&h.submits) != 1 {
+		t.Fatalf("续查路径不能重新提交，submits=%d", h.submits)
+	}
+	if !done || !ok {
+		t.Fatalf("续查后应正常完成，得到 done=%v ok=%v msg=%q", done, ok, msg)
 	}
 }
 
-// 重试用尽：如实说「请求未发出、未计费」，让用户可以直接重新生成，而不是去核实。
-func TestModelCenterConnectFailureExhaustedIsHonest(t *testing.T) {
-	h := newMCHarness(t, func(*ModelCenterOptions) {}, func(w http.ResponseWriter, _ *http.Request, _ *mcHarness) {
+// 续查次数用尽：如实说「可能已生成并计费、勿直接重发」，绝不落成「未计费可重来」。
+func TestModelCenterPollConnectFailureExhaustedIsHonest(t *testing.T) {
+	// 网关续查也失败，直接走「续查不动」的终态分支。
+	h := newMCHarness(t, func(*ModelCenterOptions) {}, func(w http.ResponseWriter, r *http.Request, _ *mcHarness) {
+		if strings.HasSuffix(r.URL.Path, "/delivery-recovery") {
+			w.WriteHeader(409)
+			_, _ = io.WriteString(w, `{"error":{"code":"DELIVERY_RECOVERY_UNAVAILABLE","message":"上游暂不可达"}}`)
+			return
+		}
 		_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"failed","error_code":"UPSTREAM_CONNECT_FAILED"}`)
 	})
-	j := imageJob(`{"runtime":{"prompt":"p"}}`)
-	j.Attempt = mcConnectRetryLimit
-	executeImageViaModelCenter(context.Background(), h.store, h.opts, j)
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, imageJob(`{"runtime":{"prompt":"p"}}`))
 	done, ok, _, msg := h.store.snapshot()
-	if !done || ok || !strings.Contains(msg, "未计费") {
-		t.Fatalf("重试耗尽应如实落失败并说明未计费，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	if !done || ok {
+		t.Fatalf("续查失败应落终态失败，得到 done=%v ok=%v msg=%q", done, ok, msg)
 	}
-	if h.store.retryCalls != 0 {
-		t.Fatalf("已到上限不应再重试，retryCalls=%d", h.store.retryCalls)
-	}
-}
-
-// 连不上上游的退避必须是「拉开的总窗口」，而不是 3 次挤在 30 秒内：
-// 现场抖动是成串的，短窗口会连续撞同一段断网。
-func TestConnectRetryBackoffSpansRoughlyOneMinute(t *testing.T) {
-	if mcConnectRetryLimit != len(mcConnectBackoff)+1 {
-		t.Fatalf("重试上限应与退避表配套：limit=%d backoff=%d", mcConnectRetryLimit, len(mcConnectBackoff))
-	}
-	if got := mcConnectRetryDelay(1); got != 3*time.Second {
-		t.Fatalf("第 1 次失败后应等 3s，得到 %v", got)
-	}
-	if got := mcConnectRetryDelay(len(mcConnectBackoff)); got != 30*time.Second {
-		t.Fatalf("最后一档应封顶 30s，得到 %v", got)
-	}
-	if got := mcConnectRetryDelay(99); got != 30*time.Second {
-		t.Fatalf("超出梯度表应取最后一档，得到 %v", got)
-	}
-	var total time.Duration
-	for i := 1; i < mcConnectRetryLimit; i++ {
-		total += mcConnectRetryDelay(i)
-	}
-	if total < 60*time.Second || total > 90*time.Second {
-		t.Fatalf("总退避窗口应约 1 分钟，实际 %v", total)
+	if !strings.Contains(msg, "请勿重发") || !strings.Contains(msg, "gateway_task_id") {
+		t.Fatalf("终态文案应说明已提交、勿重发，得到 %q", msg)
 	}
 }
 
