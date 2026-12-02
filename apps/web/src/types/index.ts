@@ -439,6 +439,9 @@ export interface Shot {
   keyframeUrl?: string | null;
   /** 静帧状态：none=未生成 running=生成中 ready=已生成待确认 confirmed=已确认（视频提交的前置条件） */
   keyframeStatus?: 'none' | 'running' | 'ready' | 'confirmed';
+  /** 边界帧：本片段已采纳 Take 的真实末帧（浏览器从 mp4 抽出，上传为 episode 资产）。
+   *  下一片段的首帧优先用它——物理连续，比任何「按文字重画的静帧」都稳。 */
+  tailFrameUrl?: string | null;
 }
 
 // ---- 分镜设计镜头卡（吸收 AI 标准化单镜头分镜模板 23 模块 → 归并 8 域）----

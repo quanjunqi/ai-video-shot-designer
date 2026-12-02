@@ -30,6 +30,7 @@ import { api, type ServerTask } from '@/lib/api/client';
 import { resolveTaskResult } from '@/features/genworkbench/result-utils';
 import { absoluteMediaUrl, buildShotFrameReferences, buildVideoGeneratePayload, checkVideoPromptDirection, referenceAssetsForUnit } from '@/lib/shot-video';
 import { buildKeyframePrompt } from '@/lib/keyframe-prompt';
+import { extractLastFrameBlob, uploadBoundaryFrame } from '@/lib/tail-frame';
 import { buildContractPrompt, resolvePromptContract } from '@/lib/prompt-contract';
 import type { Episode, ExecutionTarget, Shot, ShotCard } from '@/types';
 
@@ -276,21 +277,26 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
       return;
     }
     const origin = typeof window === 'undefined' ? '' : window.location.origin;
-    // 衔接模式决定参考图组合：开启首尾帧时，本片段静帧是首帧、下一片段静帧是尾帧，
-    // 两者按顺序排在参考图最前面（网关视频契约只认 reference_image_urls，没有单独的
-    // first/last_frame 字段）。尾帧没出就别拍——否则上游会自己编结尾，白花一次钱。
+    // 衔接模式决定参考图组合。首帧优先级：上一片段已采纳视频的真实末帧（物理连续，零成本）
+    // → 本片段静帧（从文字重画，可能有漂移）。尾帧仍是下一片段的静帧。
+    // 网关视频契约只认 reference_image_urls（没有 first/last_frame 字段），顺序就是语义：
+    // 第 1 张首帧、第 2 张尾帧。尾帧没出就别拍——否则上游会自己编结尾，白花一次钱。
     const mode =
       episode.executionTarget?.transitionMode ??
       resolveTransitionDefault(useProjectStore.getState().projects.find((p) => p.id === projectId)?.defaultTransitionMode);
-    const nextShot = shots[shots.findIndex((s) => s.id === shot.id) + 1];
+    const shotIdx = shots.findIndex((s) => s.id === shot.id);
+    const nextShot = shots[shotIdx + 1];
+    const prevShot = shots[shotIdx - 1];
+    const prevTail = prevShot?.takeStatus === 'accepted' ? (prevShot.tailFrameUrl ?? undefined) : undefined;
     if (mode === 'first_last_frame' && nextShot && !nextShot.keyframeUrl) {
       toast.error(
         `已开启首尾帧：尾帧要用片段 ${nextShot.index} 的静帧，请先给它出静帧并确认（否则结尾会被上游自己编）`,
       );
       return;
     }
+    const firstFrameUrl = prevTail ?? shot.keyframeUrl ?? undefined;
     const refs = buildShotFrameReferences({
-      firstFrameUrl: shot.keyframeUrl ?? undefined,
+      firstFrameUrl,
       lastFrameUrl: mode === 'first_last_frame' ? (nextShot?.keyframeUrl ?? undefined) : undefined,
       assetUrls: referenceAssetsForUnit(unit, episodeAssets).map((a) => a.url),
       origin,
@@ -460,12 +466,33 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
     toast[confirmed ? 'success' : 'info'](confirmed ? '静帧已确认，可以拍摄视频了' : '静帧已退回，可重新生成');
   };
 
-  const decide = (shotId: string, accept: boolean) => {
+  const decide = async (shotId: string, accept: boolean) => {
     const base = useEpisodeStore.getState().getEpisode(episode.id)?.production ?? shots;
+    const target = base.find((s) => s.id === shotId);
     updateEpisode(episode.id, {
       production: base.map((s) => (s.id === shotId ? { ...s, takeStatus: accept ? 'accepted' : 'rejected' } : s)),
     });
-    toast[accept ? 'success' : 'info'](accept ? `已采纳 Take ${shotId}` : '已退回，可重新拍摄');
+    if (!accept || !target?.takeVideoUrl) {
+      toast.info('已退回，可重新拍摄');
+      return;
+    }
+    toast.success(`已采纳 Take ${shotId}`);
+    // 边界帧流水线：采纳即抽本片段视频末帧并上传为资产，供下一片段当首帧。
+    // 抽帧/上传任一步失败都不影响采纳本身——下一片段退回「静帧首帧」模式即可。
+    if (!target.tailFrameUrl) {
+      const origin = typeof window === 'undefined' ? '' : window.location.origin;
+      const blob = await extractLastFrameBlob(target.takeVideoUrl, origin);
+      if (!blob) return;
+      const url = await uploadBoundaryFrame({ projectId, episodeId: episode.id, shotIndex: target.index, blob });
+      if (url) {
+        // 只写当前片段自己的 tailFrameUrl（键级合并持久化），避免旧副本整段回写丢帧
+        const latest = useEpisodeStore.getState().getEpisode(episode.id)?.production ?? [];
+        updateEpisode(episode.id, {
+          production: latest.map((s) => (s.id === shotId ? { ...s, tailFrameUrl: url } : s)),
+        });
+        toast.success(`片段 ${target.index} 末帧已抽取，下一片段首帧将使用它保持接缝连续`);
+      }
+    }
   };
 
   const finish = () => {
@@ -636,9 +663,13 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
               version: bound?.currentVersion,
             };
           });
-          // 首尾帧状态（执行目标里选的衔接模式）：首帧=本片段静帧，尾帧=下一片段静帧。
+          // 首尾帧状态（执行目标里选的衔接模式）：首帧优先用上一片段已采纳视频的真实末帧
+          // （边界帧，物理连续），没有才退回本片段静帧；尾帧=下一片段静帧。
           // 这是这次真正会传给上游的参考图组合，所以必须在卡片上看得见，而不是藏在执行目标里。
-          const nextShot = shots[shots.findIndex((s) => s.id === shot.id) + 1];
+          const shotIdx = shots.findIndex((s) => s.id === shot.id);
+          const nextShot = shots[shotIdx + 1];
+          const prevShot = shots[shotIdx - 1];
+          const prevTail = prevShot?.takeStatus === 'accepted' ? prevShot.tailFrameUrl : undefined;
           const tailReady = Boolean(nextShot?.keyframeUrl);
           const tailBlocking = frameMode === 'first_last_frame' && Boolean(nextShot) && !tailReady;
           return (
@@ -715,7 +746,13 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                     <GitBranch className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
                     <span className="min-w-0">
                       <span className="font-medium text-foreground">连续性：</span>
-                      {prevAccepted ? `承接片段 ${prevAccepted.index} 的计划尾态；真实尾帧未校验` : shot.index === 1 ? '首片段：计划首态进入' : '等待上一片段 Take 采纳'}
+                      {prevTail
+                        ? `承接片段 ${shot.index - 1} 的真实末帧（物理连续）`
+                        : prevAccepted
+                          ? `承接片段 ${prevAccepted.index} 的计划尾态；真实尾帧未校验`
+                          : shot.index === 1
+                            ? '首片段：计划首态进入'
+                            : '等待上一片段 Take 采纳'}
                     </span>
                   </div>
                   <div className="flex items-start gap-1.5 text-2xs text-muted-foreground">
@@ -792,8 +829,16 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                     </span>
                     <span className="inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-2xs">
                       首帧
-                      <b className="font-medium text-foreground">片段 {shot.index} 静帧</b>
-                      {shot.keyframeUrl ? <span className="text-success">✓</span> : <span className="text-warning">待生成</span>}
+                      <b className="font-medium text-foreground">
+                        {prevTail ? `片段 ${shot.index - 1} 末帧` : `片段 ${shot.index} 静帧`}
+                      </b>
+                      {prevTail ? (
+                        <span className="text-success" title="上一片段已采纳视频的真实末帧，接缝物理连续">✓连续</span>
+                      ) : shot.keyframeUrl ? (
+                        <span className="text-success">✓</span>
+                      ) : (
+                        <span className="text-warning">待生成</span>
+                      )}
                     </span>
                     {nextShot ? (
                       <span className="inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-2xs">
