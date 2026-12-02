@@ -423,6 +423,10 @@ export const useAssetStore = create<AssetState>()(
             // 服务端只认它自己知道的版本：本地刚补交付的候选（保存还在防抖队列里，
             // 或补交付后才回来）如果直接整条替换会被冲掉，用户看到的就是
             // 「任务成功了、图也在服务端，卡片却还是旧的那张」。
+            const serverIds = new Set(serverAssets.map((a) => a.id));
+            // 服务端还没收到的本地资产（刚派生/刚建、POST 还在路上）不能在这一步被冲掉，
+            // 否则「刷新一下资产就没了」，又变成只存在浏览器里。
+            const localOnly = localForEpisode.filter((a) => !serverIds.has(a.id));
             const merged = serverAssets.map((server) => {
               const local = localForEpisode.find((a) => a.id === server.id);
               if (!local) return server;
@@ -447,10 +451,14 @@ export const useAssetStore = create<AssetState>()(
               };
             });
             set((s) => ({
-              assets: [...s.assets.filter((a) => a.episodeId !== episodeId), ...merged],
+              assets: [...s.assets.filter((a) => a.episodeId !== episodeId), ...merged, ...localOnly],
             }));
             // 本地独有的版本要尽快回写，否则关掉页面就只剩本地缓存了。
             carried.forEach((id) => debouncedSaveAsset(id));
+            // 服务端没有的整条资产（刚派生出来的场景/角色）补建上去
+            localOnly.forEach((a) => {
+              get().createAssetOnServer(projectId, episodeId, a.id).catch(() => {});
+            });
           } else {
             // 后端为空但 localStorage 有数据：自动迁移
             const localAssets = get().getAssetsByEpisode(episodeId);
