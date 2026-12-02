@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { AlertTriangle, Check, Loader2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ZoomImage } from '@/components/ui/image-lightbox';
 import { cn } from '@/lib/utils';
 
 export type CandidateStatus = 'candidate' | 'approved' | 'rejected';
@@ -70,7 +71,15 @@ export function CandidateCard({
     <div className="flex gap-3 rounded-xl border border-border bg-card p-3">
       <div className={cn('relative w-24 shrink-0 self-start overflow-hidden rounded-lg border border-border bg-muted', RATIO_CLASS[ratio])}>
         {imageUrl ? (
-          <img src={imageUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+          <ZoomImage
+            src={imageUrl}
+            alt={title}
+            label={version !== undefined ? `${title} · v${version}` : title}
+            downloadName={version !== undefined ? `${title}-v${version}.png` : `${title}.png`}
+            loading="lazy"
+            decoding="async"
+            className="object-cover"
+          />
         ) : (
           <div className="flex h-full items-center justify-center px-1 text-center text-2xs text-muted-foreground">
             {busy ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : '未出图'}

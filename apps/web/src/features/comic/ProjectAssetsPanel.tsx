@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Globe, Layers, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
+import { ZoomImage } from '@/components/ui/image-lightbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -104,12 +105,14 @@ export default function ProjectAssetsPanel({ projectId }: { projectId: string })
             {filtered.map((a) => (
               <div key={a.id} className="group overflow-hidden rounded-lg border border-border bg-background transition-all hover:border-primary/30 hover:shadow-sm">
                 <div className="relative aspect-square overflow-hidden bg-muted">
-                  <img
+                  <ZoomImage
                     src={a.imageUrl ?? placeholderUrl(`asset-${a.id}`)}
-                    alt=""
+                    alt={a.name}
+                    label={`${a.name} · ${KIND_LABEL[a.kind]} · v${a.currentVersion}`}
+                    downloadName={`${a.name}-v${a.currentVersion}.png`}
                     loading="lazy"
                     decoding="async"
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                   <span className="absolute left-1.5 top-1.5 z-20 rounded bg-background/80 px-1 py-0.5 text-2xs font-medium backdrop-blur">
                     {KIND_LABEL[a.kind]}

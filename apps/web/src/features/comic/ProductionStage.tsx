@@ -8,6 +8,7 @@ import { Clapperboard, Loader2, Check, X, PartyPopper, ClipboardCheck, FileText,
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ZoomImage } from '@/components/ui/image-lightbox';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useTaskStore } from '@/stores/useTaskStore';
 import { useProjectStore } from '@/stores/useProjectStore';
@@ -446,7 +447,15 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                     className="h-full w-full object-cover"
                   />
                 ) : shot.takeImageUrl ? (
-                  <img src={shot.takeImageUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <ZoomImage
+                    src={shot.takeImageUrl}
+                    alt={`Unit ${shot.index} take`}
+                    label={`Unit ${shot.index} · Take 预览`}
+                    downloadName={`unit-${shot.index}-take.png`}
+                    loading="lazy"
+                    decoding="async"
+                    className="object-cover"
+                  />
                 ) : (
                   <div className="flex h-full items-center justify-center text-2xs text-muted-foreground">
                     {shot.takeStatus === 'running' ? <Loader2 className="h-5 w-5 animate-spin text-primary" /> : 'Take 预览'}

@@ -3,6 +3,7 @@
 // 两栏等宽等高、object-contain 等比显示，不合裁、不拉伸——对照看的是构图与一致性，变形会把判断带跑。
 // 缺图时明确写「本版未留存」，不用占位图冒充结果。
 import { ImageOff } from 'lucide-react';
+import { ZoomImage } from '@/components/ui/image-lightbox';
 import { cn } from '@/lib/utils';
 
 export interface CompareSide {
@@ -35,7 +36,12 @@ function Frame({ side, ratioClass }: { side: CompareSide; ratioClass: string }) 
       </div>
       <div className={cn('mt-1 overflow-hidden rounded-lg border border-border bg-muted', ratioClass)}>
         {side.url ? (
-          <img src={side.url} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
+          <ZoomImage
+            src={side.url}
+            alt={side.label}
+            label={side.meta ? `${side.label} · ${side.meta}` : side.label}
+            className="object-contain"
+          />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-1 text-muted-foreground">
             <ImageOff className="h-4 w-4" />

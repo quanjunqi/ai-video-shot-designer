@@ -1,11 +1,12 @@
 // 项目级角色库（Character Bible）：全剧通用角色设定管理
 // 功能：角色卡片网格、新增/编辑/删除角色、角色详情展示、从剧本批量提取
 import { useState, useMemo, useEffect } from 'react';
-import { Users, Plus, Trash2, Edit3, User, X, Save, Sparkles, Loader2, Check, Image as ImageIcon, RefreshCw, RotateCcw, ChevronDown } from 'lucide-react';
+import { Users, Plus, Trash2, Edit3, User, Save, Sparkles, Loader2, Check, Image as ImageIcon, RefreshCw, RotateCcw, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { useImageLightbox, ZoomImage } from '@/components/ui/image-lightbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Dialog,
@@ -340,7 +341,7 @@ export default function ProjectCharacterLibrary({ projectId }: { projectId: stri
   const [promptDraft, setPromptDraft] = useState('');
   const [imageLoadError, setImageLoadError] = useState(false);
   const [cardImageErrors, setCardImageErrors] = useState<Set<string>>(new Set());
-  const [imagePreviewOpen, setImagePreviewOpen] = useState(false);
+  const openLightbox = useImageLightbox();
 
   // 从剧本提取角色设定
   const [extracting, setExtracting] = useState(false);
@@ -604,10 +605,12 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
               {/* 标准立绘区域 - 固定 3:4 比例，图片 object-cover 填充 */}
               <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-stone-50 to-stone-100">
                 {char.imageStatus === 'generated' && char.imageUrl && !cardImageErrors.has(char.id) ? (
-                  <img
+                  <ZoomImage
                     src={char.imageUrl}
                     alt={char.name}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    label={`${char.name} · 标准立绘`}
+                    downloadName={`${char.name}-标准立绘.png`}
+                    className="object-cover transition-transform duration-300 group-hover:scale-105"
                     onError={() => setCardImageErrors(prev => new Set(prev).add(char.id))}
                   />
                 ) : char.imageStatus === 'generated' && cardImageErrors.has(char.id) ? (
@@ -1111,7 +1114,17 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
                         src={viewing.imageUrl}
                         alt={viewing.name}
                         className="h-full w-full cursor-zoom-in object-contain transition-opacity duration-500 hover:opacity-90"
-                        onClick={() => setImagePreviewOpen(true)}
+                        onClick={() =>
+                          openLightbox([
+                            {
+                              src: viewing.imageUrl as string,
+                              alt: viewing.name,
+                              label: `${viewing.name} · 标准立绘`,
+                              downloadName: `${viewing.name}-标准立绘.png`,
+                            },
+                          ])
+                        }
+                        title="点击放大查看"
                         onError={() => setImageLoadError(true)}
                       />
                     ) : viewing.imageStatus === 'generated' && imageLoadError ? (
@@ -1446,27 +1459,7 @@ ${currentValue || '（空，请根据角色信息生成合理的可视化描述�
         </DialogContent>
       </Dialog>
 
-      {/* 图片预览弹窗 */}
-      <Dialog open={imagePreviewOpen} onOpenChange={setImagePreviewOpen}>
-        <DialogContent className="max-w-[90vw] border-0 bg-transparent p-0 shadow-none [&>button]:hidden">
-          <div className="relative flex max-h-[90vh] items-center justify-center">
-            {viewing?.imageUrl && (
-              <img
-                src={viewing.imageUrl}
-                alt={viewing.name}
-                className="max-h-[90vh] max-w-[90vw] rounded-lg object-contain shadow-2xl"
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => setImagePreviewOpen(false)}
-              className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {/* 图片预览由全站 ImageLightbox 承接（可缩放/下载），这里不再单独写弹窗 */}
 
       {/* 删除确认弹窗 */}
       <AlertDialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

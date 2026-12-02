@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { MapPin, Check, X, Loader2, Map, SunMoon, BookOpen, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ZoomImage } from '@/components/ui/image-lightbox';
 import {
   Dialog,
   DialogContent,
@@ -204,11 +205,27 @@ export default function SceneStage({ episode }: { episode: Episode }) {
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
         {scenes.map((sc) => {
           const task = getTaskByAsset(sc.id);
+          const sceneShots = scenes.filter((s) => Boolean(s.imageUrl) && s.status !== 'DRAFT');
           return (
             <div key={sc.id} className="flex gap-4 rounded-xl border border-border bg-card p-4">
               <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
                 {sc.imageUrl && sc.status !== 'DRAFT' ? (
-                  <img src={sc.imageUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <ZoomImage
+                    src={sc.imageUrl}
+                    alt={sc.name}
+                    label={`${sc.name} · v${sc.currentVersion}`}
+                    downloadName={`${sc.name}-v${sc.currentVersion}.png`}
+                    group={sceneShots.map((s) => ({
+                      src: s.imageUrl as string,
+                      alt: s.name,
+                      label: `${s.name} · v${s.currentVersion}`,
+                      downloadName: `${s.name}-v${s.currentVersion}.png`,
+                    }))}
+                    groupIndex={sceneShots.findIndex((s) => s.id === sc.id)}
+                    loading="lazy"
+                    decoding="async"
+                    className="object-cover"
+                  />
                 ) : (
                   <div className="flex h-full items-center justify-center text-muted-foreground">
                     {task ? <Loader2 className="h-5 w-5 animate-spin text-primary" /> : <Map className="h-5 w-5" />}

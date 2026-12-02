@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { useImageLightbox, type LightboxItem } from '@/components/ui/image-lightbox';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -52,6 +53,28 @@ const STATUS_META: Record<ArtifactStatus, { label: string; className: string; do
 };
 
 type FilterType = 'all' | 'draft' | 'pending' | 'approved';
+
+// 抽屉里能看的图：标准立绘 + 变体，放进同一个 lightbox 组，审核时左右翻
+function characterViews(char: Asset, standardImage?: string): LightboxItem[] {
+  const items: LightboxItem[] = [];
+  if (standardImage) {
+    items.push({
+      src: standardImage,
+      alt: char.name,
+      label: `${char.name} · 标准立绘 · v${char.currentVersion}`,
+      downloadName: `${char.name}-standard-v${char.currentVersion}.png`,
+    });
+  }
+  if (char.variantImageUrl) {
+    items.push({
+      src: char.variantImageUrl,
+      alt: `${char.name} 变体`,
+      label: `${char.name} · 变体 · v${char.currentVersion}`,
+      downloadName: `${char.name}-variant-v${char.currentVersion}.png`,
+    });
+  }
+  return items;
+}
 
 // 角色档案结构
 interface CharacterProfile {
@@ -249,6 +272,7 @@ function CharacterGridCard({
     || (libraryIsNewer ? projectCharacter?.imageUrl : char.imageUrl)
     || char.imageUrl
     || projectCharacter?.imageUrl;
+  const openLightbox = useImageLightbox();
   return (
     <motion.div
       layout
@@ -296,13 +320,35 @@ function CharacterGridCard({
             </div>
           </div>
         ) : displayImage ? (
-          <img
-            src={displayImage}
-            alt={char.name}
-            loading="lazy"
-            decoding="async"
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
-          />
+          <button
+            type="button"
+            className="group/zoom relative block h-full w-full cursor-zoom-in"
+            title="点击放大查看"
+            onClick={(e) => {
+              // 卡片本身是「打开抽屉」，点图是「看大图」，别互相抢
+              e.stopPropagation();
+              openLightbox([
+                {
+                  src: displayImage,
+                  alt: char.name,
+                  label: `${char.name} · ${meta?.label ?? ''} · v${char.currentVersion}`,
+                  downloadName: `${char.name}-v${char.currentVersion}.png`,
+                },
+              ]);
+            }}
+          >
+            <img
+              src={displayImage}
+              alt={char.name}
+              loading="lazy"
+              decoding="async"
+              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+            />
+            <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-gradient-to-t from-black/60 to-transparent py-2 text-2xs text-white opacity-0 transition-opacity group-hover/zoom:opacity-100">
+              <Search className="h-3 w-3" />
+              点击放大
+            </span>
+          </button>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/50">
@@ -445,7 +491,7 @@ function CharacterDetailDrawer({
   profilePrompt: { prompt: string; negativePrompt: string };
 }) {
   const [activeTab, setActiveTab] = useState<'info' | 'versions'>('info');
-  const [zoomImage, setZoomImage] = useState<string | null>(null);
+  const openLightbox = useImageLightbox();
   const [, setProfile] = useState<CharacterProfile>(EMPTY_PROFILE);
   // 标准设定就地编辑：设定是输入、立绘是输出，改设定→重出必须同屏完成，
   // 原来抽屉里标「只读」、要跳到角色库才能改，一来一回选中态和刚看的图都丢了。
@@ -772,7 +818,7 @@ function CharacterDetailDrawer({
                 <button
                   type="button"
                   className="group/img relative h-full w-full cursor-zoom-in"
-                  onClick={() => setZoomImage(standardImage)}
+                  onClick={() => openLightbox(characterViews(char, standardImage), 0)}
                   title="点击放大查看"
                 >
                   <img src={standardImage} alt={char.name} className="h-full w-full object-cover" />
@@ -806,7 +852,7 @@ function CharacterDetailDrawer({
                 <button
                   type="button"
                   className="group/img relative h-full w-full cursor-zoom-in"
-                  onClick={() => setZoomImage(char.variantImageUrl ?? null)}
+                  onClick={() => openLightbox(characterViews(char, standardImage), 1)}
                   title="点击放大查看"
                 >
                   <img
@@ -1482,42 +1528,7 @@ function CharacterDetailDrawer({
       </DialogContent>
     </Dialog>
 
-    {/* 大图预览：批准之前先看清这张图，别在缩略图上做判断 */}
-    <Dialog open={!!zoomImage} onOpenChange={(open) => !open && setZoomImage(null)}>
-      <DialogContent className="max-w-[92vw] border-0 bg-transparent p-0 shadow-none [&>button]:hidden">
-        <div className="relative flex max-h-[92vh] items-center justify-center">
-          {zoomImage && (
-            <img
-              src={zoomImage}
-              alt={char.name}
-              className="max-h-[92vh] max-w-[92vw] rounded-lg bg-white object-contain shadow-2xl"
-            />
-          )}
-          <div className="absolute right-3 top-3 flex items-center gap-2">
-            {zoomImage && (
-              <a
-                href={zoomImage}
-                download={`${char.name}-v${char.currentVersion}.png`}
-                className="flex h-9 items-center gap-1.5 rounded-full bg-black/50 px-3 text-2xs text-white backdrop-blur-sm transition-colors hover:bg-black/70"
-              >
-                <Download className="h-3.5 w-3.5" />
-                下载原图
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={() => setZoomImage(null)}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <p className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/50 px-3 py-1 text-2xs text-white backdrop-blur-sm">
-            {char.name} · 候选 v{char.currentVersion}
-          </p>
-        </div>
-      </DialogContent>
-    </Dialog>
+    {/* 大图预览交给全站 ImageLightbox（见 components/ui/image-lightbox）：支持缩放、翻页、下载 */}
     </>
   );
 }

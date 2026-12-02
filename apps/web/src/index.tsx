@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 import { ErrorFallback } from '@/components/ErrorFallback';
+import { ImageLightboxProvider } from '@/components/ui/image-lightbox';
 import App from './app';
 import './index.css';
 
@@ -10,7 +11,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter basename={import.meta.env.MIAODA_CLIENT_BASE_PATH || '/'}>
       <ErrorBoundary FallbackComponent={ErrorFallback}>
-        <App />
+        <ImageLightboxProvider>
+          <App />
+        </ImageLightboxProvider>
       </ErrorBoundary>
     </BrowserRouter>
   </StrictMode>,
