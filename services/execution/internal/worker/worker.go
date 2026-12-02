@@ -59,6 +59,23 @@ type Options struct {
 	ModelCenter ModelCenterOptions
 }
 
+// 各类 job 的执行超时：图片/视频等外部异步任务，网关最长轮询 45 分钟，
+// 业务侧必须比被等待方活得久，否则会把「上游还在跑」误判成失败。
+// 2026-12-02 现场：静帧 job 撞上 10 分钟上限被判失败，网关任务其实还在轮询。
+const (
+	defaultJobTimeout = 10 * time.Minute
+	asyncJobTimeout   = 60 * time.Minute
+)
+
+func jobTimeout(kind string) time.Duration {
+	switch kind {
+	case "image", "video":
+		return asyncJobTimeout
+	default:
+		return defaultJobTimeout
+	}
+}
+
 // Run 是 worker 主循环：轮询队列 → 翻转 queued→running → 执行 → 审计终态。
 // 由 cmd 以 goroutine 启动（并发闸门与容量由调用方装配）。
 // brk 是单元熔断 Store（T4）；为 nil 时熔断语义不生效（fail-open）。
@@ -100,8 +117,10 @@ func Run(s job.Store, cat *catalog.Client, cred *creds.Client, client *http.Clie
 				continue
 			}
 			Logger.Info("starting job", "job_id", j.ID)
-			// Each job gets its own context with 10 min timeout
-			jobCtx, jobCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			// 每个 job 自己的超时：图片/视频是异步上游任务，网关最长轮询 45 分钟，
+			// 业务侧先于被等待方超时就等于白跑（2026-12-02：静帧 job 卡在 10 分钟上限被判失败，
+			// 网关任务其实还在正常轮询）。给 60 分钟：45 分钟轮询 + 下载转存余量。
+			jobCtx, jobCancel := context.WithTimeout(context.Background(), jobTimeout(j.Kind))
 			go func(job job.Job, ctx context.Context, cancel context.CancelFunc) {
 				defer cancel()
 				defer gate.Release()
