@@ -1,10 +1,11 @@
 // EXPORTS: default ProductionStage
-// 视频生产（5.5）：逐单元生成 → Take 候选（用户评审，系统不判断质量）
-// 评审上下文：剧本引用 / 方案要求 / 连续性 in/out / 上一单元尾帧；全部采纳后制片总检 → 完成本集
-// 真实生成：按单元取参考图 → 提交模型中心视频任务（modality=video）→ 轮询任务 → 视频地址回填 Take。
+// 视频生产：静帧故事板（先出关键帧确认）→ 逐片段生成 → Take 候选（用户评审，系统不判断质量）
+// 评审上下文：剧本引用 / 方案要求 / 连续性 in/out / 上一片段尾帧；全部采纳后制片总检 → 完成本集
+// 真实生成：按片段取参考图 → 提交模型中心任务（静帧 modality=image / 视频 modality=video）→ 轮询任务 → 地址回填。
 // 任务标 external：完成与否由服务端任务决定，本地 tickAll 不再伪造进度。
+// 2026-12-02：单元规划阶段取消，镜头→片段装箱在本页静默完成（buildExecutableUnits），用户只看到「片段 N（时长）」。
 import { useEffect, useState } from 'react';
-import { Clapperboard, Loader2, Check, X, PartyPopper, ClipboardCheck, FileText, GitBranch, ShieldCheck, Target } from 'lucide-react';
+import { Clapperboard, Loader2, Check, X, PartyPopper, ClipboardCheck, FileText, GitBranch, ShieldCheck, Target, Image as ImageIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,7 +30,7 @@ import { api, type ServerTask } from '@/lib/api/client';
 import { resolveTaskResult } from '@/features/genworkbench/result-utils';
 import { buildVideoGeneratePayload, buildVideoReferences, checkVideoPromptDirection, referenceUrlsForUnit } from '@/lib/shot-video';
 import { buildContractPrompt, resolvePromptContract } from '@/lib/prompt-contract';
-import type { Episode, ExecutionTarget, Shot } from '@/types';
+import type { Episode, ExecutionTarget, Shot, ShotCard } from '@/types';
 
 const KIND_LABEL = { character: '角色', prop: '道具', scene: '场景', other: '其他' } as const;
 
@@ -124,6 +125,81 @@ async function pollVideoTask(taskId: string, jobId: string, episodeId: string, s
   }
 }
 
+/** 静帧（关键帧）提示词：用镜头卡的视觉域拼一句中文，不套视频模型的六段式契约。 */
+function keyframePromptOf(cards: ShotCard[], shotType: string): string {
+  const last = cards[cards.length - 1];
+  const who = [...new Set(cards.flatMap((c) => c.refs?.characters ?? []))].join('、') || '空镜';
+  const location = [...new Set(cards.map((c) => c.base.location).filter(Boolean))].join(' / ') || '本集场景';
+  const event = last?.event?.main || cards.map((c) => c.event?.main).filter(Boolean).join('；') || '';
+  const light = last ? [last.visual.keyLight, last.visual.colorTemp, last.visual.overallTone].filter(Boolean).join('，') : '';
+  const end = last?.causal?.endState;
+  const parts = [
+    `漫剧单帧关键帧，${shotType}`,
+    `地点：${location}`,
+    who === '空镜' ? '无人空镜' : `人物：${who}`,
+    event ? `画面内容：${event}` : '',
+    light ? `光影：${light}` : '',
+    end ? `画面停在：${end}` : '',
+    '构图完整、人物比例正确、无文字水印',
+  ];
+  return parts.filter(Boolean).join('。');
+}
+
+/**
+ * 静帧轮询：复用视频轮询的节奏，成功后把图片地址写进 shot.keyframeUrl。
+ */
+async function pollKeyframeTask(taskId: string, jobId: string, episodeId: string, shotId: string) {
+  const key = `kf:${taskId}`;
+  if (polling.has(key)) return;
+  polling.add(key);
+  const startedAt = Date.now();
+  try {
+    useTaskStore.getState().updateJob(jobId, { status: 'running', taskId, external: true });
+    while (Date.now() - startedAt < 10 * 60_000) {
+      await sleep(5_000);
+      let task: ServerTask;
+      try {
+        task = await api.getTask(taskId);
+      } catch {
+        continue;
+      }
+      if (task.status === 'succeeded') {
+        let url: string | undefined;
+        for (let retry = 0; retry < 10; retry += 1) {
+          if (retry > 0) {
+            await sleep(2_000);
+            task = await api.getTask(taskId);
+          }
+          const result = resolveTaskResult(task);
+          url = (result['output.image_urls.0'] || result['output.data.0.url'] || result['data.0.url'] || result['url']) as string | undefined;
+          if (url) break;
+        }
+        if (!url) {
+          useTaskStore.getState().updateJob(jobId, { status: 'failed', error: '静帧任务成功但未取到图片地址' });
+          patchShot(episodeId, shotId, { keyframeStatus: 'none' });
+          toast.error('静帧生成成功但结果里没有图片地址，请到任务详情查看');
+          return;
+        }
+        patchShot(episodeId, shotId, { keyframeUrl: url, keyframeStatus: 'ready' });
+        useTaskStore.getState().updateJob(jobId, { status: 'succeeded', progress: 100 });
+        toast.success('静帧已生成，请确认后再拍摄视频');
+        return;
+      }
+      if (task.status === 'failed' || task.status === 'cancelled') {
+        const message = task.error || (task.status === 'cancelled' ? '任务已取消' : '静帧生成失败');
+        patchShot(episodeId, shotId, { keyframeStatus: 'none' });
+        useTaskStore.getState().updateJob(jobId, { status: task.status === 'cancelled' ? 'cancelled' : 'failed', error: message });
+        toast.error(`静帧生成失败：${message}`);
+        return;
+      }
+    }
+    useTaskStore.getState().updateJob(jobId, { error: '等待静帧超过 10 分钟，任务可能仍在服务端运行' });
+    toast.info('静帧还没出结果，可稍后到任务详情查看');
+  } finally {
+    polling.delete(key);
+  }
+}
+
 export default function ProductionStage({ episode, projectId }: { episode: Episode; projectId: string }) {
   const updateEpisode = useEpisodeStore((s) => s.updateEpisode);
   const enqueue = useTaskStore((s) => s.enqueue);
@@ -132,9 +208,15 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
   // 本集资产：用于把单元里声明的资产引用解析成「哪一版」（未绑定的走琥珀警告）
   const episodeAssets = useAssetStore(useShallow((s) => s.assets.filter((a) => a.episodeId === episode.id)));
 
-  // 首次进入从已确认的执行单元初始化生产清单
+  // 自动装箱：镜头→片段（UnitItem）在进入生产页时静默重算，用户不需要理解「单元」这个概念。
+  // 分镜/资产变过之后 units 里可能挂着旧镜头；已有生产进度的（拍过/采纳过）不覆盖，避免丢 Take。
   useEffect(() => {
-    if (!episode.production) {
+    const hasProgress = (episode.production ?? []).some((s) => s.takeStatus !== 'none' || Boolean(s.keyframeUrl));
+    if (!hasProgress) {
+      const units = buildExecutableUnits(episode, episode.executionTarget);
+      const production = buildShots({ ...episode, executableUnits: units });
+      updateEpisode(episode.id, { executableUnits: units, production });
+    } else if (!episode.production || episode.production.length === 0) {
       updateEpisode(episode.id, { production: buildShots(episode) });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,26 +225,33 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
   const shots = episode.production ?? [];
   // 生效视频模型：阶段覆盖 → 项目默认 → 网关视频能力首项（code 用于提交，name 只用于展示）
   const { name: videoModelName, code: videoModelCode } = useStageModel('production', 'video', episode.id);
+  // 静帧用的图片模型：与资产阶段同一套网关清单（gpt-image-2 等），阶段覆盖键沿用 production
+  const { code: keyframeModelCode } = useStageModel('production', 'image', episode.id);
   const allAccepted = shots.length > 0 && shots.every((s) => s.takeStatus === 'accepted');
   const acceptedBefore = shots.filter((s) => s.takeStatus === 'accepted');
 
   // 制片总检只核对本地状态；真实视频尾帧、剧本覆盖与资产哈希仍需服务端验收。
+  // 单元 Prompt 不再要求逐个批准（单元阶段已取消，Prompt 在拍摄时按当前模型自动组装）。
   const checks = [
-    { label: `执行单元：${shots.length}/${episode.executableUnits?.length ?? 0} 个已列入生产清单`, ok: shots.length > 0 && shots.length === episode.executableUnits?.length && shots.every((shot, index) => shot.id === episode.executableUnits?.[index]?.id) },
+    { label: `生产片段：${shots.length} 个（由镜头自动装箱）`, ok: shots.length > 0 },
     { label: `Take 采纳：${acceptedBefore.length}/${shots.length} 个已由用户确认`, ok: allAccepted },
-    { label: '单元目标 Prompt 均已确认', ok: Boolean(episode.executableUnits?.every((u) => u.prompt.status === 'USER_APPROVED')) },
     { label: `无 STALE 资产（当前 ${staleCount} 项）`, ok: staleCount === 0 },
   ];
   const allChecksOk = checks.every((c) => c.ok);
 
   /**
-   * 拍摄一个单元：组装提示词与参考图 → 提交模型中心视频任务 → 轮询回填 Take。
+   * 拍摄一个片段：组装提示词与参考图 → 提交模型中心视频任务 → 轮询回填 Take。
    * 不进本地假进度：任务标 external，进度与完成都跟着服务端任务走。
+   * 前置：静帧必须已确认（keyframeStatus === 'confirmed'）——静帧是出视频前最便宜的纠错点。
    */
   const runShot = async (shot: Shot) => {
     const target = episode.executionTarget;
     if (!target?.confirmed) {
-      toast.error('请先确认执行目标（视频模型 + 衔接 + 单元时长），再开始拍摄');
+      toast.error('请先确认执行目标（视频模型 + 衔接 + 片段时长），再开始拍摄');
+      return;
+    }
+    if (shot.keyframeStatus !== 'confirmed' || !shot.keyframeUrl) {
+      toast.error('请先在上方确认这个片段的静帧，再拍摄视频（静帧确认是出视频前的质量闸门）');
       return;
     }
     const current = useEpisodeStore.getState().getEpisode(episode.id)?.production ?? shots;
@@ -196,13 +285,13 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
         : '';
     const prompt = (unitPrompt || unit?.prompt.text || shot.unitPrompt)?.trim();
     if (!prompt) {
-      toast.error('该单元还没有可用提示词，请回到单元阶段确认 Prompt');
+      toast.error('该片段还没有可用提示词，请回到分镜阶段确认镜头卡');
       return;
     }
     const origin = typeof window === 'undefined' ? '' : window.location.origin;
     const refs = buildVideoReferences(referenceUrlsForUnit(unit, episodeAssets), origin);
     if (refs.length === 0) {
-      toast.error('该单元没有可用参考图：请先在角色/场景阶段生成本集素材（占位图不能当参考图）');
+      toast.error('该片段没有可用参考图：请先在资产阶段生成本集素材（占位图不能当参考图）');
       return;
     }
 
@@ -222,7 +311,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
 
     const jobId = enqueue({
       kind: 'video',
-      label: `拍摄单元 ${shot.index}（${shot.shotType}）`,
+      label: `拍摄片段 ${shot.index}（${shot.shotType}）`,
       projectId,
       episodeId: episode.id,
       shotId: shot.id,
@@ -252,15 +341,104 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
     }
   };
 
-  // 刷新/重新进入：把仍在跑的真实视频任务接回来，不重新提交（那会二次计费）。
+  // 刷新/重新进入：把仍在跑的真实任务（视频与静帧）接回来，不重新提交（那会二次计费）。
   useEffect(() => {
     for (const job of useTaskStore.getState().jobs) {
-      if (job.kind !== 'video' || !job.external || !job.taskId || !job.shotId) continue;
+      if (!job.external || !job.taskId || !job.shotId) continue;
       if (job.episodeId !== episode.id) continue;
       if (job.status !== 'running' && job.status !== 'queued') continue;
-      void pollVideoTask(job.taskId, job.id, episode.id, job.shotId);
+      if (job.kind === 'video') void pollVideoTask(job.taskId, job.id, episode.id, job.shotId);
+      if (job.kind === 'image') void pollKeyframeTask(job.taskId, job.id, episode.id, job.shotId);
     }
   }, [episode.id]);
+
+  /**
+   * 生成静帧（关键帧）：镜头卡视觉域 + 本片段资产参考图 → 模型中心生图（image-to-image）。
+   * 静帧是最便宜的纠错点：改一张图几毛钱，直接出视频再改就是几分钟和真金白银。
+   */
+  const genKeyframe = async (shot: Shot) => {
+    if (shot.keyframeStatus === 'running') return;
+    if (useTaskStore.getState().jobs.some((j) => j.shotId === shot.id && j.kind === 'image' && ['queued', 'running'].includes(j.status))) return;
+
+    const unit = episode.executableUnits?.find((u) => u.id === shot.id);
+    const unitCards = ((episode.directing ?? []) as ShotCard[]).filter((c) => (unit?.shotIds ?? []).includes(c.id));
+    if (unitCards.length === 0) {
+      toast.error('该片段没有关联镜头卡，请回到分镜阶段检查');
+      return;
+    }
+    const imageModelCode = keyframeModelCode;
+    if (!imageModelCode) {
+      toast.error('没有可用的图片模型，请先在模型配置启用');
+      return;
+    }
+    const project = useProjectStore.getState().projects.find((p) => p.id === projectId);
+    const origin = typeof window === 'undefined' ? '' : window.location.origin;
+    const refs = buildVideoReferences(referenceUrlsForUnit(unit, episodeAssets), origin);
+    if (refs.length === 0) {
+      toast.error('没有可用参考图：请先在资产阶段生成角色/场景图（静帧靠参考图保持一致性）');
+      return;
+    }
+
+    const prompt = keyframePromptOf(unitCards, shot.shotType);
+    const jobId = enqueue({
+      kind: 'image',
+      label: `静帧 片段 ${shot.index}`,
+      projectId,
+      episodeId: episode.id,
+      shotId: shot.id,
+      external: true,
+      contextPath: `/comic/projects/${projectId}/episodes/${episode.id}/production`,
+    });
+    updateJob(jobId, { status: 'running' });
+    patchShot(episode.id, shot.id, { keyframeStatus: 'running' });
+    try {
+      const genRes = await api.generate({
+        modelId: imageModelCode,
+        modality: 'image',
+        mode: 'image-to-image',
+        input: {
+          prompt,
+          reference_images: refs.map((url) => ({ url, role: 'style' })),
+        },
+        parameters: {
+          aspect_ratio: project?.aspectRatio || '16:9',
+          n: 1,
+        },
+        metadata: {
+          product: 'comic',
+          project_id: projectId,
+          episode_id: episode.id,
+          shot_id: shot.id,
+        },
+      });
+      const taskId = (genRes as { task_id?: string }).task_id;
+      if (!taskId) {
+        const error = (genRes as { error?: string }).error ?? '未拿到任务 id';
+        updateJob(jobId, { status: 'failed', error });
+        patchShot(episode.id, shot.id, { keyframeStatus: 'none' });
+        toast.error(`静帧提交失败：${error}`);
+        return;
+      }
+      updateJob(jobId, { taskId });
+      void pollKeyframeTask(taskId, jobId, episode.id, shot.id);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : '提交失败';
+      updateJob(jobId, { status: 'failed', error: message });
+      patchShot(episode.id, shot.id, { keyframeStatus: 'none' });
+      toast.error(`静帧提交失败：${message}`);
+    }
+  };
+
+  /** 静帧确认/退回：确认后才解锁视频拍摄；退回后可重新生成静帧。 */
+  const decideKeyframe = (shotId: string, confirmed: boolean) => {
+    const base = useEpisodeStore.getState().getEpisode(episode.id)?.production ?? shots;
+    updateEpisode(episode.id, {
+      production: base.map((s) =>
+        s.id === shotId ? { ...s, keyframeStatus: confirmed ? 'confirmed' : 'none', keyframeUrl: confirmed ? s.keyframeUrl : undefined } : s,
+      ),
+    });
+    toast[confirmed ? 'success' : 'info'](confirmed ? '静帧已确认，可以拍摄视频了' : '静帧已退回，可重新生成');
+  };
 
   const decide = (shotId: string, accept: boolean) => {
     const base = useEpisodeStore.getState().getEpisode(episode.id)?.production ?? shots;
@@ -416,7 +594,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
         <Clapperboard className="h-4 w-4 text-primary" />
         <span className="text-sm font-medium">视频生产</span>
         <span className="text-2xs text-muted-foreground">
-          按已确认的 Unit 逐个拍摄，Take 候选由用户评审。每次拍摄都会真实提交给模型中心并产生费用。
+          每个片段先确认静帧再拍视频（静帧是便宜的纠错点）。拍摄会真实提交给模型中心并产生费用。
         </span>
       </div>
 
@@ -449,22 +627,38 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                 ) : shot.takeImageUrl ? (
                   <ZoomImage
                     src={shot.takeImageUrl}
-                    alt={`Unit ${shot.index} take`}
-                    label={`Unit ${shot.index} · Take 预览`}
-                    downloadName={`unit-${shot.index}-take.png`}
+                    alt={`片段 ${shot.index} take`}
+                    label={`片段 ${shot.index} · Take 预览`}
+                    downloadName={`shot-${shot.index}-take.png`}
+                    loading="lazy"
+                    decoding="async"
+                    className="object-cover"
+                  />
+                ) : shot.keyframeUrl ? (
+                  <ZoomImage
+                    src={shot.keyframeUrl}
+                    alt={`片段 ${shot.index} 静帧`}
+                    label={`片段 ${shot.index} · 静帧${shot.keyframeStatus === 'confirmed' ? '（已确认）' : '（待确认）'}`}
+                    downloadName={`shot-${shot.index}-keyframe.png`}
                     loading="lazy"
                     decoding="async"
                     className="object-cover"
                   />
                 ) : (
                   <div className="flex h-full items-center justify-center text-2xs text-muted-foreground">
-                    {shot.takeStatus === 'running' ? <Loader2 className="h-5 w-5 animate-spin text-primary" /> : 'Take 预览'}
+                    {shot.keyframeStatus === 'running' ? (
+                      <Loader2 className="h-5 w-5 animate-spin text-primary" />
+                    ) : shot.takeStatus === 'running' ? (
+                      <Loader2 className="h-5 w-5 animate-spin text-primary" />
+                    ) : (
+                      '未出静帧'
+                    )}
                   </div>
                 )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="font-mono text-2xs">Unit {shot.index}</Badge>
+                  <Badge variant="outline" className="font-mono text-2xs">片段 {shot.index}</Badge>
                   <span className="rounded bg-accent px-1.5 py-0.5 text-2xs font-medium text-accent-foreground">
                     {shot.shotType}
                   </span>
@@ -493,7 +687,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                     <GitBranch className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
                     <span className="min-w-0">
                       <span className="font-medium text-foreground">连续性：</span>
-                      {prevAccepted ? `承接单元 ${prevAccepted.index} 的计划尾态；真实尾帧未校验` : shot.index === 1 ? '首单元：计划首态进入' : '等待上一单元 Take 采纳'}
+                      {prevAccepted ? `承接片段 ${prevAccepted.index} 的计划尾态；真实尾帧未校验` : shot.index === 1 ? '首片段：计划首态进入' : '等待上一片段 Take 采纳'}
                     </span>
                   </div>
                   <div className="flex items-start gap-1.5 text-2xs text-muted-foreground">
@@ -514,16 +708,53 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
                   </div>
                 )}
 
+                {/* 静帧故事板：出视频前的质量闸门——先出一张关键帧，确认后再拍视频 */}
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-2xs font-medium text-muted-foreground">
+                    <ImageIcon className="h-3 w-3 text-primary" />
+                    静帧
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={shot.keyframeStatus === 'running' || episode.status === 'done'}
+                    onClick={() => void genKeyframe(shot)}
+                  >
+                    {shot.keyframeStatus === 'running' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                    {shot.keyframeStatus === 'running' ? '生成中…' : shot.keyframeUrl ? '重新生成静帧' : '生成静帧'}
+                  </Button>
+                  {shot.keyframeStatus === 'ready' && (
+                    <>
+                      <Button type="button" size="sm" onClick={() => decideKeyframe(shot.id, true)}>
+                        <Check className="h-3.5 w-3.5" />
+                        确认静帧
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => decideKeyframe(shot.id, false)}>
+                        <X className="h-3.5 w-3.5" />
+                        退回
+                      </Button>
+                    </>
+                  )}
+                  {shot.keyframeStatus === 'confirmed' && (
+                    <span className="text-2xs text-success">静帧已确认（缩略图可点开放大）</span>
+                  )}
+                  {!shot.keyframeUrl && shot.keyframeStatus !== 'running' && (
+                    <span className="text-2xs text-muted-foreground">先看一眼画面再花钱拍视频</span>
+                  )}
+                </div>
+
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={shot.takeStatus === 'running' || shot.takeStatus === 'accepted' || waitingForPrevious || episode.status === 'done'}
+                    disabled={shot.takeStatus === 'running' || shot.takeStatus === 'accepted' || waitingForPrevious || episode.status === 'done' || shot.keyframeStatus !== 'confirmed'}
                     onClick={() => void runShot(shot)}
+                    title={shot.keyframeStatus !== 'confirmed' ? '需要先确认静帧' : undefined}
                   >
                     {shot.takeStatus === 'running' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                    {shot.takeStatus === 'running' ? '拍摄中…' : waitingForPrevious ? '等待上一单元' : shot.takeStatus === 'candidate' || shot.takeStatus === 'rejected' ? '重新拍摄' : '拍摄 Unit'}
+                    {shot.takeStatus === 'running' ? '拍摄中…' : waitingForPrevious ? '等待上一片段' : shot.takeStatus === 'candidate' || shot.takeStatus === 'rejected' ? '重新拍摄' : '拍摄视频'}
                   </Button>
                   {shot.takeStatus === 'candidate' && (
                     <>
@@ -544,7 +775,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
           );
         })}
         {shots.length === 0 && (
-          <div className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">暂无执行单元，请返回上一阶段确认单元资产和 Prompt。</div>
+          <div className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">暂无生产片段：确认分镜后会按模型容量自动装箱生成片段清单。</div>
         )}
       </div>
 

@@ -64,17 +64,11 @@ function useStageTrack(episode: Episode, projectId: string) {
         done: charCount > 0,
       },
       {
-        key: 'units',
-        label: '单元',
-        count: episode.executableUnits && episode.executableUnits.length > 0 ? `${episode.executableUnits.length} 个` : '',
-        active: episode.stage === 'units',
-        done: Boolean(episode.executableUnits && episode.executableUnits.length > 0),
-      },
-      {
+        // 单元规划已并入生产（提交视频时自动装箱），进度条不再单列
         key: 'production',
         label: '生产',
         count: episode.production && episode.production.length > 0 ? `${episode.production.length} 镜` : '',
-        active: episode.stage === 'production',
+        active: episode.stage === 'production' || episode.stage === 'units' || episode.stage === 'done',
         done: Boolean(episode.production && episode.production.length > 0),
       },
     ];

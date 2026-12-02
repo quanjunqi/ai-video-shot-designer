@@ -11,7 +11,6 @@ import ScriptReview from '@/features/comic/ScriptReview';
 import InterpretStage from '@/features/comic/InterpretStage';
 import AssetStage, { type AssetTab } from '@/features/comic/AssetStage';
 import BlockingStage from '@/features/comic/BlockingStage';
-import UnitsStage from '@/features/comic/UnitsStage';
 import StageRail from '@/features/comic/StageRail';
 import EpisodeSwitcher from '@/features/comic/EpisodeSwitcher';
 import ProductionStage from '@/features/comic/ProductionStage';
@@ -32,7 +31,6 @@ const STAGE_DEFS: Array<{ key: EpisodeStage; label: string; short: string }> = [
   { key: 'analyze', label: '首次解读', short: '解读' },
   { key: 'directing', label: '分镜设计', short: '分镜' },
   { key: 'assets', label: '资产准备', short: '资产' },
-  { key: 'units', label: '单元规划', short: '单元' },
   { key: 'production', label: '视频生产', short: '生产' },
 ];
 
@@ -85,10 +83,10 @@ export default function EpisodeWorkbenchPage() {
     : stage === 'characters' || stage === 'props' || stage === 'scenes'
       ? 'assets'
       : 'analyze';
-  // 老的分阶段资产地址统一收敛到 /assets?tab=…，避免同一份数据出现两套入口
+  // 旧地址收敛：分阶段资产页 → /assets?tab=…；已下线的单元规划阶段 → /production（装箱自动化，不再需要人工阶段）；done → 生产页完成态
   if (stage !== validStage) {
     const target =
-      stage === 'done'
+      stage === 'done' || stage === 'units'
         ? 'production'
         : stage === 'characters' || stage === 'props' || stage === 'scenes'
           ? `assets?tab=${LEGACY_ASSET_STAGES[stage]}`
@@ -105,9 +103,8 @@ export default function EpisodeWorkbenchPage() {
   const propReady = props.length === 0 || allReady(props);
   const sceneReady = allReady(scenes);
   const charReady = allReady(chars);
-  // 导演阶段产物（表演基调/状态变体/调度镜头/单元资产与 Prompt）：
-  // 同样只挡「被退回 / 缺产物」，批准变成可选的标记。
-  // 门槛只做判读，不因为历史脏数据（数组里有 null、单元缺 assets/prompt）把整页炸掉。
+  // 导演阶段产物（表演基调/状态变体/调度镜头）：同样只挡「被退回 / 缺产物」，批准变成可选的标记。
+  // 门槛只做判读，不因为历史脏数据（数组里有 null）把整页炸掉。
   const rejected = (item: { status?: string } | null | undefined) => item?.status === 'USER_REJECTED';
   const noRejected = (items: { status?: string }[] | null | undefined) =>
     !items || items.length === 0 || items.every((item) => !rejected(item));
@@ -115,12 +112,6 @@ export default function EpisodeWorkbenchPage() {
   const variantReady = noRejected(episode.sceneVariants);
   const directingReady =
     Boolean(episode.directing?.length) && (episode.directing ?? []).every((item) => !rejected(item));
-  const unitsReady =
-    Boolean(episode.executableUnits?.length) &&
-    (episode.executableUnits ?? []).every((u) => {
-      const unitAssets = Array.isArray(u?.assets) ? u.assets : [];
-      return unitAssets.length > 0 && unitAssets.every((a) => !rejected(a)) && !rejected(u?.prompt);
-    });
 
   const gates = STAGE_DEFS.map((s) => ({
     ...s,
@@ -131,9 +122,7 @@ export default function EpisodeWorkbenchPage() {
           ? charReady && propReady && sceneReady && perfReady && variantReady
           : s.key === 'directing'
             ? directingReady
-            : s.key === 'units'
-              ? unitsReady
-              : episode.status === 'done',
+            : episode.status === 'done',
   }));
   const currentIdx = gates.findIndex((g) => g.key === validStage);
   const prevGate = firstIncompleteGate(gates, currentIdx);
@@ -230,7 +219,6 @@ export default function EpisodeWorkbenchPage() {
               {validStage === 'analyze' && <InterpretStage episode={episode} projectId={projectId} />}
               {validStage === 'assets' && <AssetStage episode={episode} tab={assetTab} />}
               {validStage === 'directing' && <BlockingStage episode={episode} />}
-              {validStage === 'units' && <UnitsStage episode={episode} />}
               {validStage === 'production' && episode.status !== 'done' && <ProductionStage episode={episode} projectId={projectId} />}
               {validStage === 'production' && episode.status === 'done' && (
                 <DoneSummary episode={episode} projectId={projectId} />

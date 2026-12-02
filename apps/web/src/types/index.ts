@@ -24,8 +24,9 @@ export type ArtifactStatus =
   | 'STALE' // 上游变化导致失效
   | 'SUPERSEDED'; // 被新版本取代
 
-// 单集工坊阶段（7 导航阶段 + 完成态）：解读含执行目标/视觉基调/场次/覆盖；
-// directing=分镜设计（镜头卡 8 域，在资产前：先声明资产需求再生成），units=单元规划（镜头→单元映射+连续性台账）
+// 单集工坊阶段（4 导航阶段 + 完成态）：解读含执行目标/视觉基调/场次/覆盖；
+// directing=分镜设计（镜头卡 8 域，在资产前：先声明资产需求再生成）；
+// 'units' 为历史值（单元规划已并入 production，自动装箱），旧数据/旧链接重定向到 production
 export type EpisodeStage = 'analyze' | 'characters' | 'props' | 'scenes' | 'assets' | 'directing' | 'units' | 'production' | 'done';
 export type EpisodeStatus =
   | 'pending' // 已锁定，待解读
@@ -419,7 +420,9 @@ export interface UnitItem {
   transitionMode?: TransitionMode;
 }
 
-// ---- 生产阶段（5.5：Shot 是导演事实，Unit 是执行单元，Take 是实际结果）----
+// ---- 生产阶段（Shot=片段（自动装箱），Take=实际结果）----
+// 2026-12-02 重构：单元规划不再是用户阶段，镜头→片段的装箱在生产页静默完成；
+// 每个片段先出一张静帧（关键帧）确认后才允许提交视频——静帧是出视频前最便宜的纠错点。
 export interface Shot {
   id: string;
   index: number;
@@ -431,6 +434,10 @@ export interface Shot {
   takeImageUrl?: string;
   /** 真实生成返回的视频地址（有它时按视频渲染，图片位仍兼容旧数据） */
   takeVideoUrl?: string;
+  /** 静帧故事板：出视频前的关键帧（真实生图，非占位） */
+  keyframeUrl?: string;
+  /** 静帧状态：none=未生成 running=生成中 ready=已生成待确认 confirmed=已确认（视频提交的前置条件） */
+  keyframeStatus?: 'none' | 'running' | 'ready' | 'confirmed';
 }
 
 // ---- 分镜设计镜头卡（吸收 AI 标准化单镜头分镜模板 23 模块 → 归并 8 域）----
