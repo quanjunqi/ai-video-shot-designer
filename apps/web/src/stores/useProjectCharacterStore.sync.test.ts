@@ -165,4 +165,13 @@ describe('project character 同步到服务端', () => {
     expect(shenwu?.top).toBe('红风衣');
     expect(createProjectCharacter).not.toHaveBeenCalled();
   });
+  it('补建时带图的档案直接标成 generated，否则角色库只显示占位', async () => {
+    const store = await freshStore();
+    store.getState().importCharacters('p1', [
+      { ...form('沈雾'), imageUrl: 'http://localhost:4300/api/v1/assets/ast_x/content', imageStatus: 'not_generated' },
+    ]);
+    const [, payload] = createProjectCharacter.mock.calls[0];
+    expect(payload.image_status).toBe('generated');
+    expect(payload.image_url).toContain('ast_x');
+  });
 });

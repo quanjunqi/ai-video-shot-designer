@@ -157,7 +157,9 @@ function toServerCreate(c: ProjectCharacterForm & { id?: string }) {
     clothing_style: c.clothingStyle,
     performance: c.performance,
     image_url: c.imageUrl,
-    image_status: c.imageStatus,
+    // 有图就必须标成 generated：角色库按 image_status==='generated' && imageUrl 才显示立绘，
+    // 否则档案明明有图，卡片上还是个人形占位。
+    image_status: c.imageUrl && c.imageStatus === 'not_generated' ? 'generated' : c.imageStatus,
     image_model: c.imageModel,
     image_prompt: c.imagePrompt,
     image_negative_prompt: c.imageNegativePrompt,
