@@ -148,7 +148,17 @@ func (store PostgresStore) Update(ctx context.Context, workspace, projectID, epi
 		addSet("executable_units", input.ExecutableUnits)
 	}
 	if input.Production != nil {
-		addSet("production", input.Production)
+		// 按单元 id 合并：整段回写时，客户端没有的字段从库里补回（显式 null 才清除）。
+		// 见 production_merge.go 里「旧页面回写抹掉静帧」的真实事故说明。
+		current, err := store.Get(ctx, workspace, projectID, episodeID)
+		if err != nil {
+			return Episode{}, err
+		}
+		merged, err := mergeProduction(current.Production, input.Production)
+		if err != nil {
+			return Episode{}, err
+		}
+		addSet("production", merged)
 	}
 
 	if len(sets) == 0 {
