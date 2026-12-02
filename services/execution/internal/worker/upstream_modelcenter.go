@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -189,7 +190,9 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 	in := mcImageInput(runtime, prompt, refIDs, sourceID, maskID)
 
 	// 幂等键用执行 Job 的 ID：同一 Job 重跑只会拿回同一个网关任务，不会二次计费。
-	task, err := client.CreateImageTask(ctx, modelCode, operation, in, j.ID)
+	// 只有「确定没提交成功」的重试（连不上上游）才换带 attempt 后缀的键——
+	// 那种情况下网关里那个任务已经是终态失败，复用旧键只会拿回同一条失败。
+	task, err := client.CreateImageTask(ctx, modelCode, operation, in, submitIdempotencyKey(j))
 	if err != nil {
 		var apiErr *modelcenter.APIError
 		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 && !apiErr.ExecutionUncertain {
@@ -252,6 +255,17 @@ func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client
 			code := ""
 			if t.ErrorCode != nil {
 				code = *t.ErrorCode
+			}
+			// 连不上上游（请求没写出去）：上游没收到、没计费，可以放心重来。
+			// 上游链路实测有 1/3 概率连不上，这里自动重试（重试带 attempt 后缀的幂等键，
+			// 见 submitIdempotencyKey），别让用户每点三次就撞一次失败。
+			if code == "UPSTREAM_CONNECT_FAILED" {
+				if j.Attempt < mcConnectRetryLimit {
+					mcRetry(ctx, s, j, "模型中心连不上上游（请求未发出、未计费），自动重试")
+					return
+				}
+				mcFail(ctx, s, j, "模型中心连不上上游（请求未发出、未计费），重试 "+strconv.Itoa(j.Attempt)+" 次仍失败，可直接重新生成")
+				return
 			}
 			// 交付失败 ≠ 生成失败：上游已经把图画出来了，只是模型中心把结果搬回来时断了
 			// （CDN EOF 之类）。先请它重读上游结果——免费、不重新生成、不二次计费；
@@ -600,6 +614,18 @@ func mcFail(ctx context.Context, s mcStore, j job.Job, msg string) {
 	if err := s.Complete(wctx, j.ID, false, nil, msg); err != nil {
 		Logger.Warn("modelcenter: write terminal failure failed", "job_id", j.ID, slog.Any("err", err))
 	}
+}
+
+// mcConnectRetryLimit：连不上上游（请求根本没发出、没计费）时的自动重试上限。
+const mcConnectRetryLimit = 3
+
+// submitIdempotencyKey 首次提交用 Job ID；只有「确定没提交成功」的重试才换
+// 带 attempt 后缀的键，避免拿回网关里那条已经终态失败的任务。
+func submitIdempotencyKey(j job.Job) string {
+	if j.Attempt <= 1 {
+		return j.ID
+	}
+	return fmt.Sprintf("%s-r%d", j.ID, j.Attempt)
 }
 
 // mcRetry 用于**提交之前**的瞬态失败：这时一定没提交，重试不会重复计费。

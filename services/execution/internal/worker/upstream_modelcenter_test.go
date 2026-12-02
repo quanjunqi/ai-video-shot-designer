@@ -515,3 +515,50 @@ func b64(s string) string {
 	}
 	return b.String()
 }
+
+// 连不上上游（网关已判定「请求没写出去」）：确实没提交，可以安全重试——自动重排，
+// 而不是拿「结果未知，请核实」去吓用户。重试换带 attempt 后缀的幂等键，避免拿回旧失败任务。
+func TestModelCenterConnectFailureRetriesAutomatically(t *testing.T) {
+	h := newMCHarness(t, func(*ModelCenterOptions) {}, func(w http.ResponseWriter, _ *http.Request, _ *mcHarness) {
+		_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"failed","error_code":"UPSTREAM_CONNECT_FAILED"}`)
+	})
+	h.store.retryResult = true
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, imageJob(`{"runtime":{"prompt":"p"}}`))
+	done, _, _, msg := h.store.snapshot()
+	if done {
+		t.Fatalf("可重试的失败不应落终态，msg=%q", msg)
+	}
+	if h.store.retryCalls != 1 {
+		t.Fatalf("连不上上游应自动重试一次，retryCalls=%d", h.store.retryCalls)
+	}
+}
+
+// 重试用尽：如实说「请求未发出、未计费」，让用户可以直接重新生成，而不是去核实。
+func TestModelCenterConnectFailureExhaustedIsHonest(t *testing.T) {
+	h := newMCHarness(t, func(*ModelCenterOptions) {}, func(w http.ResponseWriter, _ *http.Request, _ *mcHarness) {
+		_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"failed","error_code":"UPSTREAM_CONNECT_FAILED"}`)
+	})
+	j := imageJob(`{"runtime":{"prompt":"p"}}`)
+	j.Attempt = mcConnectRetryLimit
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, j)
+	done, ok, _, msg := h.store.snapshot()
+	if !done || ok || !strings.Contains(msg, "未计费") {
+		t.Fatalf("重试耗尽应如实落失败并说明未计费，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+	if h.store.retryCalls != 0 {
+		t.Fatalf("已到上限不应再重试，retryCalls=%d", h.store.retryCalls)
+	}
+}
+
+// 幂等键只在重试时换：首次仍是 Job ID，保证「同一 Job 首投」不产生两个网关任务。
+func TestSubmitIdempotencyKeyOnlyChangesOnRetry(t *testing.T) {
+	j := imageJob(`{"runtime":{"prompt":"p"}}`)
+	first := submitIdempotencyKey(j)
+	j.Attempt = 2
+	if first != j.ID {
+		t.Fatalf("首投幂等键必须是 Job ID，得到 %q", first)
+	}
+	if got := submitIdempotencyKey(j); got == first || !strings.Contains(got, j.ID) {
+		t.Fatalf("重试幂等键应带 attempt 后缀，得到 %q", got)
+	}
+}
