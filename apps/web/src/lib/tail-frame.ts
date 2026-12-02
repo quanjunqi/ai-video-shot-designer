@@ -93,7 +93,9 @@ export async function uploadBoundaryFrame(input: {
       project_id: input.projectId,
       episode_id: input.episodeId,
       kind: 'other',
-      scope: 'episode',
+      // 资产服务的 CHECK 约束只接受 project/global：传 'episode' 会 400，
+      // 被 catch 静默吞掉后 tailFrameUrl 永远为空（2026-12-02 走查实测）。
+      scope: 'project',
       name: `片段${input.shotIndex}·末帧`,
       prompt: '边界帧：本片段已采纳 Take 的真实末帧，用作下一片段首帧参考',
       sha256,
