@@ -217,6 +217,8 @@ func executeImageViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client *modelcenter.Client, j job.Job, taskID string, runtime map[string]interface{}, kind string) {
 	ticker := time.NewTicker(mc.pollInterval())
 	defer ticker.Stop()
+	// 交付失败只救回一次：救不回来就落失败，绝不退回「重新生成」。
+	deliveryRecovered := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -244,6 +246,18 @@ func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client
 			code := ""
 			if t.ErrorCode != nil {
 				code = *t.ErrorCode
+			}
+			// 交付失败 ≠ 生成失败：上游已经把图画出来了，只是模型中心把结果搬回来时断了
+			// （CDN EOF 之类）。先请它重读上游结果——免费、不重新生成、不二次计费；
+			// 救回后继续轮询拿文件。只救一次，失败就如实报错，不偷偷重发。
+			if code == "IMAGE_DELIVERY_FAILED" && !deliveryRecovered {
+				deliveryRecovered = true
+				Logger.Info("modelcenter: delivery failed, requesting recovery (no regeneration)", "job_id", j.ID, "gateway_task_id", taskID)
+				if _, recErr := client.RecoverDelivery(ctx, taskID); recErr != nil {
+					mcFail(ctx, s, j, "modelcenter task failed: "+taskID+" "+code+"（免费救回失败："+recErr.Error()+"；上游已生成，请勿重发）")
+					return
+				}
+				continue
 			}
 			mcFail(ctx, s, j, "modelcenter task failed: "+taskID+" "+code)
 			return

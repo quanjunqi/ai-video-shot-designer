@@ -287,6 +287,49 @@ func TestModelCenterSourceAndReferenceRejectedBeforeSubmit(t *testing.T) {
 	}
 }
 
+// 交付失败（上游已出图、模型中心搬回结果时断了）不是生成失败：
+// 必须先请模型中心重读上游结果（免费、不重新生成），救回后正常交付。
+func TestModelCenterDeliveryFailureRecoversWithoutRegenerating(t *testing.T) {
+	var recovered int32
+	h := newMCHarness(t, func(o *ModelCenterOptions) {}, func(w http.ResponseWriter, r *http.Request, h *mcHarness) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tasks/t-1/delivery-recovery") {
+			atomic.AddInt32(&recovered, 1)
+			_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"succeeded","files":[{"file_id":"out-1","width":1024,"height":576,"bytes":9}]}`)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/tasks/t-1") {
+			if atomic.LoadInt32(&recovered) == 0 {
+				// 第一次轮询：交付阶段失败，且 files 为空 —— 这正是「图已画出但没搬回来」。
+				_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"failed","phase":"delivery","error_code":"IMAGE_DELIVERY_FAILED","files":[]}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"succeeded","files":[{"file_id":"out-1","width":1024,"height":576,"bytes":9}]}`)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/files/out-1/download") {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("PRODUCT"))
+			return
+		}
+		t.Errorf("modelcenter: unexpected %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(404)
+	})
+
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, imageJob(`{"runtime":{"prompt":"p"}}`))
+
+	if got := atomic.LoadInt32(&recovered); got != 1 {
+		t.Fatalf("救回请求次数 = %d，应为 1（免费救回只做一次）", got)
+	}
+	if got := atomic.LoadInt32(&h.submits); got != 1 {
+		t.Fatalf("提交次数 = %d，救回不能重新生成", got)
+	}
+	done, ok, _, msg := h.store.snapshot()
+	if !done || !ok {
+		t.Fatalf("救回后应成功，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+}
+
 // 续跑：库里已有 task_id 时只查不提交 —— 这是「重启不重复计费」的唯一保障。
 func TestModelCenterResumesWithoutResubmitting(t *testing.T) {
 	h := newMCHarness(t, func(o *ModelCenterOptions) {}, func(w http.ResponseWriter, r *http.Request, h *mcHarness) {

@@ -241,6 +241,24 @@ func (c *Client) CancelTask(ctx context.Context, taskID string) (ImageTask, erro
 	return out, nil
 }
 
+// RecoverDelivery 请模型中心**重读上游结果并重新落盘**，不重新生成、不二次计费。
+//
+// 只对「上游已出图、网关交付失败」的任务有效（failed + phase=delivery）。
+// 返回恢复后的任务视图；不可恢复时模型中心给 409 DELIVERY_RECOVERY_UNAVAILABLE。
+func (c *Client) RecoverDelivery(ctx context.Context, taskID string) (ImageTask, error) {
+	var out ImageTask
+	if !c.Configured() {
+		return out, ErrNotConfigured
+	}
+	if strings.TrimSpace(taskID) == "" {
+		return out, errors.New("modelcenter: task id is required")
+	}
+	if err := c.doJSON(ctx, http.MethodPost, BasePath+"/tasks/"+url.PathEscape(taskID)+"/delivery-recovery", nil, &out); err != nil {
+		return ImageTask{}, err
+	}
+	return out, nil
+}
+
 // VideoInput 是视频输入（契约 VideoInput）。与图片不同：只接受**公网**参考图/音频
 // 地址（上游 ComfyUI 自己来拉），不接受 file_id、宽高、蒙版。
 type VideoInput struct {
