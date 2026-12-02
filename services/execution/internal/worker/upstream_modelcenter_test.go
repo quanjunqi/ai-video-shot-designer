@@ -381,6 +381,22 @@ func TestModelCenterSubmitUnknownIsNotResubmitted(t *testing.T) {
 	}
 }
 
+// 网关把任务钉在 unknown + submitting（提交阶段就没拿到上游任务号）时，
+// 再轮询也不会变：必须当场失败并提示去核实，不能让界面一直转圈。
+func TestModelCenterSubmitUnknownStateStopsSpinning(t *testing.T) {
+	h := newMCHarness(t, func(*ModelCenterOptions) {}, func(w http.ResponseWriter, _ *http.Request, _ *mcHarness) {
+		_, _ = io.WriteString(w, `{"task_id":"t-1","config_id":"c-1","state":"unknown","phase":"submitting","error_code":"UPSTREAM_RESULT_UNKNOWN"}`)
+	})
+	executeImageViaModelCenter(context.Background(), h.store, h.opts, imageJob(`{"runtime":{"prompt":"p"}}`))
+	done, ok, _, msg := h.store.snapshot()
+	if !done || ok || !strings.Contains(msg, "提交结果未知") {
+		t.Fatalf("unknown@submitting 应当立刻失败并说明原因，得到 done=%v ok=%v msg=%q", done, ok, msg)
+	}
+	if submits := atomic.LoadInt32(&h.submits); submits != 1 {
+		t.Fatalf("只能提交一次，实际 %d", submits)
+	}
+}
+
 // 工作区没配 Key：配置类失败，不给重试机会（重试也不会变好），提示要可操作。
 func TestModelCenterMissingKeyIsTerminal(t *testing.T) {
 	credSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

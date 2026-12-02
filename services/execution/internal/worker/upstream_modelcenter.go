@@ -261,8 +261,17 @@ func mcAwaitResult(ctx context.Context, s mcStore, mc ModelCenterOptions, client
 			}
 			mcFail(ctx, s, j, "modelcenter task failed: "+taskID+" "+code)
 			return
-		case modelcenter.StateQueued, modelcenter.StateProcessing, modelcenter.StateUnknown:
-			// unknown：任务仍在核实中，不是终态；继续轮询，由 deadline 兜底。
+		case modelcenter.StateUnknown:
+			// 提交阶段就「结果未知」且没拿到上游任务号：网关已经把它钉在 unknown，不会再推进，
+			// 继续轮询只会让界面一直转圈（真实发生过：静帧按钮转 10 分钟以上）。
+			// 这种情况上游可能已经收到并计费，所以只报错、不重发，由人到模型中心核实。
+			if t.Phase == "submitting" && t.ErrorCode != nil && *t.ErrorCode == "UPSTREAM_RESULT_UNKNOWN" {
+				mcFail(ctx, s, j, "modelcenter: 提交结果未知（"+taskID+"，未拿到上游任务号，上游可能已生成并计费）；请到模型中心核实后再决定，勿直接重发")
+				return
+			}
+			// 其它 unknown（轮询阶段超时等）仍按「未核实」继续等，由 deadline 兜底。
+			continue
+		case modelcenter.StateQueued, modelcenter.StateProcessing:
 			continue
 		default:
 			Logger.Warn("modelcenter: unexpected task state", "job_id", j.ID, "gateway_task_id", taskID, "state", t.State)
