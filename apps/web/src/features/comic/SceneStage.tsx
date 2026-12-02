@@ -274,7 +274,7 @@ export default function SceneStage({ episode }: { episode: Episode }) {
       </div>
       <VariantBlock episode={episode} />
       <p className="text-2xs text-muted-foreground">
-        场景共享按连续空间识别，不机械按剧情场次复制；场景资产与状态变体确认后进入「单元规划」阶段。
+        场景共享按连续空间识别，不机械按剧情场次复制；场景资产与状态变体确认后进入「视频生产」阶段。
       </p>
 
       {/* 项目场景库引用弹窗 */}
