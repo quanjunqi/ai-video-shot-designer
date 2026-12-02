@@ -28,7 +28,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { buildShots } from '@/mocks/shots';
 import { api, type ServerTask } from '@/lib/api/client';
 import { resolveTaskResult } from '@/features/genworkbench/result-utils';
-import { buildShotFrameReferences, buildVideoGeneratePayload, checkVideoPromptDirection, referenceUrlsForUnit } from '@/lib/shot-video';
+import { absoluteMediaUrl, buildShotFrameReferences, buildVideoGeneratePayload, checkVideoPromptDirection, referenceAssetsForUnit } from '@/lib/shot-video';
 import { buildKeyframePrompt } from '@/lib/keyframe-prompt';
 import { buildContractPrompt, resolvePromptContract } from '@/lib/prompt-contract';
 import type { Episode, ExecutionTarget, Shot, ShotCard } from '@/types';
@@ -292,7 +292,7 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
     const refs = buildShotFrameReferences({
       firstFrameUrl: shot.keyframeUrl ?? undefined,
       lastFrameUrl: mode === 'first_last_frame' ? (nextShot?.keyframeUrl ?? undefined) : undefined,
-      assetUrls: referenceUrlsForUnit(unit, episodeAssets),
+      assetUrls: referenceAssetsForUnit(unit, episodeAssets).map((a) => a.url),
       origin,
     });
     if (refs.length === 0) {
@@ -384,13 +384,21 @@ export default function ProductionStage({ episode, projectId }: { episode: Episo
     }
     const project = useProjectStore.getState().projects.find((p) => p.id === projectId);
     const origin = typeof window === 'undefined' ? '' : window.location.origin;
-    const refs = buildShotFrameReferences({ assetUrls: referenceUrlsForUnit(unit, episodeAssets), origin });
+    // 参考图带身份：网关契约只有 URL 数组（没有 role），所以「第几张是谁」只能写进提示词
+    const refAssets = referenceAssetsForUnit(unit, episodeAssets);
+    const refs = buildShotFrameReferences({ assetUrls: refAssets.map((a) => a.url), origin });
     if (refs.length === 0) {
       toast.error('没有可用参考图：请先在资产阶段生成角色/场景图（静帧靠参考图保持一致性）');
       return;
     }
+    const captions = refs
+      .map((abs, i) => {
+        const hit = refAssets.find((a) => absoluteMediaUrl(a.url, origin) === abs);
+        return hit ? { index: i + 1, kind: hit.kind, name: hit.name } : null;
+      })
+      .filter((c): c is { index: number; kind: string; name: string } => Boolean(c));
 
-    const prompt = buildKeyframePrompt(unitCards, shot.shotType);
+    const prompt = buildKeyframePrompt(unitCards, shot.shotType, captions);
     const jobId = enqueue({
       kind: 'image',
       label: `静帧 片段 ${shot.index}`,

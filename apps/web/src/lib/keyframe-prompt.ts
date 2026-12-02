@@ -99,13 +99,43 @@ function placement(position?: string, facing?: string): string {
   return [p, f].filter(Boolean).join('，');
 }
 
+/** 一张参考图在上游的「身份」：网关图片契约只有 reference_image_urls（没有 role 字段），
+ * 模型不知道第几张是人物、第几张是场景，所以必须在提示词里点名绑定。 */
+export interface ReferenceCaption {
+  index: number;
+  kind: 'character' | 'scene' | 'prop' | string;
+  name: string;
+}
+
+const KIND_CN: Record<string, string> = { character: '人物', scene: '场景', prop: '道具' };
+
+function referenceLine(refs: ReferenceCaption[]): string {
+  if (!refs.length) return '';
+  const items = refs.map((r) => {
+    const kind = KIND_CN[r.kind] ?? r.kind ?? '参考';
+    const rule =
+      r.kind === 'character'
+        ? '脸型、发型、服装以这张为准'
+        : r.kind === 'scene'
+          ? '空间结构、材质、陈设以这张为准'
+          : '外形与持握关系以这张为准';
+    return `参考图${r.index}=${kind}·${r.name}（${rule}）`;
+  });
+  return `【参考图】${items.join('；')}；除参考图中的角色外不新增人物`;
+}
+
 /**
  * 生成静帧提示词。只描述「这一帧画面上有什么」，不写时间码、不写运镜、不写声音。
  *
  * @param cards 该片段覆盖的镜头卡（按时间顺序；静帧取最后一卡的收尾画面）
  * @param shotType 片段景别（Shot.shotType，可能是英文简写或空）
+ * @param references 与本次 reference_image_urls 同序的参考图身份（有就点名，没有就不写）
  */
-export function buildKeyframePrompt(cards: ShotCard[], shotType: string): string {
+export function buildKeyframePrompt(
+  cards: ShotCard[],
+  shotType: string,
+  references: ReferenceCaption[] = [],
+): string {
   const last = cards[cards.length - 1];
   if (!last) return '';
 
@@ -175,6 +205,7 @@ export function buildKeyframePrompt(cards: ShotCard[], shotType: string): string
 
   const lines = [
     `漫剧单帧关键帧（still frame），写实电影质感，4K，画面比例 ${clean(last.base?.ratio) || '16:9'}`,
+    referenceLine(references),
     line('景别与机位', [...camera, '固定机位定格（静帧，无运动）']),
     line('主体', [subject]),
     line('定格瞬间', frozen),

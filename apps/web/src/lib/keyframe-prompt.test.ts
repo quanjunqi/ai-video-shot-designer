@@ -58,4 +58,14 @@ describe('buildKeyframePrompt', () => {
   it('没有镜头卡时返回空串，让调用方去报错而不是提交空提示词', () => {
     expect(buildKeyframePrompt([], '近景')).toBe('');
   });
+
+  it('参考图按顺序点名绑定：网关不传 role，只能靠提示词说清第几张是谁', () => {
+    const prompt = buildKeyframePrompt([card()], '近景', [
+      { index: 1, kind: 'character', name: '林小满' },
+      { index: 2, kind: 'scene', name: '旧城区·高架桥下' },
+    ]);
+    expect(prompt).toContain('参考图1=人物·林小满');
+    expect(prompt).toContain('参考图2=场景·旧城区·高架桥下');
+    expect(prompt).toContain('不新增人物');
+  });
 });

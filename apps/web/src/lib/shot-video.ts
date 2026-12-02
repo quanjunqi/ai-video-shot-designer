@@ -67,15 +67,27 @@ export function buildVideoReferences(urls: (string | undefined)[], origin: strin
  * 解析不到版本的跳过：宁可少一张参考图，也不拿别的资产顶替。
  */
 export function referenceUrlsForUnit(unit: UnitItem | undefined, assets: Asset[]): string[] {
+  return referenceAssetsForUnit(unit, assets).map((a) => a.url);
+}
+
+/**
+ * 同 referenceUrlsForUnit，但保留每张图属于哪个资产（kind + name）。
+ * 网关图片契约只有 reference_image_urls，没有 role 字段——模型不知道第几张是人物立绘、
+ * 第几张是场景图，于是会自己分配。要在提示词里点名绑定，就必须在同序数组里带上身份。
+ */
+export function referenceAssetsForUnit(
+  unit: UnitItem | undefined,
+  assets: Asset[],
+): { url: string; kind: string; name: string }[] {
   if (!unit) return [];
-  const urls: string[] = [];
+  const out: { url: string; kind: string; name: string }[] = [];
   for (const ref of unit.assets) {
     const bound = assets.find((a) => ref.label.includes(a.name) || a.name.includes(ref.label));
     if (!bound) continue;
     const url = bound.kind === 'character' ? bound.variantImageUrl || bound.imageUrl : bound.imageUrl;
-    if (url) urls.push(url);
+    if (url) out.push({ url, kind: bound.kind, name: bound.name });
   }
-  return urls;
+  return out;
 }
 
 /**
