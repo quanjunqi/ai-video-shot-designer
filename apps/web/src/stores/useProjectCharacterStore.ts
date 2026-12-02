@@ -85,6 +85,24 @@ interface State {
 
 const generateId = () => `proj-char-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+/** 服务端 project_characters 里存在的文本列：空值不能盖掉本地已填的。 */
+const SERVER_TEXT_FIELDS = [
+  'gender',
+  'age',
+  'identity',
+  'hairstyle',
+  'eyeColor',
+  'facialFeatures',
+  'specialMarks',
+  'bodyType',
+  'skinTexture',
+  'top',
+  'bottom',
+  'shoes',
+  'clothingStyle',
+  'performance',
+] as const;
+
 /** 将后端 ServerProjectCharacter 转换为前端 ProjectCharacter */
 function fromServer(sc: ServerProjectCharacter): ProjectCharacter {
   return {
@@ -169,11 +187,16 @@ export const useProjectCharacterStore = create<State>()(
           const local = get().characters;
           const backendChars = items.map((sc) => {
             const remote = fromServer(sc);
-            const mine = local.find((lc) => lc.id === remote.id);
+            // 先按 id 对上；id 不同但同名的，也当同一个人（历史上导入的角色 id 是本地生成的，
+            // 服务端那份可能是后来补建的），字段以本地填过的为准。
+            const mine =
+              local.find((lc) => lc.id === remote.id) ??
+              local.find((lc) => lc.projectId === projectId && lc.name === remote.name);
             if (!mine) return remote;
             // 后端表没有这些列（发色/身高/配饰/性格），本地填过的不能被服务端数据抹掉，
             // 否则抽屉里改完、刷新一次就丢，用户会以为"保存没生效"。
-            return {
+            // 同理：服务端这一格是空的（从没同步过），就不要用空值盖掉本地已填的。
+            const merged = {
               ...remote,
               hairColor: mine.hairColor || remote.hairColor,
               height: mine.height || remote.height,
@@ -182,12 +205,27 @@ export const useProjectCharacterStore = create<State>()(
               // 「这版设定是 AI 设计的还是人写的」只存在本地，同样不能被后端数据抹掉
               profileSource: mine.profileSource,
             };
+            for (const key of SERVER_TEXT_FIELDS) {
+              if (!String(remote[key] ?? '').trim() && String(mine[key] ?? '').trim()) {
+                merged[key] = mine[key];
+              }
+            }
+            return merged;
           });
-          // 合并：后端数据优先，本地新增但未同步的保留
-          const localOnly = local.filter(
-            (lc) => !backendChars.some((bc) => bc.id === lc.id)
+          // 只保留别的项目的本地档案（本项目的以服务端为准，同名同人的已在上面合并）
+          const others = local.filter((lc) => lc.projectId !== projectId);
+          const backendNames = new Set(backendChars.map((bc) => bc.name));
+          // 服务端没有、本地有的档案要补建：历史上「角色库导入」只写 localStorage，
+          // 换浏览器或清缓存就整批消失（沈雾那条就是这么丢的）。
+          const missing = local.filter(
+            (lc) => lc.projectId === projectId && !backendNames.has(lc.name),
           );
-          set({ characters: [...backendChars, ...localOnly] });
+          set({ characters: [...backendChars, ...others, ...missing] });
+          missing.forEach((character) => {
+            void api.createProjectCharacter(projectId, toServerCreate(character)).catch((err: unknown) => {
+              console.warn('[project-characters] 补建本地档案失败:', character.name, err);
+            });
+          });
         } catch (err) {
           console.error('[project-characters] loadFromBackend failed:', err);
         } finally {
@@ -281,19 +319,31 @@ export const useProjectCharacterStore = create<State>()(
 
       importCharacters: (projectId, characters) => {
         const now = Date.now();
-        set((s) => {
-          const existingNames = new Set(s.characters.filter((c) => c.projectId === projectId).map((c) => c.name));
-          const newCharacters = characters
-            .filter((c) => !existingNames.has(c.name))
-            .map((form): ProjectCharacter => ({
-              id: generateId(),
-              projectId,
-              ...form,
-              imageStatus: 'not_generated',
-              createdAt: now,
-              updatedAt: now,
-            }));
-          return { characters: [...s.characters, ...newCharacters] };
+        const existingNames = new Set(
+          get().characters.filter((c) => c.projectId === projectId).map((c) => c.name),
+        );
+        const created: ProjectCharacter[] = [];
+        characters.forEach((form) => {
+          // 同一批里重名的也只留第一条，否则会一次导入出两张同名卡
+          if (existingNames.has(form.name)) return;
+          existingNames.add(form.name);
+          created.push({
+            id: generateId(),
+            projectId,
+            ...form,
+            imageStatus: 'not_generated',
+            createdAt: now,
+            updatedAt: now,
+          });
+        });
+        if (created.length === 0) return;
+        set((s) => ({ characters: [...s.characters, ...created] }));
+        // 导入也要落服务端。之前这里只写本地，换浏览器或清缓存就整批消失，
+        // 而且界面上毫无提示——用户以为档案在库里，其实只在 localStorage。
+        created.forEach((character) => {
+          void api.createProjectCharacter(projectId, toServerCreate(character)).catch((err: unknown) => {
+            console.warn('[project-characters] 导入建档失败:', character.name, err);
+          });
         });
       },
 
