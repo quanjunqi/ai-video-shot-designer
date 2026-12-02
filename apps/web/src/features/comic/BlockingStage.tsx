@@ -28,7 +28,6 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
-import { useAssetStore } from '@/stores/useAssetStore';
 import { buildDirecting, buildExecutableUnits } from '@/mocks/directing';
 import { applyDefaultCamera, applyCannedCamera, CANNED_CAMERA_LANGUAGE } from '@/config/rules/camera-defaults';
 import type { Episode, ShotCard, ArtifactStatus } from '@/types';
@@ -36,7 +35,6 @@ import { cn } from '@/lib/utils';
 import { buildShotPrompt } from '@/lib/shot-prompt';
 import { resolvePromptContract } from '@/lib/prompt-contract';
 import { useProjectStore } from '@/stores/useProjectStore';
-import { collectActorNames } from './actor-names';
 
 const HARD_CONSTRAINTS = [
   '镜头独立渲染：所有关键信息写在本镜头内，禁止依赖「上一镜/下一幕」记忆',
@@ -496,7 +494,6 @@ function Timeline({ cards, activeId, onSelect }: { cards: ShotCard[]; activeId: 
 
 export default function BlockingStage({ episode }: { episode: Episode }) {
   const updateEpisode = useEpisodeStore((s) => s.updateEpisode);
-  const upsertAssets = useAssetStore((s) => s.upsertAssets);
   const raw = episode.directing ?? [];
   if (raw.length > 0 && !('camera' in raw[0])) {
     updateEpisode(episode.id, { directing: buildDirecting(episode, episode.executionTarget) });
@@ -515,202 +512,6 @@ export default function BlockingStage({ episode }: { episode: Episode }) {
   const activeCard = cards.find((c) => c.id === selectedId) ?? null;
   const activeIdx = activeCard ? cards.findIndex((c) => c.id === activeCard.id) : -1;
 
-  // 分镜全部确认后，自动派生角色资产清单
-  const allConfirmed = cards.length > 0 && counts.USER_APPROVED === cards.length;
-  useEffect(() => {
-    if (!allConfirmed) return;
-    // 从分镜数据提取角色（过滤群体角色：队友/对手/敌人/群众/行人等泛指）
-    const isGroupCharacter = (name: string) => {
-      const groupPatterns = [
-        '若干', '群', '众', '们', '路人', '观众', '士兵',
-        '队友', '对手', '敌人', '敌方', '我方', '群众', '行人',
-        '背景', 'NPC', 'npc', '路人甲', '路人乙', '配角',
-        '其他', '其余', '剩下', '旁边', '周围',
-      ];
-      return groupPatterns.some((p) => name.includes(p));
-    };
-    const charMap = new Map<string, {
-      count: number; scenes: Set<string>; emotions: Set<string>;
-      bodyStates: Set<string>; costumeStates: Set<string>; positions: Set<string>;
-    }>();
-    cards.forEach((shot) => {
-      // 出场角色 = 世界状态里的在场者 ∪ 有台词的人（台词说话人常带「（叹气）」这类语气标注，
-      // 只读 world.characters 会漏掉只在台词里出现的角色，例如「铜钱」）。
-      collectActorNames(shot, isGroupCharacter).forEach((name) => {
-        if (!charMap.has(name)) {
-          charMap.set(name, { count: 0, scenes: new Set(), emotions: new Set(), bodyStates: new Set(), costumeStates: new Set(), positions: new Set() });
-        }
-        const entry = charMap.get(name)!;
-        entry.count += 1;
-        entry.scenes.add(shot.sceneLabel);
-        const ch = shot.world.characters.find((c) => c.name === name);
-        if (!ch) return;
-        if (ch.emotion && ch.emotion !== '正常') entry.emotions.add(ch.emotion);
-        if (ch.bodyState && ch.bodyState !== '正常') entry.bodyStates.add(ch.bodyState);
-        if (ch.costumeState && ch.costumeState !== '正常') entry.costumeStates.add(ch.costumeState);
-        if (ch.position) entry.positions.add(ch.position);
-      });
-    });
-    // 场景同理：分镜里出现的每个场次都是一个必须有母版的环境资产。
-    // 以前这里只派生角色，「场景」永远 0 项，而资产关卡要求场景至少一项有图，
-    // 于是这一集永远过不了资产关、视频生产被死锁（本集就是这么卡住的）。
-    const sceneMap = new Map<string, {
-      label: string; location: string; count: number;
-      times: Set<string>; weathers: Set<string>; states: Set<string>; lights: Set<string>;
-    }>();
-    cards.forEach((shot) => {
-      const key = shot.sceneId || shot.sceneLabel || shot.base.location;
-      if (!key) return;
-      if (!sceneMap.has(key)) {
-        sceneMap.set(key, {
-          label: shot.sceneLabel || shot.base.location || '未命名场次',
-          location: shot.base.location || '',
-          count: 0,
-          times: new Set(), weathers: new Set(), states: new Set(), lights: new Set(),
-        });
-      }
-      const entry = sceneMap.get(key)!;
-      entry.count += 1;
-      if (!entry.location && shot.base.location) entry.location = shot.base.location;
-      if (shot.base.storyTime) entry.times.add(shot.base.storyTime);
-      if (shot.base.weather) entry.weathers.add(shot.base.weather);
-      if (shot.world.sceneState && shot.world.sceneState !== '正常') entry.states.add(shot.world.sceneState);
-      if (shot.world.lightingState && shot.world.lightingState !== '正常') entry.lights.add(shot.world.lightingState);
-    });
-    if (charMap.size === 0 && sceneMap.size === 0) return;
-    // 检查是否已存在同名资产
-    const existing = useAssetStore.getState().assets.filter((a) => a.episodeId === episode.id && a.kind === 'character');
-    const existingNames = new Set(existing.map((a) => a.name));
-    const newAssets = Array.from(charMap.entries())
-      .filter(([name]) => !existingNames.has(name))
-      .map(([name, data], i) => {
-        // 出场统计信息（从分镜提取，作为参考，不是角色描述）
-        const appearanceInfo = [
-          data.emotions.size > 0 ? `情绪变化：${Array.from(data.emotions).join('、')}` : '',
-          data.costumeStates.size > 0 ? `服装变化：${Array.from(data.costumeStates).join('、')}` : '',
-          data.bodyStates.size > 0 ? `身体状态：${Array.from(data.bodyStates).join('、')}` : '',
-        ].filter(Boolean).join('；');
-
-        // 通用提示词模板（不含风格，风格由项目全局风格统一注入）
-        const prompt = [
-          `${name}，角色立绘设定图`,
-          '四视图身份资产：正面全身、90度侧面全身、背面全身、正面胸部以上脸部特写',
-          '完整服装造型，细节清晰',
-          '中性表情基线',
-          '纯白色背景，Studio Lighting，无阴影，专业设定图风格',
-          '双脚完全入镜，绝不裁切，横向多视图无分割线呈现',
-          'masterpiece, best quality, ultra detailed, 8k',
-        ].join(', ');
-
-        // 负面提示词（规避常见瑕疵）
-        const negativePrompt = [
-          'low quality, blurry, distorted, deformed, watermark, text, signature',
-          'extra fingers, missing fingers, fused fingers, too many fingers',
-          'bad anatomy, bad proportions, missing limbs, extra limbs',
-          'cropped, out of frame, cut off',
-          'ugly, duplicate, morbid, mutilated',
-          'shadow, dark background, cluttered background',
-          'dynamic pose, action scene, environment, props',
-        ].join(', ');
-
-        return {
-          id: `${episode.id}-char-auto-${Date.now().toString(36)}-${i}`,
-          projectId: episode.projectId,
-          episodeId: episode.id,
-          kind: 'character' as const,
-          name,
-          description: '', // 角色描述留空，需要用户手动填写外貌/服装/性格等固有属性
-          scope: 'episode' as const,
-          sourceScene: `分镜自动派生（出场${data.count}镜，覆盖${data.scenes.size}场次）${appearanceInfo ? `；${appearanceInfo}` : ''}`,
-          currentVersion: 1,
-          versions: [{
-            version: 1,
-            prompt,
-            negativePrompt,
-            sha256: `auto-derived-${Date.now()}-${i}`,
-            status: 'DRAFT' as const,
-            createdAt: Date.now(),
-          }],
-          prompt,
-          negativePrompt,
-          status: 'DRAFT' as const,
-          model: 'auto-derived-from-storyboard',
-          stale: false,
-          createdAt: Date.now(),
-          source: 'local' as const,
-        };
-      });
-    // 场景资产：一个场次一张无人母版。名字优先用地名（场次标签是 s1/s2 这种编号，不像资产名）。
-    const existingScenes = useAssetStore.getState().assets.filter((a) => a.episodeId === episode.id && a.kind === 'scene');
-    const existingSceneNames = new Set(existingScenes.map((a) => a.name));
-    const newScenes = Array.from(sceneMap.values())
-      .map((data) => ({ ...data, name: data.location || data.label }))
-      .filter((data) => !existingSceneNames.has(data.name))
-      .map((data, i) => {
-        const environment = [
-          data.location ? `地点：${data.location}` : '',
-          data.times.size > 0 ? `时间：${Array.from(data.times).join('、')}` : '',
-          data.weathers.size > 0 ? `天气：${Array.from(data.weathers).join('、')}` : '',
-          data.states.size > 0 ? `空间状态：${Array.from(data.states).join('、')}` : '',
-          data.lights.size > 0 ? `光线：${Array.from(data.lights).join('、')}` : '',
-        ].filter(Boolean).join('；');
-
-        const prompt = [
-          `${data.name}，无人场景母版`,
-          '空镜：画面里没有任何人物',
-          data.location ? `地点：${data.location}` : '',
-          data.times.size > 0 ? `时间：${Array.from(data.times).join('、')}` : '',
-          data.weathers.size > 0 ? `天气：${Array.from(data.weathers).join('、')}` : '',
-          data.lights.size > 0 ? `光线：${Array.from(data.lights).join('、')}` : '',
-          '空间结构清晰，广角全景，纵深与层次明确',
-          'masterpiece, best quality, ultra detailed, 8k',
-        ].filter(Boolean).join(', ');
-
-        const negativePrompt = [
-          'people, person, human, character, crowd, silhouette',
-          'low quality, blurry, distorted, watermark, text, signature',
-          'cropped, out of frame',
-        ].join(', ');
-
-        return {
-          id: `${episode.id}-scene-auto-${Date.now().toString(36)}-${i}`,
-          projectId: episode.projectId,
-          episodeId: episode.id,
-          kind: 'scene' as const,
-          name: data.name,
-          description: environment,
-          scope: 'episode' as const,
-          sourceScene: `分镜自动派生（${data.count} 镜）`,
-          currentVersion: 1,
-          versions: [{
-            version: 1,
-            prompt,
-            negativePrompt,
-            sha256: `auto-derived-scene-${Date.now()}-${i}`,
-            status: 'DRAFT' as const,
-            createdAt: Date.now(),
-          }],
-          prompt,
-          negativePrompt,
-          status: 'DRAFT' as const,
-          model: 'auto-derived-from-storyboard',
-          stale: false,
-          createdAt: Date.now(),
-          source: 'local' as const,
-        };
-      });
-
-    const allNew = [...newAssets, ...newScenes];
-    if (allNew.length > 0) {
-      upsertAssets(allNew);
-      const groupCount = cards.reduce((sum, shot) => sum + shot.world.characters.filter((ch) => isGroupCharacter(ch.name)).length, 0);
-      const parts = [
-        newAssets.length > 0 ? `${newAssets.length} 个角色资产${groupCount > 0 ? `（已过滤 ${groupCount} 个群体角色）` : ''}` : '',
-        newScenes.length > 0 ? `${newScenes.length} 个场景资产` : '',
-      ].filter(Boolean).join('、');
-      toast.success(`分镜已锁定，派生 ${parts}，请填写描述后生成`);
-    }
-  }, [allConfirmed, cards, episode.id, episode.projectId, upsertAssets]);
 
   useEffect(() => {
     if (!activeCard) return;
@@ -970,3 +771,4 @@ export default function BlockingStage({ episode }: { episode: Episode }) {
     </div>
   );
 }
+

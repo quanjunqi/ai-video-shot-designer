@@ -23,6 +23,7 @@ import type { Episode, EpisodeStage } from '@/types';
 import { belongsToProject, firstIncompleteGate } from '@/lib/workflow';
 import { isAssetReady } from '@/lib/asset-readiness';
 import { useTaskStore } from '@/stores/useTaskStore';
+import { useStoryboardAssetDerivation } from '@/features/comic/useStoryboardAssetDerivation';
 
 // short = 步骤条上的两字短名（整页一行放得下）；label = 面包屑与阻塞文案用的全称
 // 角色/道具/场景已合并成一步「资产」：一屏三个页签，不再横跳三个页面。
@@ -64,6 +65,8 @@ export default function EpisodeWorkbenchPage() {
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
   const assets = useAssetStore(useShallow((s) => s.getAssetsByEpisode(episodeId)));
   const jobs = useTaskStore((s) => s.jobs);
+  // 分镜锁定后补建缺失的角色/场景资产：任何阶段进页都会补，不再只在分镜页派生
+  useStoryboardAssetDerivation(episode);
   // 左侧剧集切换列表：同项目、按集序排；不可用 useMemo 之外的派生，避免每次渲染新数组触发重渲染
   const projectEpisodes = useMemo(
     () => allEpisodes.filter((e) => belongsToProject(e, projectId)).sort((a, b) => a.index - b.index),
@@ -263,4 +266,5 @@ function DoneSummary({ episode, projectId }: { episode: Episode; projectId: stri
     </div>
   );
 }
+
 
