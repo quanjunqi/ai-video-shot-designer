@@ -1,0 +1,499 @@
+{
+  "taskId": "TASK-FLOW-001",
+  "updatedAt": "2026-12-03T11:15:28.5778873+08:00",
+  "events": [
+    {
+      "ts": "2026-12-02T21:46:07.616175+08:00",
+      "phase": "开工",
+      "action": "建立新剧本与全流程验收清单；UI先从新建项目开始，未付费生成",
+      "evidence": [
+        "新剧本-末班灯.txt",
+        "acceptance.md"
+      ],
+      "decisionRef": "独立项目，旧项目保持"
+    },
+    {
+      "ts": "2026-12-02T21:59:30.6424729+08:00",
+      "action": "一次授权Kimi K3请求结果未知；不重发，开始修复本页持续错误反馈",
+      "phase": "验证",
+      "evidence": [
+        "devlog.md",
+        "request:b30f53b85b843f723132e19b7c49006f"
+      ],
+      "decisionRef": "unknown不代表未执行"
+    },
+    {
+      "ts": "2026-12-02T22:10:40.9392201+08:00",
+      "decisionRef": "修复授权不扩大真实生成次数",
+      "phase": "修复与验证",
+      "action": "拆集尊重单集；持久化等待完整保存并按稳定ID复用；真实页面重新锁定/刷新通过；补解读常驻错误；文本网关脱敏诊断及unknown保守判定已应用本地runtime",
+      "evidence": [
+        "devlog.md",
+        "apps/web/src/features/comic/InterpretStage.test.tsx",
+        "apps/web/src/stores/useEpisodeStore.confirm.test.ts",
+        "new-script-flow/03-saved-and-refreshed.png",
+        "new-script-flow/gateway-text/rollout-result.json"
+      ]
+    },
+    {
+      "ts": "2026-12-02T22:14:13.8844663+08:00",
+      "decisionRef": "HTTP503保持unknown，进一步排查上游中转",
+      "evidence": [
+        "request:3558f021f7cbba0f4d27ac69aa1db917",
+        "attempt:72b63e3d-a373-4eb9-a521-e91b3fb74047",
+        "new-script-flow/gateway-text/real-text-503.log",
+        "new-script-flow/04-text-503-persistent-error.png"
+      ],
+      "phase": "真实验证",
+      "action": "用户授权新增一次Kimi K3，UI单次提交；上游HTTP503，停止重发；持续错误真实复测通过"
+    },
+    {
+      "evidence": [
+        "deploy/stack/compose.gateway-console.yaml",
+        "deploy/stack/gateway-console.md",
+        "devlog.md"
+      ],
+      "ts": "2026-12-02T23:21:16.4445633+08:00",
+      "decisionRef": "保留会话鉴权和CSRF，不回显或落普通文件存储Key",
+      "phase": "部署修复",
+      "action": "定位Compose漏网关管理前端，新增loopback控制台4312及精确管理Origin；真实HTTP鉴权边界检查通过，无模型调用"
+    },
+    {
+      "ts": "2026-12-02T23:27:13.4914469+08:00",
+      "phase": "模型接入",
+      "action": "DeepSeek Key经管理API加密保存，官方公网目录HTTP200鉴权通过；Pro草案已建，新增生成0次",
+      "evidence": [
+        "devlog.md",
+        "本轮流程检查.md"
+      ],
+      "decisionRef": "不再访问内网模型；待确认2次验证加1次解读"
+    },
+    {
+      "ts": "2026-12-02T23:38:20.5655217+08:00",
+      "phase": "真实验证",
+      "action": "用户授权3次：普通及流式成功，发布sequence12；业务Key替换内网文本模型为DeepSeek；导演解读网关succeeded但应用GATEWAY_UNAVAILABLE，无可用产物，不重发",
+      "evidence": [
+        "devlog.md",
+        "acceptance.md",
+        "本轮流程检查.md"
+      ],
+      "decisionRef": "真实生成3次已用完；网关成功不等于业务产物通过"
+    },
+    {
+      "ts": "2026-12-02T23:46:26.1106256+08:00",
+      "phase": "修复",
+      "action": "新增ChatFailure四类安全诊断、length截断拦截及同步业务审计；定向HTTP回归通过，准备完整含DB竞态检查，无新增收费调用",
+      "evidence": [
+        "devlog.md",
+        "acceptance.md"
+      ],
+      "decisionRef": "历史请求无正文不能重建根因；不提高预算盲试"
+    },
+    {
+      "ts": "2026-12-02T23:51:09.660339+08:00",
+      "phase": "验证与部署",
+      "action": "291测试含PG16/race通过无跳过，覆盖率59.41%；本地execution新镜像healthy，默认DeepSeek，无新增生成",
+      "evidence": [
+        "devlog.md",
+        "acceptance.md",
+        "deploy/stack/text-response.md"
+      ],
+      "decisionRef": "5个HEAD既有行数违规未改，不能宣称全门禁通过；历史解读根因待新诊断"
+    },
+    {
+      "ts": "2026-12-03T00:12:46.1645104+08:00",
+      "phase": "授权及真实验证",
+      "action": "用户解除上限；4096复测确认length；8192候选两次验证并sequence13发布；真实导演解读stop成功，91.507秒",
+      "evidence": [
+        "request:17ee05f7bea833c2ebd65021f9e11b6b",
+        "request:83c42ab7006aa3313f11509627f87f85",
+        "10-interpret-facts-fixed.jpg"
+      ]
+    },
+    {
+      "ts": "2026-12-03T00:12:46.1645104+08:00",
+      "phase": "修复",
+      "action": "2场4对白parser与事实面板；真实模型调度覆盖固定镜头；换场装箱隔离；解读确认等待持久化以免路由加载覆盖",
+      "evidence": [
+        "devlog.md",
+        "acceptance.md",
+        "apps/web/src/lib/directing-design.test.ts"
+      ]
+    },
+    {
+      "evidence": [
+        "devlog.md",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/skeleton.json"
+      ],
+      "action": "BFF按场次真实调度；2场6镜4句事实先验通过，旧卡保持直到校验成功",
+      "ts": "2026-12-03T00:41:14.5823421+08:00",
+      "decisionRef": "解除次数上限；仍不盲重发unknown",
+      "phase": "验证"
+    },
+    {
+      "ts": "2026-12-03T00:57:52.5967122+08:00",
+      "phase": "验证",
+      "action": "8192调度截断复现；新增thinking_mode绑定配置，经普通/流式验证发布sequence14；6镜两轮真实调度通过请求但语义仍需导演审校；已审校并提交4静帧",
+      "decisionRef": "真实素材质量与接口成功分别验收",
+      "evidence": [
+        "devlog.md",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/thinking-release-final.json",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/prompt-v2/designed-and-saved.json",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/keyframes-submissions.json"
+      ]
+    },
+    {
+      "ts": "2026-12-03T01:12:23.6737745+08:00",
+      "phase": "开发",
+      "action": "补ComfyUI HTTP成功但无有效回执安全诊断",
+      "evidence": [
+        "D:/ai-worker/internal/adapters/comfyui/workflow.go"
+      ],
+      "decisionRef": "旧unknown保留，不盲重发"
+    },
+    {
+      "ts": "2026-12-03T01:15:40.9510345+08:00",
+      "phase": "验证",
+      "action": "回执诊断部署及视频1 v2真实验证；HTTP200非成功回执归余额/额度类，无上游任务号",
+      "evidence": [
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-receipt-diagnostic.log",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-1-v2-task.json"
+      ],
+      "decisionRef": "不重复提交；待供应商核对配额/余额"
+    },
+    {
+      "ts": "2026-12-03T01:22:08.2020255+08:00",
+      "phase": "验证",
+      "action": "用户确认充值后提交片段1 v3；已获得上游任务号，进入polling",
+      "evidence": [
+        "job_c9bf4ec4d5d340e58e4c7b4b",
+        "gateway:f8884f83-e374-4a76-b342-18e3ed9c900a",
+        "upstream:118f91c2-b1dd-46f0-94e4-556ffab59474"
+      ],
+      "decisionRef": "旧unknown不重发，外部充值后新验证"
+    },
+    {
+      "ts": "2026-12-03T01:32:48.948181+08:00",
+      "phase": "验收",
+      "action": "视频1 v3对白及归属正确但合掌失败；修静帧2后视频1 v4动作/对白通过，采纳真实末帧并提交2",
+      "evidence": [
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-1-v4-sheet.jpg",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-1-v4.transcript.json",
+        "job_5adabd71d3df10d4f84ea1a7"
+      ],
+      "decisionRef": "参考图视觉与卡片一致后再采纳"
+    },
+    {
+      "ts": "2026-12-03T01:45:27.8515219+08:00",
+      "phase": "开发",
+      "action": "视频2v1/v2均未通过；排除末帧传输错误；精简同场承接提示词，提交2v3",
+      "evidence": [
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-2-v2-sheet.jpg",
+        "job_351ea04f29eb722225a2a6a8",
+        "apps/web/src/lib/prompt-contract.ts"
+      ],
+      "decisionRef": "不以单测成功代替真实成片，不采纳字幕/重复动作"
+    },
+    {
+      "ts": "2026-12-03T02:15:07.4260705+08:00",
+      "decisionRef": "补记结构化流滞后内容使用当前时间；详细历史见当时devlog。不修改产品串行门禁，不伪造采纳。",
+      "action": "结构化日志续接：2v4/v5仍身份或字幕失败；v6资产文字身份改善发声归属但字幕/入袋失败，reject。全局省略参考/精简模板试验撤回。3/4独立v1分别无可验证电话对白、烧字及额外没有回答，均reject；本项目编辑声音/动作时序且断言静帧prompt不变，3v2已提交。",
+      "evidence": [
+        "devlog.md",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-2-v6.transcript.json",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-3-v1.transcript.json",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-4-v1-sheet.jpg",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/corridor-timing-edit.json"
+      ],
+      "phase": "真实验证与导演编辑"
+    },
+    {
+      "action": "片段3/4导演时序编辑后v2均受理，3 job_24823bb343a1ebc73e408f08；4 job_720ccfcfb292e23b93661b1d；仍为独立诊断样片，等待原任务",
+      "phase": "真实提交",
+      "ts": "2026-12-03T02:15:42.766781+08:00",
+      "evidence": [
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/corridor-timing-edit.json"
+      ],
+      "decisionRef": "静帧prompt未变，未伪造来源。先前结构化checks属性名错误已修为validations"
+    },
+    {
+      "ts": "2026-12-03T02:19:00.0801281+08:00",
+      "phase": "真实成片复核",
+      "evidence": [
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-3-v2-tail.jpg",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-4-v2-sheet.jpg",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-4-v2.transcript.json",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/video-review.md"
+      ],
+      "decisionRef": "停止无新假设的同模型抽样；仅片段1采纳，整片和跨段声线/衔接未验收",
+      "action": "3v2/4v2成功但均拒绝：3额外从左袋取钥匙；4只剩原文发声（不再朗读没有回答），仍字幕及手电方向错误。人物侧背朝向改善，整体未通过。"
+    },
+    {
+      "action": "用户要求先研究MiniMax：读取官方平台/仓库基础与Ref2VA指南，核对英文正文、声音ID、时间码、模式及参考声明偏差；补充供应商未知配置清单。纠正过早归因模型能力，生成0次。",
+      "decisionRef": "先纠正实现与工作流认知，再单变量实拍；不因文档阅读标记成片已验收",
+      "phase": "官方文档复核",
+      "evidence": [
+        "minimax-h3-official-review.md",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/minimax-official/"
+      ],
+      "ts": "2026-12-03T08:51:03.9921375+08:00"
+    },
+    {
+      "ts": "2026-12-03T09:03:47.2725985+08:00",
+      "phase": "修正与受控验证",
+      "action": "H3官方语法及云端英文预处理接入，提交同镜头同seed三组对照",
+      "evidence": [
+        "devlog.md",
+        "minimax-h3-official-review.md",
+        "tmp/new-script-flow/h3-official-test"
+      ],
+      "decisionRef": "保留原项目采纳状态，真实成片另行验收"
+    },
+    {
+      "ts": "2026-12-03T09:19:54.128956+08:00",
+      "phase": "研究与诊断",
+      "action": "对照4家公开产品，核实场景色彩冲突及美术继承缺口，产出专项报告与模板",
+      "evidence": [
+        "docs/analysis/漫剧工作台对照与场景色彩诊断-2026-12-03.md",
+        "devlog.md"
+      ],
+      "decisionRef": "场景美术先于追加视频，研究不等于成片验收"
+    },
+    {
+      "ts": "2026-12-03T09:29:38.7974941+08:00",
+      "phase": "场景色彩修正",
+      "action": "移除冷暖推断，调度光色分场设计，场景母版结构化编译接入，2张云端候选受理",
+      "evidence": [
+        "devlog.md",
+        "apps/web/src/lib/scene-master-prompt.test.ts",
+        "scene-color-v1/waiting-submission.json",
+        "scene-color-v1/corridor-submission.json"
+      ],
+      "decisionRef": "旧图和Take保留，先审新场景美术"
+    },
+    {
+      "ts": "2026-12-03T09:43:30.6027277+08:00",
+      "phase": "场景色彩验证",
+      "action": "4图1文本完成；筛掉结构漂移版，候选并排复核；门禁与292测试通过",
+      "evidence": [
+        "scene-color-review.md",
+        "devlog.md",
+        "scene-color-v1/comparison.jpg"
+      ],
+      "decisionRef": "待审候选不覆盖旧图或Take；空间衔接与人物肤色待后续验收"
+    },
+    {
+      "ts": "2026-12-03T09:58:59.752432+08:00",
+      "phase": "空间样板",
+      "action": "统一母版经BFF/execution受理；裁切角色单视图作为身份参考，减少拼图内容竞争，尚未验证因果",
+      "evidence": [
+        "spatial-production-plan.json",
+        "C:\\Users\\Administrator\\.codex\\tmp\\new-script-flow\\spatial-production-v1\\master-submission.json",
+        "C:\\Users\\Administrator\\.codex\\tmp\\new-script-flow\\spatial-production-v1\\crop-provenance.json"
+      ],
+      "decisionRef": "job_35ffc9a1bc8744f597fe51c0；保留项目原素材及Take"
+    },
+    {
+      "ts": "2026-12-03T10:13:17.830552+08:00",
+      "phase": "开工",
+      "action": "用户授权图片OSS URL传输；官方确认支持URL及async示例；先补契约及回归，再接入部署",
+      "evidence": [
+        "acceptance.md",
+        "https://pearapi.apifox.cn/api-533519596"
+      ],
+      "decisionRef": "原unknown保留，master-lite已成功；无直调供应商生成"
+    },
+    {
+      "ts": "2026-12-03T10:32:13.636675+08:00",
+      "phase": "实现与验证",
+      "action": "URL契约/适配器/OSS签名/显式开关实现；网关build/vet/race通过，execution真库race通过；四服务已部署healthy；原尺寸三图URL任务受理并取得上游ID",
+      "evidence": [
+        "deploy/stack/image-reference-url.md",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/image-url-v1/real-url-check.json",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/image-url-v1/gateway-check.log",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/image-url-v1/execution-check.log"
+      ],
+      "decisionRef": "job_a9457bd0adec234720066ea8；gateway4e69702a-cddc-4fe8-a536-6db90bcfa271；上游a82ec70b-2516-4e70-800d-10a39ae49360；图片仍生成中，不宣称已交付"
+    },
+    {
+      "ts": "2026-12-03T10:34:17.704954+08:00",
+      "phase": "验证与交付",
+      "action": "真实三原图URL生成成功；295测试0失败0跳过/coverage60.4%；最终execution部署及SHA一致；场景湿亮材质待修",
+      "evidence": [
+        "image-reference-url-review.md",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/spatial-production-v1/master-url.png",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/image-url-v1/execution-check.log"
+      ],
+      "decisionRef": "链路验收通过；美术候选不采纳，原unknown与旧Take保持"
+    },
+    {
+      "ts": "2026-12-03T10:35:59.82461+08:00",
+      "phase": "续作开工",
+      "action": "用户授权继续材质→人物入景→四构图→通过后动测；先单参考修正湿亮材质",
+      "evidence": [
+        "spatial-production-plan.json",
+        "image-reference-url-review.md",
+        "acceptance.md"
+      ],
+      "decisionRef": "旧Take不覆盖；静帧不过不动测"
+    },
+    {
+      "ts": "2026-12-03T10:39:12.699092+08:00",
+      "phase": "实图检查",
+      "action": "单参考局部哑光修正通过，保留空间/灯型；推进人物入景与走廊机位",
+      "evidence": [
+        "C:\\Users\\Administrator\\.codex\\tmp\\new-script-flow\\spatial-production-v1\\master-matte.png",
+        "C:\\Users\\Administrator\\.codex\\tmp\\new-script-flow\\spatial-production-v1\\master-matte-review.json"
+      ],
+      "decisionRef": "允许下游样板参考，不覆盖原项目Take"
+    },
+    {
+      "ts": "2026-12-03T10:44:29.624818+08:00",
+      "phase": "人物与空间复核",
+      "action": "走廊机位通过；双人图侧身和身份改善但接钥匙左右手错误拒绝，单图局部改两臂；phone受理",
+      "evidence": [
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/spatial-production-v1/corridor-master-review.json",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/spatial-production-v1/handoff-review.json"
+      ],
+      "decisionRef": "不把人物朝向改善等同道具状态通过"
+    },
+    {
+      "ts": "2026-12-03T10:47:45.275939+08:00",
+      "phase": "决策",
+      "action": "换手局部修正仍不可靠，按原镜头卡退回交接前双手自然空垂；实际抬左手接取保留视频验收项",
+      "evidence": [
+        "spatial-production-plan.json",
+        "C:/Users/Administrator/.codex/tmp/new-script-flow/spatial-production-v1/handoff-left.png"
+      ],
+      "decisionRef": "handoff-start待审；不把双手空垂当成动作已通过"
+    },
+    {
+      "ts": "2026-12-03T10:51:01.2297674+08:00",
+      "evidence": [
+        "spatial-production-v1/handoff-start.png",
+        "spatial-production-v1/handoff-review.json"
+      ],
+      "decisionRef": "未验收交接动作，未用户采纳",
+      "action": "handoff-start开拍状态通过样板输入；phone原任务继续轮询",
+      "phase": "静帧复核"
+    },
+    {
+      "ts": "2026-12-03T10:53:38.1716469+08:00",
+      "action": "departure离场构图通过样板；隐藏道具待动测",
+      "phase": "静帧复核",
+      "evidence": [
+        "spatial-production-v1/departure.png",
+        "spatial-production-v1/departure-review.json"
+      ],
+      "decisionRef": "非用户采纳"
+    },
+    {
+      "ts": "2026-12-03T10:58:09.1306583+08:00",
+      "evidence": [
+        "spatial-production-v1/spatial-plan.png",
+        "acceptance.md",
+        "spatial-production-review.md"
+      ],
+      "phase": "阶段验证",
+      "decisionRef": "电话图与动测未完成，保留未勾项",
+      "action": "实看空间图并勾选前两项；视频脚本按review.variant读图；台账/diff通过"
+    },
+    {
+      "decisionRef": "保护既有资产与Take，按镜头事实派生",
+      "evidence": [
+        "acceptance.md",
+        "apps/web/src/features/comic/storyboard-assets.ts",
+        "apps/web/src/pages/EpisodeWorkbench.tsx"
+      ],
+      "phase": "道具修复开工",
+      "ts": "2026-12-03T11:04:57.6131376+08:00",
+      "action": "定位镜头已有道具但资产派生与空集合门槛漏项，先补清单与日志"
+    },
+    {
+      "phase": "道具修复验证",
+      "decisionRef": "既有镜头与Take保持；未生成道具图，未做浏览器验收",
+      "action": "道具并集派生/服务端加载顺序/缺档门槛通过测试；真实项目补2份草案，web部署完成",
+      "ts": "2026-12-03T11:15:28.5778873+08:00",
+      "evidence": [
+        "spatial-production-v1/props-repair-result.json",
+        "spatial-production-v1/props-deploy-check.json",
+        "props-tests.log",
+        "props-gate.log"
+      ]
+    },
+    {
+      "phase": "生成状态",
+      "decisionRef": "上游可能仍运行并计费，不以BFF failed解释为未计费",
+      "action": "phone原任务到期结果未知，未重发；手电/动测未执行",
+      "ts": "2026-12-03T11:15:28.5778873+08:00",
+      "evidence": [
+        "spatial-production-v1/phone-task.json"
+      ]
+    }
+  ],
+  "decisions": [],
+  "validations": [
+    {
+      "ts": "2026-12-02T22:10:40.9392201+08:00",
+      "command": "npm run gate; npm run ui:check; npm test; npm run build",
+      "result": "通过，gate0/0，51+207测试，构建成功（大包提示）"
+    },
+    {
+      "ts": "2026-12-02T22:10:40.9392201+08:00",
+      "command": "go test ./...; go vet ./...; go build ./...; Linux go test -race ./...",
+      "result": "全部默认套件通过，未跑integration tag真实数据库套件"
+    },
+    {
+      "ts": "2026-12-02T22:10:40.9392201+08:00",
+      "command": "check-task-ledger.sh; git diff --check; GET runtime /health/ready",
+      "result": "通过，200，runtime healthy；原unknown保持"
+    },
+    {
+      "ts": "2026-12-02T22:14:13.8844663+08:00",
+      "result": "失败：HTTP503约271ms；本页常驻错误与新增调用提示已真实验证；无自动重发",
+      "command": "真实UI一次Kimi K3调用及runtime诊断/数据库核对"
+    },
+    {
+      "result": "通过，200/401/403，admin与console healthy；初版wget探针已更正为curl",
+      "ts": "2026-12-02T23:21:16.4445633+08:00",
+      "command": "pnpm build; nginx -t; compose config; GET login/session; wrong-Origin POST session"
+    },
+    {
+      "ts": "2026-12-02T23:27:13.4914469+08:00",
+      "command": "网关model-discoveries及控制台草案核对",
+      "result": "network/authentication passed，真实目录2模型；draft未发布，生成0次"
+    },
+    {
+      "ts": "2026-12-02T23:38:20.5655217+08:00",
+      "command": "普通/流式验证及末班灯UI单次解读",
+      "result": "2次探针成功；解读网关68.16秒、1946/4096token，但UI失败、正文未存储，尚未定位具体响应故障"
+    },
+    {
+      "ts": "2026-12-02T23:51:09.660339+08:00",
+      "command": "Linux build/vet/test -v -race -coverprofile；coverage、ledger、diff；容器ready/hash",
+      "result": "291/0/0；59.41%>55%；ready204/hash一致；文件行数门禁5个HEAD既有违规"
+    },
+    {
+      "command": "最终gate/test/ui:check/build及台账",
+      "result": "gate0；Node51+Vitest220通过；ui:check同步；build通过（包体积警告）；台账通过",
+      "ts": "2026-12-03T02:15:42.766781+08:00"
+    }
+  ],
+  "blocks": [
+    {
+      "ts": "2026-12-02T21:59:30.6424729+08:00",
+      "evidence": "request:b30f53b85b843f723132e19b7c49006f",
+      "reason": "真实解读结果未知，没有内容，后续资产/分镜/成片流程未运行"
+    },
+    {
+      "ts": "2026-12-02T22:14:13.8844663+08:00",
+      "reason": "上游文本端点HTTP503，无解读；实际管理服务不接受开发目录现存凭据，未读取受保护模型目录",
+      "evidence": "devlog.md"
+    },
+    {
+      "ts": "2026-12-02T23:38:20.5655217+08:00",
+      "reason": "DeepSeek解读网关成功但业务无产物，统一错误掩盖网络/解码/空正文的具体分支；3次授权用完",
+      "evidence": "request:725a60abafbe20dee00357af59c45588"
+    }
+  ]
+}

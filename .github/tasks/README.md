@@ -15,10 +15,13 @@
 | 状态取值 | `待开工` / `进行中` / `待验收` / `已验收` / `已关闭`（写在任务卡 front-matter，本表随之同步） |
 | 与 PR 的关系 | PR body 必填「🎯 验收勾对」小节（AC-005），勾对明细在验收清单文件里 |
 
-## 索引（54 张）
+## 索引（84 张）
 
 | 任务 ID | 标题 | 优先级 | 状态 | 验收清单 | 文件 |
 |---|---|---|---|---|---|
+| TASK-FLOW-002 | 专业短剧剧本与多场景业务流程验证 | P1 | 进行中 | 15/22（SPACE101 Banana三参考实图已交付；肩侧仍未过，不采纳；审计/SHA及后端检查通过） | [TASK-FLOW-002/task.md](TASK-FLOW-002/task.md) |
+| TASK-FLOW-001 | 新剧本全流程走查与体验修复 | P1 | 进行中 | 0/8（走查中） | [TASK-FLOW-001/task.md](TASK-FLOW-001/task.md) |
+| TASK-VIDEO-001 | 修复视频对白与参考图角色错配 | P0 | 进行中 | 12/13（代码通过；实片验收中） | [TASK-VIDEO-001/task.md](TASK-VIDEO-001/task.md) |
 | PLAN-a-and-adr008-2026-10-10 | 实施清单：设置导航收敛（方案 A）＋ 协议文档对齐（ADR-008） | — | — | — | [PLAN-a-and-adr008-2026-10-10.md](PLAN-a-and-adr008-2026-10-10.md) |
 | TASK-ASSET-001 | execution 产物落盘 MinIO（第一刀） | P0（ROADMAP #3，明确"建议提前做"） | 已验收（b8b9a31 已合并） | — | [TASK-ASSET-001-artifact-persist.md](TASK-ASSET-001-artifact-persist.md) |
 | TASK-AUDIT-001 | 审计能力实施清单（④ 如何做好审计） | P0（排期第一批第 5 刀） | 已验收（PR #197 已合并，2d32e05；D1–D7 全过，D8 访问控制归 AUTH-001，D9 不做） | ✅ | [TASK-AUDIT-001/task.md](TASK-AUDIT-001/task.md) |
@@ -125,3 +128,71 @@
 | TASK-MARKET-M11 | 创作流真实消费修复（payload modelId/runtime 失配） | P1 | 已验收 | [#252](https://github.com/quanjunqi/ai-video-shot-designer/pull/252) | [TASK-MARKET-M11/task.md](TASK-MARKET-M11/task.md) |
 | TASK-MARKET-M12 | 任务中心产物回显（成功任务直接展示生成图） | P1 | 已验收 | [#254](https://github.com/quanjunqi/ai-video-shot-designer/pull/254) | [TASK-MARKET-M12/task.md](TASK-MARKET-M12/task.md) |
 | TASK-MARKET-M13 | 修复任务中心新格式任务产物缩略图不显示（result_payload 嵌套层） | P1 | 已验收 | [#265](https://github.com/quanjunqi/ai-video-shot-designer/pull/265) | [TASK-MARKET-M13/task.md](TASK-MARKET-M13/task.md) |
+
+SPACE72（TASK-FLOW-002）：开拍图提交unknown、无图可验；URL参考配置已修、OSS签名读写与定向回归通过，原任务不重发。见[报告](../../docs/design/new-script-rain-v9/space72-report.md)。
+
+SPACE72新增授权验证（TASK-FLOW-002）：5 URL提交交付成功；实图左右手/肩与构图未过，未采纳/视频0，原unknown保留。见[报告](../../docs/design/new-script-rain-v9/space72-report.md)。
+
+SPACE73（TASK-FLOW-002）：两次真实图对照；单原图定向修订改对伞手，包残留/尺度未过；参考和交付SHA通过，未采纳/视频0。见[报告](../../docs/design/new-script-rain-v9/space73-report.md)。
+
+SPACE74（TASK-FLOW-002）：区域标注清包局部通过，原包络修订未过；3次URL与交付SHA核对，保留中间候选，未生产采纳/视频0。见[报告](../../docs/design/new-script-rain-v9/space74-report.md)。
+
+SPACE75（TASK-FLOW-002）：24份编辑协议/实际配置核实，未声明蒙版或几何硬控；PSD ZIP分层需独立接入，方案已写，0收费调用/未实现。见[报告](../../docs/design/new-script-rain-v9/space75-report.md)。
+
+SPACE76（TASK-FLOW-002）：分镜局部修订/候选对比原型待评审；12项DOM检查通过，视觉实看未完成，0模型调用/未改正式UI。见[方案](../../docs/design/new-script-rain-v9/space76-review.md)。
+
+SPACE77（TASK-FLOW-002）：局部修订/候选选择已接入4300；真实2URL交付、选版/恢复旧版回读、gate0/0及57定向通过。图像清包未过，不采纳/视频0。见[报告](../../docs/design/new-script-rain-v9/space77-report.md)。
+
+SPACE78（TASK-FLOW-002）：上传标注黑框根因已修，29回归/gate0/0/4300通过；单变量调用上游失败无图，未重发，质量待验。见[报告](../../docs/design/new-script-rain-v9/space78-report.md)。
+
+SPACE79（TASK-FLOW-002）：修复素材库卷槽耗尽导致上传500；新图清包局部改善，已选为测试镜待审；双compose/旧SHA/实际上传/选版回读通过，原15/22不变。见[报告](../../docs/design/new-script-rain-v9/space79-report.md)。
+
+SPACE80（TASK-FLOW-002）：SPACE80修复收尾光轴与原文场次说明同步；74定向回归、gate0/0、build及4300新bundle/旧待审选版通过。两次图片上游failed，无新图；S2第二批一次恢复仍误读已有前镜证据，停止第三批，方案/媒体未过，原15/22不变。见[报告](../../docs/design/new-script-rain-v9/space80-report.md)。
+
+SPACE81（TASK-FLOW-002）：SPACE81引用组改为直接展开及全局编号对照，修复同样本前镜证据漏读误拒；当前候选5批101声明正式文字复核通过。81定向回归、gate0/0、build与4300新bundle/原待审图回读通过；媒体/切点未验、正式未采纳，原15/22不变。见[报告](../../docs/design/new-script-rain-v9/space81-report.md)。
+
+SPACE82（TASK-FLOW-002）：SPACE82真实单人修订审计1272成功：顾遥中心32.3%→40.5%（条件目标42.9%），人物高78.8%→74.7%（目标59.3%），横向局部改善、尺寸仍未达标；单包/空手/唐叔右手合伞与画风保留。选作测试镜v4待审并刷新回读，无结束图/构图/切点审批；正式媒体未过，原15/22不变。见[报告](../../docs/design/new-script-rain-v9/space82-report.md)。
+
+SPACE83（TASK-FLOW-002）：SPACE83单人尺度实图审计1273成功，顾遥高度74.7%→61.3%接近59.3%条件目标、中心40.7%保持；已选v5待审并刷新回读。放大发现近侧右臂后的可疑包状轮廓在SPACE82亦存在，纠正上一轮单包已保住的过早判断，单包未过。整体/门结构/切点/视频未过，原15/22不变。见[报告](../../docs/design/new-script-rain-v9/space83-report.md)。
+
+SPACE84（TASK-FLOW-002）：SPACE84真实局部清包审计1274成功，但近侧右臂后灰色轮廓仍在，效果未通过；保留v5，v6仅历史候选。人物比例/空手/右手伞总体保留；停止同类文字清包重复试拍，先补清楚包体及佩戴参考。正式15/22不变，视频0。见[报告](../../docs/design/new-script-rain-v9/space84-report.md)。
+
+SPACE85（TASK-FLOW-002）：SPACE85完成2次真实人物佩戴参考调用：首图错误换到近侧右肩已拒绝；纠正图近侧包体移除、远侧左肩单包关系清楚，可作下一轮参考候选。正式资产中两候选均保存，未替换人物母版，诊断分镜仍v5，未测试对分镜传递。审计1275/1276；正式15/22不变，视频0。见[报告](../../docs/design/new-script-rain-v9/space85-report.md)。
+
+SPACE86（TASK-FLOW-002）：SPACE86双参考修图方案已准备，v5选版及两参考SHA服务端/本地核对通过；自动审批拒绝含模型提交的组合命令，仅返回blocked by policy，未提交模型、0新费用/0图/0视频。旧v5与历史未变，正式15/22不变。见[报告](../../docs/design/new-script-rain-v9/space86-report.md)。
+
+SPACE86恢复结果（TASK-FLOW-002）：SPACE86恢复后1次双参考图片真实完成，审计1277成功；近臂灰色轮廓未清除且腰带细节漂移，候选拒绝，v5及6版历史未变。参考正确不保证局部编辑，正式15/22不变、视频0。见[报告](../../docs/design/new-script-rain-v9/space86-report.md)。
+
+SPACE87（TASK-FLOW-002）：三图审计1278–1280成功，角色与道具分离后的双参考得到单左肩包、无原近侧残留；目标躯干侧身及远侧遮挡仍未过，仅保资产候选。SHA及v5/六版历史回读通过，15/22不变，视频0。见[报告](../../docs/design/new-script-rain-v9/space87-report.md)。
+
+SPACE87朝向补验（TASK-FLOW-002）：强化文字朝左拒绝；原对照TLS未发送证据已保存，新增替代图保朝右但包换近侧肩，仍拒绝。审计1281–1283与两组SHA/v5/六版历史回读通过，15/22不变、视频0。见[报告](../../docs/design/new-script-rain-v9/space87-report.md)。
+
+SPACE88（TASK-FLOW-002）：单参考仍换到近侧肩，候选拒绝；原任务恢复交付、审计1284及SHA/参考/v5/六版历史通过。停止同类文字重试，15/22不变、视频0。见[报告](../../docs/design/new-script-rain-v9/space88-report.md)。
+
+SPACE89（TASK-FLOW-002）：离线分层探针25测试及CLI双层夹具SHA通过；尚未接真实ZIP交付/隔离解析/实体绑定，新增模型调用0，佩戴仍未过、15/22不变。见[报告](../../docs/design/new-script-rain-v9/space89-report.md)。
+
+SPACE90（TASK-FLOW-002）：分层ZIP交付、隔离夹具与四服务本地部署通过；未启用候选已存，真实基础测试审计入口待接，作品未验、15/22不变。
+
+SPACE91（TASK-FLOW-002）：SPACE91真实ZIP交付与双PSD隔离解析通过；旧单PSD限制导致误拒已修。1次生成、2次受审计原交付恢复，attempt_count=1。包体/肩带同层且上衣残留肩带，佩戴及生产未过；v5/六版、15/22不变，视频0。见[报告](../../docs/design/new-script-rain-v9/space91-report.md)。
+
+SPACE92（TASK-FLOW-002）：SPACE92重新实看并只读复核已有无包角色及独立灰帆布包，衣领无绕颈灰带；两图SHA/来源资产版本/任务/审计通过。明确角色、道具、逐镜佩戴分工，组合图不反写角色基线；无新增调用，v5/六版与15/22不变。见[报告](../../docs/design/new-script-rain-v9/space92-report.md)。
+
+SPACE93（TASK-FLOW-002）：SPACE93两次真实图片完成：无包朝右人物的领口/肩线/空手及无带实看可作诊断；与独立灰帆布包组合后仍落在近侧肩，拒绝采纳。审计1292/1293、实际参考/提示词/媒体SHA通过；两旧源、v5/六版及15/22不变，视频0。见[报告](../../docs/design/new-script-rain-v9/space93-report.md)。
+
+SPACE95（TASK-FLOW-002）：参考方案已接入本地工作台；构图确认、可选材质与共用请求预览完成，51 Node+845 Vitest、gate 0/0、构建/清单及320/375窄屏验证通过；未新增模型调用，正式15/22不变。证据：`docs/design/new-script-rain-v9/space95-report.md`。
+
+SPACE94补完复核（TASK-FLOW-002）：SPACE94原交付补完实图复核：衣领、单包、空手及远侧遮挡方向改善；隐藏肩带连接与包体大部分遮挡未验收，仅保诊断候选。原任务审计1294、实际双参考及输入输出SHA复核通过；本次新增调用0，v5/六版、15/22不变。不是SPACE95新UI真实调用验收。见[报告](../../docs/design/new-script-rain-v9/space94-report.md)。
+
+SPACE96（TASK-FLOW-002）：SPACE96已按用户要求新增1次图片生成，任务job_5acf649aa081220041f465ad、审计1295 success；干净人物和独立包双参考，未使用旧组合图。实图肩带仍在近侧肩，未满足远侧本人左肩要求，不采纳。输入输出SHA/实际提示词/参考顺序及v5六版历史回读通过，视频0、15/22不变，实际费用未知。见[报告](../../docs/design/new-script-rain-v9/space96-report.md)。
+
+SPACE97（TASK-FLOW-002）：SPACE97新增1次图片调用，实际提示词仅本人左肩肩峰/左胯，无相机近远或遮挡比例；同一干净人物及独立灰包。新图仍有近侧肩带，肩侧未通过，不采纳。单包/空手/正常衣领可见，不能代替佩戴验收。实际参考、提示词、审计及输入输出SHA回读通过，v5六版与15/22不变，视频0，实际费用未知。见[报告](../../docs/design/new-script-rain-v9/space97-report.md)。
+
+SPACE98（TASK-FLOW-002）：SPACE98穿戴位置评审草图完成：原姿态定位及正面人体左右关系，源SHA核对通过；用户评审待定，模型调用0，正式15/22不变。 [证据](../../docs/design/new-script-rain-v9/space98-report.md)。
+
+SPACE98 v2 (TASK-FLOW-002): SPACE98 v2: corrected user-rejected outside-arm placement. Bag sits between same-side arm and torso; arm occludes bag. Review pending; zero model calls; 15/22 unchanged. [Evidence](../../docs/design/new-script-rain-v9/space98-report.md).
+
+SPACE100 (TASK-FLOW-002): SPACE100: one real image delivered with user-selected schematic as reference 3; character, bag, prompt and ratio unchanged. Collar, single bag and empty hands visible; arm overlaps bag, but near-side shoulder remains wrong. Rejected, no adoption. Actual references, input/output SHA and success audit verified; v5/six versions and 15/22 unchanged. SPACE99 delivery unknown, not retried. Video calls 0; actual cost unknown. [Evidence](../../docs/design/new-script-rain-v9/space100-report.md).
+
+| 2026-12-17-wearing-reference | Front wearing reference validation | P1 | 待验收 | [5/5 diagnostic checks; visual partial](2026-12-17-wearing-reference/acceptance.md) | [task](2026-12-17-wearing-reference/task.md) |
+
+| 2026-12-17-new-script-e2e | 新剧本完整流程验证 | P1 | 进行中 | 0/6 | [2026-12-17-new-script-e2e/task.md](2026-12-17-new-script-e2e/task.md) |

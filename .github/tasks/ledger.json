@@ -724,6 +724,61 @@
       "criteriaPassed": 6,
       "criteriaTotal": 6,
       "file": "TASK-MARKET-M13/task.md"
+    },
+    {
+      "id": "TASK-VIDEO-001",
+      "title": "修复视频对白与参考图角色错配",
+      "status": "进行中",
+      "priority": "P0",
+      "pr": null,
+      "file": "[TASK-VIDEO-001/task.md](TASK-VIDEO-001/task.md)",
+      "criteria": 13,
+      "criteriaPassed": 12
+    },
+    {
+      "id": "TASK-FLOW-001",
+      "title": "新剧本全流程走查与体验修复",
+      "status": "进行中",
+      "priority": "P1",
+      "pr": null,
+      "file": "[TASK-FLOW-001/task.md](TASK-FLOW-001/task.md)",
+      "criteria": 8,
+      "criteriaPassed": 2
+    },
+    {
+      "status": "进行中",
+      "file": "[TASK-FLOW-002/task.md](TASK-FLOW-002/task.md)",
+      "criteria": 22,
+      "title": "专业短剧剧本与多场景业务流程验证",
+      "criteriaPassed": 15,
+      "id": "TASK-FLOW-002",
+      "pr": null,
+      "priority": "P1",
+      "progressNote": "SPACE101: nano-banana delivered one new image with exact SPACE100 prompt, 2:3 ratio and three references. Actual gateway input, source/output hashes and one success audit verified. Collar separated and arm overlaps bag, but shoulder remains incorrect; rejected, not adopted. Backend build/race/vet passed. v5/six revisions and formal 15/22 unchanged; video calls 0, actual cost unknown.",
+      "latestEvidence": "docs/design/new-script-rain-v9/space101-report.md",
+      "latestNote": "SPACE101: nano-banana delivered one new image with exact SPACE100 prompt, 2:3 ratio and three references. Actual gateway input, source/output hashes and one success audit verified. Collar separated and arm overlaps bag, but shoulder remains incorrect; rejected, not adopted. Backend build/race/vet passed. v5/six revisions and formal 15/22 unchanged; video calls 0, actual cost unknown.",
+      "updatedAt": "2026-12-13T03:48:32.551983+00:00",
+      "latestProgress": "SPACE101: nano-banana delivered one new image with exact SPACE100 prompt, 2:3 ratio and three references. Actual gateway input, source/output hashes and one success audit verified. Collar separated and arm overlaps bag, but shoulder remains incorrect; rejected, not adopted. Backend build/race/vet passed. v5/six revisions and formal 15/22 unchanged; video calls 0, actual cost unknown."
+    },
+    {
+      "id": "2026-12-17-wearing-reference",
+      "title": "Front wearing reference validation",
+      "status": "待验收",
+      "priority": "P1",
+      "pr": null,
+      "file": "2026-12-17-wearing-reference/task.md",
+      "criteria": 5,
+      "criteriaPassed": 5
+    },
+    {
+      "id": "2026-12-17-new-script-e2e",
+      "title": "New screenplay complete workflow validation",
+      "status": "进行中",
+      "priority": "P1",
+      "pr": null,
+      "file": "2026-12-17-new-script-e2e/task.md",
+      "criteria": 6,
+      "criteriaPassed": 0
     }
   ]
 }
