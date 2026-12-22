@@ -1,6 +1,7 @@
 package episodeasset
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -47,13 +48,15 @@ type EpisodeAsset struct {
 
 // AssetVersion 资产版本
 type AssetVersion struct {
-	Version        int    `json:"version"`
-	Prompt         string `json:"prompt"`
-	NegativePrompt string `json:"negative_prompt"`
-	ImageURL       string `json:"image_url,omitempty"`
-	Sha256         string `json:"sha256,omitempty"`
-	Status         string `json:"status"`
-	CreatedAt      int64  `json:"created_at"`
+	ProfileSnapshot map[string]string `json:"profile_snapshot,omitempty"`
+	Generation      json.RawMessage   `json:"generation,omitempty"`
+	Version         int               `json:"version"`
+	Prompt          string            `json:"prompt"`
+	NegativePrompt  string            `json:"negative_prompt"`
+	ImageURL        string            `json:"image_url,omitempty"`
+	Sha256          string            `json:"sha256,omitempty"`
+	Status          string            `json:"status"`
+	CreatedAt       int64             `json:"created_at"`
 }
 
 // CreateInput 创建资产输入

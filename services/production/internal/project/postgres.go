@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -99,6 +100,15 @@ func (store PostgresStore) Update(ctx context.Context, workspace, id string, inp
 	sets := []string{"updated_at = now()"}
 	args := []any{workspace, id}
 	argIdx := 3
+	if input.ProjectLook != nil {
+		data, err := json.Marshal(input.ProjectLook)
+		if err != nil {
+			return Project{}, fmt.Errorf("marshal project look: %w", err)
+		}
+		sets = append(sets, "project_look = $"+itoa(argIdx))
+		args = append(args, data)
+		argIdx++
+	}
 	if input.Title != nil {
 		sets = append(sets, "title = $"+itoa(argIdx))
 		args = append(args, strings.TrimSpace(*input.Title))
@@ -136,11 +146,19 @@ func (store PostgresStore) Update(ctx context.Context, workspace, id string, inp
 	}
 
 	query := `UPDATE projects SET ` + strings.Join(sets, ", ") + ` WHERE workspace_id = $1 AND id = $2`
+	if input.ProjectLook != nil {
+		// Atomic compare-and-set: two editors cannot silently overwrite a look revision.
+		query += ` AND COALESCE((project_look->>'revision')::int, 0) = $` + itoa(argIdx)
+		args = append(args, input.ProjectLook.Revision-1)
+	}
 	tag, err := tx.Exec(ctx, query, args...)
 	if err != nil {
 		return Project{}, err
 	}
 	if tag.RowsAffected() == 0 {
+		if input.ProjectLook != nil {
+			return Project{}, ErrInvalid
+		}
 		return Project{}, ErrNotFound
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -187,7 +205,7 @@ func (store PostgresStore) List(ctx context.Context, workspace string, limit int
 	}
 	rows, err := store.Pool.Query(ctx, `SELECT p.id, p.title, p.style_id, p.style_version, p.aspect_ratio,
         p.default_text_model, p.default_image_model, p.default_video_model, p.status, s.version, s.sha256,
-        s.created_at, p.created_at, p.updated_at
+        s.created_at, p.created_at, p.updated_at, p.project_look
         FROM projects p JOIN source_versions s
           ON s.workspace_id = p.workspace_id AND s.project_id = p.id AND s.version = p.current_source_version
         WHERE p.workspace_id = $1 ORDER BY p.updated_at DESC, p.id DESC LIMIT $2`, workspace, limit)
@@ -200,7 +218,7 @@ func (store PostgresStore) List(ctx context.Context, workspace string, limit int
 		var p Project
 		if err := rows.Scan(&p.ID, &p.Title, &p.StyleID, &p.StyleVersion, &p.AspectRatio,
 			&p.DefaultTextModel, &p.DefaultImageModel, &p.DefaultVideoModel, &p.Status, &p.CurrentSourceVersion,
-			&p.SourceVersion.SHA256, &p.SourceVersion.CreatedAt, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			&p.SourceVersion.SHA256, &p.SourceVersion.CreatedAt, &p.CreatedAt, &p.UpdatedAt, &p.ProjectLook); err != nil {
 			return ListResult{}, err
 		}
 		p.SourceVersion.Version = p.CurrentSourceVersion
@@ -217,13 +235,13 @@ func getWithQuery(ctx context.Context, query rowQuerier, workspace, id string) (
 	var p Project
 	err := query.QueryRow(ctx, `SELECT p.id, p.title, p.style_id, p.style_version, p.aspect_ratio,
         p.default_text_model, p.default_image_model, p.default_video_model, p.status, s.version, s.sha256,
-        s.created_at, p.created_at, p.updated_at, s.content
+        s.created_at, p.created_at, p.updated_at, s.content, p.project_look
         FROM projects p JOIN source_versions s
           ON s.workspace_id = p.workspace_id AND s.project_id = p.id AND s.version = p.current_source_version
         WHERE p.workspace_id = $1 AND p.id = $2`, workspace, id).Scan(
 		&p.ID, &p.Title, &p.StyleID, &p.StyleVersion, &p.AspectRatio,
 		&p.DefaultTextModel, &p.DefaultImageModel, &p.DefaultVideoModel, &p.Status, &p.CurrentSourceVersion,
-		&p.SourceVersion.SHA256, &p.SourceVersion.CreatedAt, &p.CreatedAt, &p.UpdatedAt, &p.SourceText)
+		&p.SourceVersion.SHA256, &p.SourceVersion.CreatedAt, &p.CreatedAt, &p.UpdatedAt, &p.SourceText, &p.ProjectLook)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Project{}, ErrNotFound
 	}

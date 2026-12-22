@@ -281,7 +281,7 @@ func (s *server) tasks(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && r.Header.Get("Idempotency-Key") == "" && strings.TrimSuffix(path, "/") == "/tasks" {
 		req.Header.Set("Idempotency-Key", newKey())
 	}
-	resp, err := s.httpClient.Do(req)
+	resp, err := s.taskClient(r).Do(req)
 	if err != nil {
 		writeError(w, 503, "UPSTREAM_UNAVAILABLE", "execution service unavailable")
 		return
@@ -420,7 +420,7 @@ func (s *server) projects(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid body", http.StatusBadRequest)
 		return
 	}
-	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	path := strings.TrimPrefix(r.URL.EscapedPath(), "/api/v1")
 	upstreamPath := "/internal/v1" + path
 	if r.URL.RawQuery != "" {
 		upstreamPath += "?" + r.URL.RawQuery

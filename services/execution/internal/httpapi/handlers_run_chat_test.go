@@ -21,16 +21,19 @@ func TestRunModelChatGoesToGateway(t *testing.T) {
 	defer ws.Close()
 
 	var gotPath, gotModel string
+	var gotStream bool
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
 		_ = json.Unmarshal(raw, &body)
 		gotModel, _ = body["model_code"].(string)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"request_id":"r-1","model_code":"text-chat-default","contract_version":"r1","release_id":"rel-1",
-			"output":{"message":{"role":"assistant","content":"{\"directorNote\":\"雾夜钟楼\"}"},"finish_reason":"stop"},
-			"usage":{"input_tokens":88,"output_tokens":21,"source":"provider_reported"}}`))
+		gotStream, _ = body["stream"].(bool)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("event: start\ndata: {\"request_id\":\"r-1\",\"model_code\":\"text-chat-default\",\"contract_version\":\"r1\",\"release_id\":\"rel-1\"}\n\n"))
+		_, _ = w.Write([]byte("event: delta\ndata: {\"text\":\"{\\\"directorNote\\\":\\\"雾夜钟楼\\\"}\"}\n\n"))
+		_, _ = w.Write([]byte("event: usage\ndata: {\"usage\":{\"input_tokens\":88,\"output_tokens\":21,\"source\":\"provider_reported\"}}\n\n"))
+		_, _ = w.Write([]byte("event: done\ndata: {\"finish_reason\":\"stop\"}\n\n"))
 	}))
 	defer gw.Close()
 
@@ -47,6 +50,9 @@ func TestRunModelChatGoesToGateway(t *testing.T) {
 	}
 	if gotModel != "text-chat-default" {
 		t.Fatalf("model_code = %q", gotModel)
+	}
+	if !gotStream {
+		t.Fatal("chat request did not ask model center for streaming")
 	}
 	var out struct {
 		OK  bool `json:"ok"`

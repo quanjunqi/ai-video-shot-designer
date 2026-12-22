@@ -14,6 +14,7 @@ import (
 	"shotdesigner/services/execution/internal/job"
 
 	"crypto/subtle"
+	"shotdesigner/shared/taskrun"
 	"strings"
 	"time"
 
@@ -33,13 +34,14 @@ import (
 )
 
 type Handler struct {
-	Store        Store
-	Token        string
-	Ready        func(context.Context) error
-	Catalog      *catalog.Client
-	Creds        *creds.Client
-	EngineClient *http.Client
-	AuditStore   *audit.Store
+	TaskRunTimeout time.Duration
+	Store          Store
+	Token          string
+	Ready          func(context.Context) error
+	Catalog        *catalog.Client
+	Creds          *creds.Client
+	EngineClient   *http.Client
+	AuditStore     *audit.Store
 	// Quota 为 nil 时不做限流与成本判定（便于渐进启用与测试）
 	Quota *quota.Limiter
 	// Probe 是渠道连通性探测（全仓唯一实现，TASK-INFRA-004）。为 nil 时该路由 503。
@@ -115,9 +117,7 @@ func (h Handler) Routes() http.Handler {
 	// T0 价格对账：触发一次「审计实际成本 vs 目录权威价」的差异检查，写入校准台账。
 	mux.HandleFunc("POST /internal/v1/reconcile", h.reconcile)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 同步测试端点 /tasks/run 会真实等待上游生成（文本 ~5s、图片 30-120s、视频异步不在此同步执行），
-		// 超时按上游长任务放宽，避免图片/视频生成被掐断。
-		ctx, cancel := context.WithTimeout(r.Context(), 300*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), taskrun.Deadline(r, h.TaskRunTimeout, false))
 		defer cancel()
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	})

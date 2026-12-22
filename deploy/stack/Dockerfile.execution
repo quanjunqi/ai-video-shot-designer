@@ -1,0 +1,6 @@
+FROM docker.m.daocloud.io/library/alpine:3.20
+ARG ALPINE_MIRROR=https://mirrors.aliyun.com/alpine
+RUN printf '%s/v3.20/main\n%s/v3.20/community\n' "$ALPINE_MIRROR" "$ALPINE_MIRROR" > /etc/apk/repositories \
+    && apk add --no-cache ffmpeg
+COPY bin/execution /usr/local/bin/service
+ENTRYPOINT ["/usr/local/bin/service"]

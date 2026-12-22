@@ -14,6 +14,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -37,6 +38,7 @@ import (
 	"shotdesigner/services/execution/internal/worker"
 	"shotdesigner/shared/netguard"
 	"shotdesigner/shared/observability"
+	"shotdesigner/shared/taskrun"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -68,8 +70,9 @@ type Config struct {
 	// ImageModelCode / TextModelCode 是「能力 → 模型标识」的部署配置（ADR-011）。
 	// 只用于发请求，不进页面、不进接口响应、不进日志；模型中心契约当前要求
 	// 请求体带 model_code，等它支持按能力路由后这两项连同读取处一起删除。
-	ImageModelCode string
-	TextModelCode  string
+	ImageModelCode     string
+	ImageReferenceMode string
+	TextModelCode      string
 	// VideoModelCode 是「视频能力 → 模型标识」的部署配置；与图片分开（两者是不同的上游模型）。
 	// 任务里带了 model_code 时以任务为准，这一项只是没带时的兜底。
 	VideoModelCode string
@@ -98,26 +101,27 @@ func ConfigFromEnv() Config {
 		addr = "0.0.0.0:8085"
 	}
 	return Config{
-		DSN:             os.Getenv("EXECUTION_DATABASE_URL"),
-		Token:           os.Getenv("EXECUTION_INTERNAL_TOKEN"),
-		ProductionURL:   os.Getenv("EXECUTION_PRODUCTION_URL"),
-		ProductionToken: os.Getenv("PRODUCTION_INTERNAL_TOKEN"),
-		WorkspaceURL:    os.Getenv("EXECUTION_WORKSPACE_URL"),
-		WorkspaceToken:  os.Getenv("WORKSPACE_INTERNAL_TOKEN"),
-		Addr:            addr,
-		MaxConcurrent:   envInt("EXECUTION_MAX_CONCURRENT_JOBS", 8),
-		AuditSuccess:    envInt("EXECUTION_AUDIT_RETENTION_DAYS", 0),
-		AuditFailure:    envInt("EXECUTION_AUDIT_FAILURE_RETENTION_DAYS", 0),
-		PurgeInterval:   envDuration("EXECUTION_AUDIT_PURGE_INTERVAL", 24*time.Hour),
-		AssetBaseURL:    os.Getenv("ASSET_BASE_URL"),
-		AssetToken:      os.Getenv("ASSET_INTERNAL_TOKEN"),
-		ModelGatewayURL: os.Getenv("MODEL_GATEWAY_BASE_URL"),
-		Upstream:        os.Getenv("EXECUTION_UPSTREAM"),
-		ImageModelCode:  os.Getenv("MODEL_GATEWAY_IMAGE_MODEL_CODE"),
-		VideoModelCode:  os.Getenv("MODEL_GATEWAY_VIDEO_MODEL_CODE"),
-		TextModelCode:   os.Getenv("MODEL_GATEWAY_TEXT_MODEL_CODE"),
-		PublicBaseURL:   os.Getenv("APP_PUBLIC_BASE_URL"),
-		InternalBaseURL: os.Getenv("APP_INTERNAL_BASE_URL"),
+		DSN:                os.Getenv("EXECUTION_DATABASE_URL"),
+		Token:              os.Getenv("EXECUTION_INTERNAL_TOKEN"),
+		ProductionURL:      os.Getenv("EXECUTION_PRODUCTION_URL"),
+		ProductionToken:    os.Getenv("PRODUCTION_INTERNAL_TOKEN"),
+		WorkspaceURL:       os.Getenv("EXECUTION_WORKSPACE_URL"),
+		WorkspaceToken:     os.Getenv("WORKSPACE_INTERNAL_TOKEN"),
+		Addr:               addr,
+		MaxConcurrent:      envInt("EXECUTION_MAX_CONCURRENT_JOBS", 8),
+		AuditSuccess:       envInt("EXECUTION_AUDIT_RETENTION_DAYS", 0),
+		AuditFailure:       envInt("EXECUTION_AUDIT_FAILURE_RETENTION_DAYS", 0),
+		PurgeInterval:      envDuration("EXECUTION_AUDIT_PURGE_INTERVAL", 24*time.Hour),
+		AssetBaseURL:       os.Getenv("ASSET_BASE_URL"),
+		AssetToken:         os.Getenv("ASSET_INTERNAL_TOKEN"),
+		ModelGatewayURL:    os.Getenv("MODEL_GATEWAY_BASE_URL"),
+		Upstream:           os.Getenv("EXECUTION_UPSTREAM"),
+		ImageModelCode:     os.Getenv("MODEL_GATEWAY_IMAGE_MODEL_CODE"),
+		ImageReferenceMode: os.Getenv("MODEL_GATEWAY_IMAGE_REFERENCE_MODE"),
+		VideoModelCode:     os.Getenv("MODEL_GATEWAY_VIDEO_MODEL_CODE"),
+		TextModelCode:      os.Getenv("MODEL_GATEWAY_TEXT_MODEL_CODE"),
+		PublicBaseURL:      os.Getenv("APP_PUBLIC_BASE_URL"),
+		InternalBaseURL:    os.Getenv("APP_INTERNAL_BASE_URL"),
 
 		OSSEndpoint:        os.Getenv("OSS_ENDPOINT"),
 		OSSBucket:          os.Getenv("OSS_BUCKET"),
@@ -152,6 +156,13 @@ type App struct {
 // ★ 失败时的**日志与原文案逐字一致**，且已在此处打出（main 只负责 os.Exit(1)）——
 // 这样既不把文案拆到两个文件，也不给原本无字段的日志多加字段。
 func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
+	taskTimeout, err := taskrun.Load(getenv)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.ImageReferenceMode != "" && cfg.ImageReferenceMode != "file" && cfg.ImageReferenceMode != "url" {
+		return nil, errors.New("MODEL_GATEWAY_IMAGE_REFERENCE_MODE must be file or url")
+	}
 	// ADR-011 P1：先定执行面，再连库。顺序有意为之——开关配错属于「部署错误」，
 	// 不该等到数据库连上才暴露，这样也能在没有库的环境里直接测到失败语义。
 	upstream, err := normalizeUpstream(cfg.Upstream)
@@ -303,12 +314,13 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 	workerOpts := worker.Options{Upstream: upstream}
 	if upstream == worker.UpstreamModelCenter {
 		workerOpts.ModelCenter = worker.ModelCenterOptions{
-			BaseURL:         cfg.ModelGatewayURL,
-			ImageModelCode:  cfg.ImageModelCode,
-			VideoModelCode:  cfg.VideoModelCode,
-			PublicBaseURL:   cfg.PublicBaseURL,
-			InternalBaseURL: cfg.InternalBaseURL,
-			Creds:           credsClient,
+			BaseURL:            cfg.ModelGatewayURL,
+			ImageModelCode:     cfg.ImageModelCode,
+			ImageReferenceMode: cfg.ImageReferenceMode,
+			VideoModelCode:     cfg.VideoModelCode,
+			PublicBaseURL:      cfg.PublicBaseURL,
+			InternalBaseURL:    cfg.InternalBaseURL,
+			Creds:              credsClient,
 			// 模型中心是内网目标：不套 SSRF 防护（否则自断链路）；参考图 URL 由用户提供，
 			// 仍走 upstreamPolicy 的防护（见 mcFetchImage）。
 			HTTP:       &http.Client{Timeout: 90 * time.Second},
@@ -331,12 +343,14 @@ func New(ctx context.Context, cfg Config, getenv Getenv) (*App, error) {
 				worker.Logger.Warn("video reference uploader disabled", "error", err)
 			} else {
 				workerOpts.ModelCenter.VideoRefs = store
+				workerOpts.ModelCenter.ImageRefs = store.Signed()
 				worker.Logger.Info("video reference uploader enabled", "public_base", store.PublicBase())
 			}
 		}
 	}
 	h := httpapi.Handler{
-		Store: store, Token: cfg.Token, Ready: pool.Ping,
+		TaskRunTimeout: taskTimeout,
+		Store:          store, Token: cfg.Token, Ready: pool.Ping,
 		Catalog: catalogClient, Creds: credsClient, EngineClient: engineClient,
 		AuditStore: auditStore, Quota: quotaLimiter, Probe: prober,
 		Artifacts: artifactClient, ReconcileStore: reconcileStore,

@@ -8,10 +8,12 @@ import (
 
 var ErrNotFound = errors.New("episode not found")
 var ErrInvalid = errors.New("invalid episode input")
+var ErrConflict = errors.New("episode source version changed")
 
 // Episode 是单集工坊的完整数据结构
 // 复杂字段（interpretation/directing/units/production 等）使用 json.RawMessage 存储
 type Episode struct {
+	SourceVersion           int             `json:"source_version"`
 	WorkspaceID             string          `json:"workspace_id"`
 	ProjectID               string          `json:"project_id"`
 	ID                      string          `json:"id"`
@@ -42,6 +44,7 @@ type Episode struct {
 
 // UpdateInput 是剧集更新输入，所有字段可选
 type UpdateInput struct {
+	ExpectedSourceVersion   *int            `json:"expected_source_version,omitempty"`
 	Title                   *string         `json:"title,omitempty"`
 	Summary                 *string         `json:"summary,omitempty"`
 	SourceSpanStart         *int            `json:"source_span_start,omitempty"`

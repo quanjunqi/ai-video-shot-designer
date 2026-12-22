@@ -100,6 +100,7 @@ type ChannelSyncer interface {
 }
 
 type Handler struct {
+	ScriptEditStore       ScriptEditStore
 	Store                 Store
 	EpisodeStore          EpisodeStore
 	EpisodeAssetStore     EpisodeAssetStore
@@ -132,6 +133,8 @@ func (h Handler) Routes() http.Handler {
 	mux.HandleFunc("DELETE /internal/v1/comic-projects/{id}", h.delete)
 	mux.HandleFunc("PATCH /internal/v1/comic-projects/{id}", h.updateProject)
 	// Episodes
+	mux.HandleFunc("POST /internal/v1/comic-projects/{projectID}/episodes/{episodeID}/script", h.editEpisodeScript)
+	mux.HandleFunc("GET /internal/v1/comic-projects/{projectID}/script-requests/{requestKey}", h.getScriptEdit)
 	mux.HandleFunc("GET /internal/v1/comic-projects/{projectID}/episodes", h.listEpisodes)
 	mux.HandleFunc("GET /internal/v1/comic-projects/{projectID}/episodes/{episodeID}", h.getEpisode)
 	mux.HandleFunc("POST /internal/v1/comic-projects/{projectID}/episodes", h.createEpisode)

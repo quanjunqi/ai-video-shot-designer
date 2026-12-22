@@ -1,8 +1,7 @@
 // 对话（chat.text）能力：把文本生成整段交给模型中心，应用侧不再自建协议模板。
 //
 // 为什么单独一个文件：图片是「提交 → 轮询 → 下载」的异步任务，文本是「一次请求拿整段」
-// 的同步调用，两者的失败语义不同（文本没有"提交已受理但结果未知"这种状态），混在一个
-// 文件里容易让人以为文本也能续查。
+// 的同步调用。文本响应丢失也可能已经执行/计费，且不能续查正文，不得自动重发。
 //
 // 只用非流式（stream=false）：本仓库目前没有可消费 SSE 的调用方，凭空支持流式只会多一条
 // 没人验证的路径。要流式时再加，不加"看起来支持"的开关。
@@ -10,8 +9,10 @@ package modelcenter
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -74,13 +75,27 @@ func (c *Client) Chat(ctx context.Context, modelCode string, input ChatInput) (C
 		Input     ChatInput `json:"input"`
 		Stream    bool      `json:"stream"`
 	}{ModelCode: modelCode, Input: input, Stream: false}
-	if err := c.doJSON(ctx, http.MethodPost, BasePath+"/chat", payload, &out); err != nil {
-		return ChatResponse{}, err
+	resp, err := c.send(ctx, http.MethodPost, BasePath+"/chat", payload)
+	if err != nil {
+		return out, &ChatFailure{Stage: "transport", cause: err}
+	}
+	defer resp.Body.Close()
+	out.RequestID = SafeChatID(resp.Header.Get("X-Request-ID"))
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return out, decodeAPIError(resp)
+	}
+	dec := json.NewDecoder(io.LimitReader(resp.Body, 8<<20))
+	if err := dec.Decode(&out); err != nil {
+		return out, &ChatFailure{Stage: "decode", HTTPStatus: resp.StatusCode, cause: err}
+	}
+	out.RequestID = SafeChatID(out.RequestID)
+	if out.Output.FinishReason == "length" {
+		return out, &ChatFailure{Stage: "truncated_output", HTTPStatus: resp.StatusCode}
 	}
 	if strings.TrimSpace(out.Output.Message.Content) == "" {
 		// 契约要求 output.message.content 存在（可以是空串）。空内容意味着这次调用
 		// 没有可用产出，当成失败比让上层把空串当结果更诚实。
-		return out, fmt.Errorf("modelcenter: chat returned empty content (finish_reason=%q)", out.Output.FinishReason)
+		return out, &ChatFailure{Stage: "empty_output", HTTPStatus: resp.StatusCode}
 	}
 	return out, nil
 }

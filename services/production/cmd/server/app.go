@@ -23,6 +23,7 @@ import (
 	"shotdesigner/services/production/internal/project"
 	"shotdesigner/services/production/internal/projectcharacter"
 	"shotdesigner/services/production/internal/ruletemplate"
+	"shotdesigner/services/production/internal/scriptedit"
 	"shotdesigner/shared/netguard"
 	"shotdesigner/shared/observability"
 
@@ -101,6 +102,7 @@ func New(ctx context.Context, logger *slog.Logger, cfg Config) (*App, error) {
 	}
 
 	handler := httpapi.Handler{
+		ScriptEditStore:       scriptedit.PostgresStore{Pool: pool},
 		Store:                 project.PostgresStore{Pool: pool},
 		EpisodeStore:          episode.PostgresStore{Pool: pool},
 		EpisodeAssetStore:     episodeasset.PostgresStore{Pool: pool},

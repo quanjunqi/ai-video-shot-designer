@@ -8,15 +8,18 @@ package httpserver
 import (
 	"errors"
 	"net/http"
-	"time"
+	"os"
 
 	"shotdesigner/shared/observability"
+	"shotdesigner/shared/taskrun"
+	"time"
 )
 
 // errAuthorizationDenied 表示工作区授权被上游明确拒绝（403）。
 var errAuthorizationDenied = errors.New("workspace authorization denied")
 
 type server struct {
+	taskRunTimeout                                                                                                                           time.Duration
 	httpClient                                                                                                                               *http.Client
 	workspaceURL, productionURL, assetURL, executionURL, workspaceToken, productionToken, assetToken, executionToken, devWorkspace, devActor string
 }
@@ -34,8 +37,13 @@ func New(cfg Config) (*server, error) {
 	if cfg.WorkspaceToken == "" || cfg.ProductionToken == "" || cfg.AssetToken == "" || cfg.ExecutionToken == "" {
 		return nil, errors.New("workspace/production/asset/execution internal tokens must be set")
 	}
+	taskTimeout, err := taskrun.Load(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
 	return &server{
-		httpClient:      &http.Client{Timeout: 300 * time.Second, Transport: requestIDTransport{base: http.DefaultTransport}},
+		taskRunTimeout:  taskTimeout,
+		httpClient:      &http.Client{Timeout: taskrun.Ordinary, Transport: requestIDTransport{base: http.DefaultTransport}},
 		workspaceURL:    cfg.WorkspaceURL,
 		productionURL:   cfg.ProductionURL,
 		assetURL:        cfg.AssetURL,
@@ -100,7 +108,7 @@ func (s *server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/workspace", s.workspaceInfo)
 	// TASK-AUTH-001：当前身份（workspace/actor/role），前端启动拉取以驱动角色控制
 	mux.HandleFunc("GET /api/v1/me", s.me)
-	return withTimeout(mux)
+	return withTaskTimeout(mux, s.taskRunTimeout)
 }
 
 // requestIDTransport 自动把 context 中的 request_id 与已验证角色注入每个上游请求头

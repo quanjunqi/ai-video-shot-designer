@@ -229,6 +229,25 @@ func gatewayVideoRuntime(input, parameters map[string]any) (map[string]any, stri
 			runtime[key] = v
 		}
 	}
+	if value := pick("audio_policy"); value != nil {
+		policy, ok := value.(string)
+		if !ok || (policy != "silent" && policy != "preserve") {
+			return nil, "audio_policy must be silent or preserve"
+		}
+		runtime["audio_policy"] = policy
+	}
+	if input["first_frame_url"] != nil || input["last_frame_url"] != nil || parameters["first_frame_url"] != nil || parameters["last_frame_url"] != nil {
+		first, a := pick("first_frame_url").(string)
+		last, b := pick("last_frame_url").(string)
+		if !a || !b || strings.TrimSpace(first) == "" || strings.TrimSpace(last) == "" {
+			return nil, "first_frame_url and last_frame_url are both required"
+		}
+		if pick("reference_image_urls") != nil || pick("reference_audio_urls") != nil {
+			return nil, "explicit frames cannot mix reference arrays"
+		}
+		runtime["first_frame_url"], runtime["last_frame_url"] = first, last
+		return runtime, ""
+	}
 	refs, _ := pick("reference_image_urls").([]any)
 	if len(refs) == 0 {
 		return nil, "reference_image_urls is required (at least 1 public http(s) url)"

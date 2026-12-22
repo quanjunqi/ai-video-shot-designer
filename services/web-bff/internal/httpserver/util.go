@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"shotdesigner/shared/taskrun"
 	"time"
 )
 
@@ -21,13 +22,16 @@ func Env(k, fallback string) string {
 
 // withTimeout 给所有 API 响应加全局禁缓存头，并向下游传递可取消的 context。
 func withTimeout(next http.Handler) http.Handler {
+	return withTaskTimeout(next, 0)
+}
+
+func withTaskTimeout(next http.Handler, execution time.Duration) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 全局禁用缓存：所有API响应都不允许浏览器/代理缓存，确保轮询任务始终拿到最新数据
 		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
 		w.Header().Set("Pragma", "no-cache")
 		w.Header().Set("Expires", "0")
-		// 与 httpClient(300s) 对齐：tasks 同步测试会真实等待上游文本/图片生成（可达 120s+）
-		ctx, cancel := context.WithTimeout(r.Context(), 300*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), taskrun.Deadline(r, execution, true))
 		defer cancel()
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

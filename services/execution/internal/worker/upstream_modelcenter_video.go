@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"shotdesigner/services/execution/internal/job"
+	"shotdesigner/services/execution/internal/mediamute"
 	"shotdesigner/services/execution/internal/modelcenter"
 )
 
@@ -49,9 +50,19 @@ func executeVideoViaModelCenter(ctx context.Context, s mcStore, mc ModelCenterOp
 		mcFail(ctx, s, j, err.Error())
 		return
 	}
-	refImages := mcURLList(runtime, "reference_image_urls")
-	if len(refImages) == 0 {
-		mcFail(ctx, s, j, "视频任务至少需要 1 张参考图（reference_image_urls）")
+	if policy, exists := runtime["audio_policy"]; exists && policy != "silent" && policy != "preserve" {
+		mcFail(ctx, s, j, "invalid audio policy")
+		return
+	}
+	if runtime["audio_policy"] == "silent" && mc.SilentVideo == nil {
+		if err := mediamute.Available(); err != nil {
+			mcFail(ctx, s, j, "静默音轨处理器未就绪，视频尚未提交")
+			return
+		}
+	}
+	refImages, _, err := mcVideoImageSources(runtime)
+	if err != nil {
+		mcFail(ctx, s, j, err.Error())
 		return
 	}
 	// 本机/内网地址上游取不到：先把字节转存到公网对象存储，再把公网地址交给上游。
@@ -131,6 +142,10 @@ func mcVideoModelCode(mc ModelCenterOptions, runtime map[string]interface{}) (st
 // mcVideoInput 只透传调用方真实给过的字段，不补平台默认值。
 func mcVideoInput(runtime map[string]interface{}, prompt string, refImages, refAudios []string) modelcenter.VideoInput {
 	in := modelcenter.VideoInput{Prompt: prompt, ReferenceImageURLs: refImages}
+	if _, frames, err := mcVideoImageSources(runtime); err == nil && frames && len(refImages) == 2 {
+		in.FirstFrameURL, in.LastFrameURL = refImages[0], refImages[1]
+		in.ReferenceImageURLs = nil
+	}
 	if len(refAudios) > 0 {
 		in.ReferenceAudioURLs = refAudios
 	}
@@ -180,7 +195,7 @@ func mcPublishReferenceImages(ctx context.Context, mc ModelCenterOptions, jobID,
 		if err != nil {
 			return nil, fmt.Errorf("参考图[%d]转存到对象存储失败: %w", i+1, err)
 		}
-		Logger.Info("modelcenter: reference image republished", "job_id", jobID, "index", i+1, "url", publicURL)
+		Logger.Info("modelcenter: reference image republished", "job_id", jobID, "index", i+1, "bytes", len(data))
 		out = append(out, publicURL)
 	}
 	return out, nil

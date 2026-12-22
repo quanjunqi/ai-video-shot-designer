@@ -1,0 +1,4 @@
+psd-tools==1.28.0
+Pillow==12.1.1
+attrs==26.1.0
+numpy==2.5.5

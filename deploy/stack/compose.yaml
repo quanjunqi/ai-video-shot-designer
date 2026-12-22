@@ -52,7 +52,7 @@ services:
   # 镜序自己的对象存储（SeaweedFS，S3 协议）。
   object-store:
     image: docker.m.daocloud.io/chrislusf/seaweedfs@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
-    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/aigc/s3.json", "-volume.max=16", "-master.volumeSizeLimitMB=64"]
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/aigc/s3.json", "-volume.max=${ASSET_STORE_MAX_VOLUMES:-128}", "-master.volumeSizeLimitMB=64"]
     volumes:
       - sd-s3-data:/data
       - ./s3-shotdesigner.json:/etc/aigc/s3.json:ro
@@ -232,9 +232,7 @@ services:
   execution:
     build:
       context: .
-      dockerfile: Dockerfile.service
-      args:
-        SERVICE: execution
+      dockerfile: Dockerfile.execution
     image: aigc-stack/execution:local
     depends_on:
       sd-migrate-execution:
@@ -245,6 +243,7 @@ services:
       EXECUTION_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/execution?sslmode=disable
       EXECUTION_INTERNAL_TOKEN: ${EXECUTION_INTERNAL_TOKEN}
       EXECUTION_LISTEN_ADDR: 0.0.0.0:8085
+      TASK_RUN_TIMEOUT: ${TASK_RUN_TIMEOUT:-10m30s}
       EXECUTION_WORKSPACE_URL: http://workspace:8082
       WORKSPACE_INTERNAL_TOKEN: ${WORKSPACE_INTERNAL_TOKEN}
       ASSET_BASE_URL: http://asset:8084
@@ -256,6 +255,8 @@ services:
       EXECUTION_UPSTREAM: modelcenter
       MODEL_GATEWAY_BASE_URL: http://gateway-runtime:8082
       MODEL_GATEWAY_IMAGE_MODEL_CODE: ${MODEL_GATEWAY_IMAGE_MODEL_CODE:-gpt-image-2}
+      # 当前栈 gpt-image-2 已支持异步 URL 参考；先转存 OSS，避免大图正文上传中断。
+      MODEL_GATEWAY_IMAGE_REFERENCE_MODE: ${MODEL_GATEWAY_IMAGE_REFERENCE_MODE:-url}
       MODEL_GATEWAY_VIDEO_MODEL_CODE: ${VIDEO_MODEL_CODE:-h3-video-ref}
       MODEL_GATEWAY_TEXT_MODEL_CODE: ${MODEL_GATEWAY_TEXT_MODEL_CODE:-kimi-k3}
       # 参考图/原图是内网资产地址，netguard 默认拒私网，本地开发显式放开。
@@ -318,6 +319,7 @@ services:
         condition: service_healthy
     environment:
       BFF_LISTEN_ADDR: 0.0.0.0:8080
+      TASK_RUN_TIMEOUT: ${TASK_RUN_TIMEOUT:-10m30s}
       BFF_WORKSPACE_URL: http://workspace:8082
       BFF_PRODUCTION_URL: http://production:8081
       BFF_ASSET_URL: http://asset:8084

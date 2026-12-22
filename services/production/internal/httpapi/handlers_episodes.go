@@ -155,6 +155,14 @@ func (h Handler) updateEpisode(w http.ResponseWriter, r *http.Request) {
 	}
 	ep, err := h.EpisodeStore.Update(r.Context(), workspace, projectID, episodeID, input)
 	if err != nil {
+		if errors.Is(err, episode.ErrInvalid) {
+			writeError(w, http.StatusBadRequest, "BAD_REQUEST", "草稿请使用剧本保存接口；更新范围须携带有效源版本和完整范围")
+			return
+		}
+		if errors.Is(err, episode.ErrConflict) {
+			writeError(w, http.StatusConflict, "CONFLICT", "剧本版本已变化，请重新核对分集")
+			return
+		}
 		if errors.Is(err, episode.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "episode not found")
 			return

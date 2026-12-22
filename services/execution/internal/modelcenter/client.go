@@ -113,19 +113,21 @@ func (c *Client) ListModels(ctx context.Context, capability string, limit int) (
 
 // ImageInput 是图片输入（契约 ImageInput）。宽高必须成对，resolution 与 aspect_ratio 绑定。
 type ImageInput struct {
-	Prompt           string   `json:"prompt"`
-	Width            *int     `json:"width,omitempty"`
-	Height           *int     `json:"height,omitempty"`
-	AspectRatio      string   `json:"aspect_ratio,omitempty"`
-	Resolution       string   `json:"resolution,omitempty"`
-	Quality          string   `json:"quality,omitempty"`
-	ReferenceFileIDs []string `json:"reference_file_ids,omitempty"`
-	SourceFileID     string   `json:"source_file_id,omitempty"`
-	MaskFileID       string   `json:"mask_file_id,omitempty"`
+	Prompt             string   `json:"prompt"`
+	Width              *int     `json:"width,omitempty"`
+	Height             *int     `json:"height,omitempty"`
+	AspectRatio        string   `json:"aspect_ratio,omitempty"`
+	Resolution         string   `json:"resolution,omitempty"`
+	Quality            string   `json:"quality,omitempty"`
+	ReferenceFileIDs   []string `json:"reference_file_ids,omitempty"`
+	ReferenceImageURLs []string `json:"reference_image_urls,omitempty"`
+	SourceFileID       string   `json:"source_file_id,omitempty"`
+	MaskFileID         string   `json:"mask_file_id,omitempty"`
 }
 
 // ImageFile 是产物文件元信息（契约 ImageFile）。
 type ImageFile struct {
+	SHA256    string `json:"sha256,omitempty"`
 	FileID    string `json:"file_id"`
 	Width     int    `json:"width"`
 	Height    int    `json:"height"`
@@ -136,6 +138,7 @@ type ImageFile struct {
 
 // ImageTask 是图片任务视图（契约 ImageTask）。
 type ImageTask struct {
+	OutputFormat      string      `json:"output_format,omitempty"`
 	TaskID            string      `json:"task_id"`
 	RequestID         string      `json:"request_id,omitempty"`
 	ModelCode         string      `json:"model_code,omitempty"`
@@ -254,48 +257,6 @@ func (c *Client) RecoverDelivery(ctx context.Context, taskID string) (ImageTask,
 		return out, errors.New("modelcenter: task id is required")
 	}
 	if err := c.doJSON(ctx, http.MethodPost, BasePath+"/tasks/"+url.PathEscape(taskID)+"/delivery-recovery", nil, &out); err != nil {
-		return ImageTask{}, err
-	}
-	return out, nil
-}
-
-// VideoInput 是视频输入（契约 VideoInput）。与图片不同：只接受**公网**参考图/音频
-// 地址（上游 ComfyUI 自己来拉），不接受 file_id、宽高、蒙版。
-type VideoInput struct {
-	Prompt             string   `json:"prompt"`
-	Duration           int      `json:"duration,omitempty"`
-	Resolution         string   `json:"resolution,omitempty"`
-	ReferenceImageURLs []string `json:"reference_image_urls,omitempty"`
-	ReferenceAudioURLs []string `json:"reference_audio_urls,omitempty"`
-	Seed               int64    `json:"seed,omitempty"`
-}
-
-// CreateVideoTask 提交视频任务（POST /internal/ai/v1/videos，HTTP 202）。
-//
-// 与图片同一套幂等语义：idempotencyKey 用执行 Job 的 ID，重试同一 Job 只会拿回同一任务。
-func (c *Client) CreateVideoTask(ctx context.Context, modelCode string, input VideoInput, idempotencyKey string) (ImageTask, error) {
-	var out ImageTask
-	if !c.Configured() {
-		return out, ErrNotConfigured
-	}
-	if strings.TrimSpace(modelCode) == "" {
-		return out, errors.New("modelcenter: model code is required")
-	}
-	if strings.TrimSpace(input.Prompt) == "" {
-		return out, errors.New("modelcenter: prompt is required")
-	}
-	if len(input.ReferenceImageURLs) == 0 {
-		return out, errors.New("modelcenter: at least one reference image url is required")
-	}
-	if strings.TrimSpace(idempotencyKey) == "" {
-		return out, errors.New("modelcenter: idempotency key is required")
-	}
-	payload := struct {
-		ModelCode string     `json:"model_code"`
-		Operation string     `json:"operation"`
-		Input     VideoInput `json:"input"`
-	}{ModelCode: modelCode, Operation: "generate", Input: input}
-	if err := c.doJSONWithIdempotency(ctx, http.MethodPost, BasePath+"/videos", payload, &out, idempotencyKey); err != nil {
 		return ImageTask{}, err
 	}
 	return out, nil

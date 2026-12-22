@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"shotdesigner/services/production/internal/scriptedit"
 )
 
 type PostgresStore struct {
@@ -22,7 +23,7 @@ func (store PostgresStore) ListByProject(ctx context.Context, workspace, project
 		blocked_by, script_checked, script_draft, interpretation,
 		interpretation_confirmed, execution_target, stage_models,
 		performance, scene_variants, directing, directing_step,
-		executable_units, production, created_at, updated_at
+		executable_units, production, created_at, updated_at, source_version
 		FROM episodes WHERE workspace_id = $1 AND project_id = $2
 		ORDER BY index ASC`, workspace, projectID)
 	if err != nil {
@@ -49,7 +50,7 @@ func (store PostgresStore) Get(ctx context.Context, workspace, projectID, episod
 		blocked_by, script_checked, script_draft, interpretation,
 		interpretation_confirmed, execution_target, stage_models,
 		performance, scene_variants, directing, directing_step,
-		executable_units, production, created_at, updated_at
+		executable_units, production, created_at, updated_at, source_version
 		FROM episodes WHERE workspace_id = $1 AND project_id = $2 AND id = $3`,
 		workspace, projectID, episodeID)
 	ep, err := scanEpisode(row)
@@ -65,8 +66,8 @@ func (store PostgresStore) Create(ctx context.Context, workspace, projectID stri
 		return Episode{}, err
 	}
 	_, err := store.Pool.Exec(ctx, `INSERT INTO episodes
-		(workspace_id, project_id, id, index, title, summary, source_span_start, source_span_end)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		(workspace_id, project_id, id, index, title, summary, source_span_start, source_span_end, source_version)
+		SELECT $1,$2,$3,$4,$5,$6,$7,$8,current_source_version FROM projects WHERE workspace_id=$1 AND id=$2`,
 		workspace, projectID, input.ID, input.Index, input.Title,
 		input.Summary, input.SourceSpanStart, input.SourceSpanEnd)
 	if err != nil {
@@ -77,6 +78,26 @@ func (store PostgresStore) Create(ctx context.Context, workspace, projectID stri
 
 // Update 更新剧集（部分更新，只更新非 nil 字段）
 func (store PostgresStore) Update(ctx context.Context, workspace, projectID, episodeID string, input UpdateInput) (Episode, error) {
+	guardSource := input.SourceSpanStart != nil || input.SourceSpanEnd != nil
+	// Draft writes require the dedicated hash-checked, idempotent script API.
+	if input.ScriptDraft != nil || (guardSource && (input.ExpectedSourceVersion == nil || *input.ExpectedSourceVersion < 1 || input.SourceSpanStart == nil || input.SourceSpanEnd == nil || *input.SourceSpanStart < 0 || *input.SourceSpanEnd <= *input.SourceSpanStart)) {
+		return Episode{}, ErrInvalid
+	}
+	if guardSource {
+		var source string
+		err := store.Pool.QueryRow(ctx, `SELECT s.content FROM source_versions s JOIN projects p ON p.workspace_id=s.workspace_id AND p.id=s.project_id AND p.current_source_version=s.version WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.version=$3`, workspace, projectID, *input.ExpectedSourceVersion).Scan(&source)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Episode{}, ErrConflict
+		}
+		if err != nil {
+			return Episode{}, err
+		}
+		// Immutable source can be validated before acquiring the version lock.
+		// The replacement helper validates UTF-16 bounds and surrogate alignment.
+		if _, _, err := scriptedit.Replace(source, *input.SourceSpanStart, *input.SourceSpanEnd, ""); err != nil {
+			return Episode{}, ErrInvalid
+		}
+	}
 	// 构建动态更新语句
 	var sets []string
 	var args []interface{}
@@ -170,12 +191,26 @@ func (store PostgresStore) Update(ctx context.Context, workspace, projectID, epi
 
 	query := fmt.Sprintf(`UPDATE episodes SET %s WHERE workspace_id = $%d AND project_id = $%d AND id = $%d`,
 		strings.Join(sets, ", "), argIdx, argIdx+1, argIdx+2)
+	if guardSource {
+		args = append(args, *input.ExpectedSourceVersion)
+		// Lock the same project row as atomic script edits, then compare both
+		// versions. A stale split cannot overwrite ranges of a newer source.
+		query = fmt.Sprintf(`WITH locked_source AS MATERIALIZED (
+		 SELECT current_source_version FROM projects WHERE workspace_id=$%d AND id=$%d FOR UPDATE
+		) %s AND source_version=$%d AND EXISTS (SELECT 1 FROM locked_source WHERE current_source_version=$%d)`, argIdx, argIdx+1, query, argIdx+3, argIdx+3)
+	}
 
 	cmdTag, err := store.Pool.Exec(ctx, query, args...)
 	if err != nil {
 		return Episode{}, err
 	}
 	if cmdTag.RowsAffected() == 0 {
+		if guardSource {
+			if _, err := store.Get(ctx, workspace, projectID, episodeID); err != nil {
+				return Episode{}, err
+			}
+			return Episode{}, ErrConflict
+		}
 		return Episode{}, ErrNotFound
 	}
 	return store.Get(ctx, workspace, projectID, episodeID)
@@ -204,7 +239,7 @@ func scanEpisode(row pgx.Row) (Episode, error) {
 		&ep.BlockedBy, &ep.ScriptChecked, &ep.ScriptDraft, &ep.Interpretation,
 		&ep.InterpretationConfirmed, &ep.ExecutionTarget, &ep.StageModels,
 		&ep.Performance, &ep.SceneVariants, &ep.Directing, &ep.DirectingStep,
-		&ep.ExecutableUnits, &ep.Production, &ep.CreatedAt, &ep.UpdatedAt,
+		&ep.ExecutableUnits, &ep.Production, &ep.CreatedAt, &ep.UpdatedAt, &ep.SourceVersion,
 	)
 	return ep, err
 }

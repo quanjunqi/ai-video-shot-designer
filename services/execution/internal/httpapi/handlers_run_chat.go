@@ -20,11 +20,12 @@ import (
 
 	"shotdesigner/services/execution/internal/creds"
 	"shotdesigner/services/execution/internal/modelcenter"
+	"shotdesigner/shared/taskrun"
 )
 
 // chatHTTP 给对话单独的客户端：文本生成动辄几十秒，网关模型清单用的 30s 会把它掐断。
-// 真正的上限仍由路由外层 300s ctx 控制；Transport 沿用 DefaultTransport（连接可复用）。
-var chatHTTP = &http.Client{Timeout: 5 * time.Minute}
+// 路由与客户端共用执行预算；Transport 沿用 DefaultTransport（连接可复用）。
+var chatHTTP = &http.Client{Timeout: taskrun.Default}
 
 // chatMessagesOf 从 runtime 里取 messages。
 //
@@ -62,7 +63,7 @@ func chatMessagesOf(runtime map[string]any) ([]modelcenter.ChatMessage, bool, er
 	return out, true, nil
 }
 
-// runChat 把一次对话请求转给模型中心，并把结果改写成旧同步响应形状。
+// runChat 把一次对话请求转给模型中心的流式通道，并把结果改写成旧同步响应形状。
 //
 // 失败如实透传：未绑 Key 409（未接入）、网关未配置 503、网关返回的错误码与文案原样带出。
 // 不重试：文本重发就是重复计费。
@@ -82,7 +83,10 @@ func (h Handler) runChat(w http.ResponseWriter, r *http.Request, ws, modelCode s
 	}
 
 	start := time.Now()
-	res, err := modelcenter.New(h.GatewayBaseURL, key, chatHTTP).Chat(r.Context(), modelCode, modelcenter.ChatInput{Messages: msgs})
+	client := *chatHTTP
+	client.Timeout = taskrun.Effective(h.TaskRunTimeout)
+	res, err := modelcenter.New(h.GatewayBaseURL, key, &client).ChatStream(r.Context(), modelCode, modelcenter.ChatInput{Messages: msgs})
+	h.recordChatResult(r, ws, modelCode, len(msgs), res, err, time.Since(start))
 	if err != nil {
 		var apiErr *modelcenter.APIError
 		if errors.As(err, &apiErr) {
@@ -93,7 +97,7 @@ func (h Handler) runChat(w http.ResponseWriter, r *http.Request, ws, modelCode s
 			writeError(w, http.StatusServiceUnavailable, "GATEWAY_NOT_CONFIGURED", "model gateway is not configured")
 			return
 		}
-		writeError(w, http.StatusServiceUnavailable, "GATEWAY_UNAVAILABLE", "model gateway unavailable")
+		writeError(w, http.StatusServiceUnavailable, "GATEWAY_UNAVAILABLE", chatFailureMessage(describeChat(res, err)))
 		return
 	}
 

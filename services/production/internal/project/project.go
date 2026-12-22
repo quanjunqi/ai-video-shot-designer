@@ -26,6 +26,7 @@ type CreateInput struct {
 }
 
 type UpdateInput struct {
+	ProjectLook       *Look   `json:"project_look,omitempty"`
 	Title             *string `json:"title,omitempty"`
 	StyleID           *string `json:"style_id,omitempty"`
 	StyleVersion      *string `json:"style_version,omitempty"`
@@ -36,6 +37,11 @@ type UpdateInput struct {
 }
 
 func (input UpdateInput) Validate() error {
+	if input.ProjectLook != nil {
+		if err := input.ProjectLook.Validate(); err != nil {
+			return err
+		}
+	}
 	if input.Title != nil {
 		title := strings.TrimSpace(*input.Title)
 		if n := utf8.RuneCountInString(title); !utf8.ValidString(title) || strings.ContainsRune(title, 0) || n < 1 || n > 50 {
@@ -66,17 +72,18 @@ type SourceVersion struct {
 }
 
 type Project struct {
-	ID                   string        `json:"id"`
-	Title                string        `json:"title"`
-	StyleID              string        `json:"style_id"`
-	StyleVersion         string        `json:"style_version"`
-	AspectRatio          string        `json:"aspect_ratio"`
-	DefaultTextModel     string        `json:"default_text_model"`
-	DefaultImageModel    string        `json:"default_image_model"`
-	DefaultVideoModel    string        `json:"default_video_model"`
-	Status               string        `json:"status"`
-	CurrentSourceVersion int           `json:"current_source_version"`
-	SourceVersion        SourceVersion `json:"source_version"`
+	ProjectLook          json.RawMessage `json:"project_look,omitempty"`
+	ID                   string          `json:"id"`
+	Title                string          `json:"title"`
+	StyleID              string          `json:"style_id"`
+	StyleVersion         string          `json:"style_version"`
+	AspectRatio          string          `json:"aspect_ratio"`
+	DefaultTextModel     string          `json:"default_text_model"`
+	DefaultImageModel    string          `json:"default_image_model"`
+	DefaultVideoModel    string          `json:"default_video_model"`
+	Status               string          `json:"status"`
+	CurrentSourceVersion int             `json:"current_source_version"`
+	SourceVersion        SourceVersion   `json:"source_version"`
 	// SourceText is populated by the detail endpoint only. Lists intentionally
 	// omit the full script because it can be up to 2 MiB.
 	SourceText string    `json:"source_text,omitempty"`

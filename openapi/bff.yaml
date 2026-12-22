@@ -257,6 +257,65 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '503': {$ref: '#/components/responses/UpstreamUnavailable'}
 
+  /api/v1/comic-projects/{projectId}/episodes/{episodeId}/script:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/EpisodeId'
+    post:
+      operationId: editEpisodeScript
+      tags: [剧集]
+      summary: 保存草稿、清除草稿或原子应用单集剧本
+      description: |
+        必须提供Idempotency-Key。原文跨度采用UTF-16代码单元，与JavaScript slice一致。
+        draft只保存草稿；apply追加源文版本并原子重映射所有当前集范围；旧产物不删除。
+        409 CONFLICT表示版本/草稿冲突或同键异参。超时后通过script-requests查询，不以新键盲重发。
+      x-upstream: {service: production, method: POST, path: '/internal/v1/comic-projects/{projectID}/episodes/{episodeID}/script'}
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ScriptEditRequest'}
+      responses:
+        '200':
+          description: 已提交或同键重放
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ScriptEditResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: 源文或草稿已经变化；重新读取后再修改
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503': {$ref: '#/components/responses/UpstreamUnavailable'}
+
+  /api/v1/comic-projects/{projectId}/script-requests/{requestKey}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - in: path
+        name: requestKey
+        required: true
+        schema: {type: string}
+    get:
+      operationId: getScriptEditResult
+      tags: [剧集]
+      summary: 查询剧本保存提交结果
+      x-upstream: {service: production, method: GET, path: '/internal/v1/comic-projects/{projectID}/script-requests/{requestKey}'}
+      responses:
+        '200':
+          description: 已提交结果
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ScriptEditResult'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/UpstreamUnavailable'}
+
   /api/v1/comic-projects/{projectId}/episodes:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -2061,6 +2120,20 @@ components:
           items: {$ref: '#/components/schemas/Project'}
       additionalProperties: false
 
+    ProjectLook:
+      type: object
+      description: 项目独立画风快照；修改不影响共享模板，reference_asset_id 指向本项目上传的图片。
+      required: [revision, template_id, template_version, name, prompt, requirements]
+      properties:
+        revision: {type: integer, minimum: 1}
+        template_id: {type: string, maxLength: 128}
+        template_version: {type: string, maxLength: 128}
+        name: {type: string, maxLength: 128}
+        prompt: {type: string, maxLength: 8000}
+        requirements: {type: string, maxLength: 4000}
+        reference_asset_id: {type: string, maxLength: 128}
+      additionalProperties: false
+
     Project:
       type: object
       description: 漫剧项目；`required` 依据前端 `ServerProject` 的非可选字段。
@@ -2082,6 +2155,7 @@ components:
         title: {type: string}
         style_id: {type: string}
         style_version: {type: string}
+        project_look: {$ref: '#/components/schemas/ProjectLook'}
         aspect_ratio:
           type: string
           enum: ['16:9', '9:16', '1:1']
@@ -2139,6 +2213,7 @@ components:
       type: object
       description: 前端发送 `Partial<CreateProjectRequest>`；字段可任意子集。
       properties:
+        project_look: {$ref: '#/components/schemas/ProjectLook'}
         title: {type: string}
         style_id: {type: string}
         style_version: {type: string}
@@ -2160,6 +2235,32 @@ components:
           items: {$ref: '#/components/schemas/Episode'}
       additionalProperties: false
 
+    ScriptEditRequest:
+      type: object
+      required: [action, content, expected_source_version, expected_draft_hash]
+      properties:
+        action: {type: string, enum: [draft, apply, clear_draft]}
+        content: {type: string}
+        expected_source_version: {type: integer, minimum: 1}
+        expected_draft_hash: {type: string, pattern: '^[a-f0-9]{64}$'}
+    ScriptEditResult:
+      type: object
+      required: [source_version, source_text, source_hash, episode_id, script_draft, spans]
+      properties:
+        source_version: {type: integer}
+        source_text: {type: string}
+        source_hash: {type: string}
+        episode_id: {type: string}
+        script_draft: {type: string, nullable: true}
+        spans:
+          type: array
+          items:
+            type: object
+            required: [id, start, end]
+            properties:
+              id: {type: string}
+              start: {type: integer}
+              end: {type: integer}
     Episode:
       type: object
       description: |
@@ -2189,6 +2290,7 @@ components:
         index: {type: integer}
         title: {type: string}
         summary: {type: string}
+        source_version: {type: integer, minimum: 1, description: 原文范围绑定的不可变源版本}
         source_span_start: {type: integer}
         source_span_end: {type: integer}
         stage:
@@ -2207,7 +2309,7 @@ components:
           additionalProperties: true
           description: 字段以服务端为准，契约待补。
         interpretation_confirmed: {type: boolean}
-        execution_target: {type: object, additionalProperties: true, description: 字段以服务端为准，契约待补。}
+        execution_target: {type: object, additionalProperties: true, description: "模型与视觉执行契约。sceneLooks按sceneId保存场次质感固定媒体（version/enabled/mediaAssetId/url/sha256/source/confirmedAt）；移除保留递增禁用版本。其余内部字段以服务端为准。"}
         stage_models: {type: object, additionalProperties: true, description: 字段以服务端为准，契约待补。}
         performance: {type: object, additionalProperties: true, description: 字段以服务端为准，契约待补。}
         scene_variants: {type: object, additionalProperties: true, description: 字段以服务端为准，契约待补。}
@@ -2233,7 +2335,11 @@ components:
 
     EpisodePatch:
       type: object
-      description: 前端发送 `Partial<ServerEpisode>`，即 Episode 的全部字段均可选。
+      description: 普通剧集字段局部更新。草稿须使用script接口；修改原文范围必须同时提供expected_source_version，否则拒绝。
+      properties:
+        expected_source_version: {type: integer, minimum: 1}
+        source_span_start: {type: integer, minimum: 0}
+        source_span_end: {type: integer, minimum: 1}
       additionalProperties: true
 
     EpisodeAssetList:
@@ -2310,11 +2416,34 @@ components:
         updated_at: {type: string, format: date-time}
       additionalProperties: true
 
+    AssetGeneration:
+      type: object
+      required: [request_id, status, model_code, prompt, negative_prompt, input_version, look_revision, created_at]
+      properties:
+        profile_snapshot:
+          type: object
+          additionalProperties: {type: string}
+        request_id: {type: string}
+        task_id: {type: string}
+        status: {type: string, enum: [submitting, unknown, running, succeeded, failed]}
+        model_code: {type: string}
+        prompt: {type: string}
+        negative_prompt: {type: string}
+        input_version: {type: integer}
+        look_revision: {type: integer}
+        created_at: {type: integer}
+        error: {type: string}
+      additionalProperties: false
+
     EpisodeAssetVersion:
       type: object
       description: 资产单版本历史条目。
       required: [version, prompt, negative_prompt, status, created_at]
       properties:
+        profile_snapshot:
+          type: object
+          additionalProperties: {type: string}
+        generation: {$ref: '#/components/schemas/AssetGeneration'}
         version: {type: integer}
         prompt: {type: string}
         negative_prompt: {type: string}
@@ -2765,7 +2894,16 @@ components:
         input:
           type: object
           additionalProperties: true
-          description: 业务输入（prompt、reference_images 等）；字段以服务端为准，契约待补。
+          description: |
+            业务输入（prompt、reference_images 等）。视频多图参考使用 reference_image_urls。
+            显式首尾帧使用 first_frame_url 与 last_frame_url（成对的非空字符串），
+            不能与 reference_image_urls / reference_audio_urls 混用；缺帧或类型不符返回422。
+            本机资产由execution转存OSS，再送模型中心；模型配置须支持显式首尾帧。
+            mode名称不会自动将普通参考数组转换成命名帧。
+            视频audio_policy可选silent或preserve，省略时保留模型音轨；非法值返回422。
+            silent为execution本地后处理，不传供应商：先保留原模型视频，再去音轨生成派生片。
+            结果output.video_urls为派生片，output.source_video_urls保留原片，output.audio_policy为silent。
+            处理或验证失败不交付未处理素材，不发起新模型调用。
         parameters:
           type: object
           additionalProperties: true
