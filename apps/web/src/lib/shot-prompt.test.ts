@@ -46,7 +46,8 @@ describe('提示词契约：按模型选官方格式', () => {
     expect(positions.every((p) => p >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(text).toContain('<Subject 1>');
-    expect(text).toContain('<Picture 1>');
+    // 预览尚未绑定真实素材，不预设 Picture 编号，拍摄时才绑定。
+    expect(text).not.toMatch(/<Picture \d+>/);
     expect(text).toContain('[Shot 1]');
   });
 
@@ -89,7 +90,8 @@ describe('提示词契约：按模型选官方格式', () => {
       durationSeconds: 14,
       hasReferenceImages: true,
     });
-    expect(text).toContain('[Shot 1] 00:00–00:06');
-    expect(text).toContain('[Shot 2] 00:06–00:14');
+    expect(text).toContain('[Shot 1] A');
+    expect(text).toContain('[Shot 2] At 00:06.000, the camera cuts to');
+    expect(text).not.toMatch(/\[Shot 1\] \d/);
   });
 });

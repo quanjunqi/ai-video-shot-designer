@@ -49,6 +49,14 @@ describe('isNonActorName', () => {
 });
 
 describe('collectActorNames', () => {
+  it('仅电话/录音/门外声不建人像，明确在场者仍保留', () => {
+    const card = shot({ world: ['林乔'], dialog: ['赵衡（电话声）', '林正', '门外人（门外声）', '林乔'] });
+    card.acting.dialog[1].tone = '录音，画外音';
+    expect(collectActorNames(card)).toEqual(['林乔']);
+    card.world.characters.push({ ...card.world.characters[0], id: '赵衡', name: '赵衡' });
+    expect(collectActorNames(card)).toEqual(['林乔', '赵衡']);
+    expect(card.acting.dialog).toHaveLength(4);
+  });
   it('在场者 ∪ 有台词的人，台词说话人带标注也能认出来', () => {
     expect(collectActorNames(shot({ world: ['陈默', '铜钱'], dialog: ['铜钱（声音清晰）', '老周（叹气）'] })))
       .toEqual(['陈默', '铜钱', '老周']);

@@ -51,7 +51,7 @@ export default function ProjectParams({ projectId }: { projectId: string }) {
         <Settings2 className="h-4 w-4 shrink-0 text-primary" />
         <span className="whitespace-nowrap text-sm font-semibold">项目设置</span>
         <span className="ml-auto hidden truncate text-2xs text-muted-foreground xl:inline">
-          {currentStyle?.name ?? '未选风格'} · {project.aspectRatio}
+          {project.projectLook?.name ?? currentStyle?.name ?? '未选风格'} · {project.aspectRatio}
         </span>
         <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-180')} />
       </button>
@@ -67,7 +67,7 @@ export default function ProjectParams({ projectId }: { projectId: string }) {
           <div className="space-y-3 border-t border-border p-4">
             {/* 视觉风格：全宽突出卡片 */}
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
-              <Label className="text-2xs font-medium uppercase tracking-wider text-primary">视觉风格 · 全局可切换</Label>
+              <Label className="text-2xs font-medium uppercase tracking-wider text-primary">项目画风 · 项目独立方案</Label>
               <Button
                 type="button"
                 variant="outline"
@@ -79,7 +79,7 @@ export default function ProjectParams({ projectId }: { projectId: string }) {
                   <img src={currentStyle.cover} alt="" className="h-7 w-10 shrink-0 rounded object-cover" />
                 )}
                 <span className="truncate text-sm font-medium">{currentStyle?.name ?? '未选择风格'}</span>
-                <span className="ml-auto shrink-0 font-mono text-2xs text-muted-foreground">v{currentStyle?.version}</span>
+                <span className="ml-auto shrink-0 font-mono text-2xs text-muted-foreground">{currentStyle?.version}</span>
               </Button>
             </div>
 

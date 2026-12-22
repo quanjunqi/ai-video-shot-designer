@@ -108,6 +108,55 @@ export interface paths {
         patch: operations["updateComicProject"];
         trace?: never;
     };
+    "/api/v1/comic-projects/{projectId}/episodes/{episodeId}/script": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 项目 id（production 删除接口校验形如 `proj_` + 32 位十六进制，共 37 字符）。 */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 剧集 id（由前端 `createEpisode` 指定）。 */
+                episodeId: components["parameters"]["EpisodeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 保存草稿、清除草稿或原子应用单集剧本
+         * @description 必须提供Idempotency-Key。原文跨度采用UTF-16代码单元，与JavaScript slice一致。
+         *     draft只保存草稿；apply追加源文版本并原子重映射所有当前集范围；旧产物不删除。
+         *     409 CONFLICT表示版本/草稿冲突或同键异参。超时后通过script-requests查询，不以新键盲重发。
+         *
+         */
+        post: operations["editEpisodeScript"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comic-projects/{projectId}/script-requests/{requestKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 项目 id（production 删除接口校验形如 `proj_` + 32 位十六进制，共 37 字符）。 */
+                projectId: components["parameters"]["ProjectId"];
+                requestKey: string;
+            };
+            cookie?: never;
+        };
+        /** 查询剧本保存提交结果 */
+        get: operations["getScriptEditResult"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comic-projects/{projectId}/episodes": {
         parameters: {
             query?: never;
@@ -1287,6 +1336,16 @@ export interface components {
         ProjectList: {
             items: components["schemas"]["Project"][];
         };
+        /** @description 项目独立画风快照；修改不影响共享模板，reference_asset_id 指向本项目上传的图片。 */
+        ProjectLook: {
+            revision: number;
+            template_id: string;
+            template_version: string;
+            name: string;
+            prompt: string;
+            requirements: string;
+            reference_asset_id?: string;
+        };
         /** @description 漫剧项目；`required` 依据前端 `ServerProject` 的非可选字段。 */
         Project: {
             /** @description 形如 `proj_` + 32 位十六进制。 */
@@ -1294,6 +1353,7 @@ export interface components {
             title: string;
             style_id: string;
             style_version: string;
+            project_look?: components["schemas"]["ProjectLook"];
             /** @enum {string} */
             aspect_ratio: "16:9" | "9:16" | "1:1";
             /** @description 前端声明为可选（`?`）；服务端字段以服务端为准，契约待补。 */
@@ -1337,6 +1397,7 @@ export interface components {
         };
         /** @description 前端发送 `Partial<CreateProjectRequest>`；字段可任意子集。 */
         ProjectPatch: {
+            project_look?: components["schemas"]["ProjectLook"];
             title?: string;
             style_id?: string;
             style_version?: string;
@@ -1352,6 +1413,25 @@ export interface components {
         EpisodeList: {
             items: components["schemas"]["Episode"][];
         };
+        ScriptEditRequest: {
+            /** @enum {string} */
+            action: "draft" | "apply" | "clear_draft";
+            content: string;
+            expected_source_version: number;
+            expected_draft_hash: string;
+        };
+        ScriptEditResult: {
+            source_version: number;
+            source_text: string;
+            source_hash: string;
+            episode_id: string;
+            script_draft: string | null;
+            spans: {
+                id: string;
+                start: number;
+                end: number;
+            }[];
+        };
         /** @description 剧集。其中 `counts`、`interpretation`、`execution_target`、`stage_models`、
          *     `performance`、`scene_variants`、`directing`、`executable_units`、`production`
          *     在前端为 `Record<string, unknown>`：**内部字段以服务端为准，契约待补**。
@@ -1363,6 +1443,8 @@ export interface components {
             index: number;
             title: string;
             summary: string;
+            /** @description 原文范围绑定的不可变源版本 */
+            source_version?: number;
             source_span_start: number;
             source_span_end: number;
             /** @description 状态机阶段名，取值以服务端为准（见 `docs/architecture/state-machines.md`）。 */
@@ -1381,7 +1463,7 @@ export interface components {
                 [key: string]: unknown;
             };
             interpretation_confirmed: boolean;
-            /** @description 字段以服务端为准，契约待补。 */
+            /** @description 模型与视觉执行契约。sceneLooks按sceneId保存场次质感固定媒体（version/enabled/mediaAssetId/url/sha256/source/confirmedAt）；移除保留递增禁用版本。其余内部字段以服务端为准。 */
             execution_target?: {
                 [key: string]: unknown;
             };
@@ -1428,8 +1510,12 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** @description 前端发送 `Partial<ServerEpisode>`，即 Episode 的全部字段均可选。 */
+        /** @description 普通剧集字段局部更新。草稿须使用script接口；修改原文范围必须同时提供expected_source_version，否则拒绝。 */
         EpisodePatch: {
+            expected_source_version?: number;
+            source_span_start?: number;
+            source_span_end?: number;
+        } & {
             [key: string]: unknown;
         };
         EpisodeAssetList: {
@@ -1479,8 +1565,28 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        AssetGeneration: {
+            profile_snapshot?: {
+                [key: string]: string;
+            };
+            request_id: string;
+            task_id?: string;
+            /** @enum {string} */
+            status: "submitting" | "unknown" | "running" | "succeeded" | "failed";
+            model_code: string;
+            prompt: string;
+            negative_prompt: string;
+            input_version: number;
+            look_revision: number;
+            created_at: number;
+            error?: string;
+        };
         /** @description 资产单版本历史条目。 */
         EpisodeAssetVersion: {
+            profile_snapshot?: {
+                [key: string]: string;
+            };
+            generation?: components["schemas"]["AssetGeneration"];
             version: number;
             prompt: string;
             negative_prompt: string;
@@ -1805,7 +1911,16 @@ export interface components {
              *     **新增模式须同时改：前端 `GenerationMode` + 该测试的词表 + 数据。**
              *      */
             mode?: string;
-            /** @description 业务输入（prompt、reference_images 等）；字段以服务端为准，契约待补。 */
+            /** @description 业务输入（prompt、reference_images 等）。视频多图参考使用 reference_image_urls。
+             *     显式首尾帧使用 first_frame_url 与 last_frame_url（成对的非空字符串），
+             *     不能与 reference_image_urls / reference_audio_urls 混用；缺帧或类型不符返回422。
+             *     本机资产由execution转存OSS，再送模型中心；模型配置须支持显式首尾帧。
+             *     mode名称不会自动将普通参考数组转换成命名帧。
+             *     视频audio_policy可选silent或preserve，省略时保留模型音轨；非法值返回422。
+             *     silent为execution本地后处理，不传供应商：先保留原模型视频，再去音轨生成派生片。
+             *     结果output.video_urls为派生片，output.source_video_urls保留原片，output.audio_policy为silent。
+             *     处理或验证失败不交付未处理素材，不发起新模型调用。
+             *      */
             input?: {
                 [key: string]: unknown;
             };
@@ -2808,6 +2923,75 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableEntity"];
+            503: components["responses"]["UpstreamUnavailable"];
+        };
+    };
+    editEpisodeScript: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 项目 id（production 删除接口校验形如 `proj_` + 32 位十六进制，共 37 字符）。 */
+                projectId: components["parameters"]["ProjectId"];
+                /** @description 剧集 id（由前端 `createEpisode` 指定）。 */
+                episodeId: components["parameters"]["EpisodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptEditRequest"];
+            };
+        };
+        responses: {
+            /** @description 已提交或同键重放 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptEditResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            /** @description 源文或草稿已经变化；重新读取后再修改 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["UpstreamUnavailable"];
+        };
+    };
+    getScriptEditResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 项目 id（production 删除接口校验形如 `proj_` + 32 位十六进制，共 37 字符）。 */
+                projectId: components["parameters"]["ProjectId"];
+                requestKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已提交结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptEditResult"];
+                };
+            };
+            404: components["responses"]["NotFound"];
             503: components["responses"]["UpstreamUnavailable"];
         };
     };

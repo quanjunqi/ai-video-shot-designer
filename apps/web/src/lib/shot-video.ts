@@ -11,6 +11,15 @@
 //   - 参考图必须是图片地址：本地资产的相对地址要补成绝对地址，占位图/data: 不能当参考图。
 import type { Asset, UnitItem } from '@/types';
 
+/** 与实际 reference_image_urls 同序；编号只能在过滤、去重和截断后生成。 */
+export interface VideoReference {
+  url: string;
+  kind: string;
+  name: string;
+  /** 同一URL兼任其他用途时保留质感分工，不重复上传或虚增编号。 */
+  styleReferenceName?: string;
+}
+
 /** 网关视频模型支持的画幅档位（不是自由宽高）。 */
 export const VIDEO_RESOLUTIONS = ['480p横', '480p竖', '768p横', '768p竖', '480p(1:1)', '768p(1:1)'] as const;
 export type VideoResolution = (typeof VIDEO_RESOLUTIONS)[number];
@@ -110,7 +119,7 @@ export function checkVideoPromptDirection(prompt: string): { ok: boolean; missin
 }
 
 export interface ShotFrameReferencesInput {
-  /** 首帧：本片段已确认的静帧 */
+  /** 起始构图参考；通用参考图接口不保证硬性锁帧。 */
   firstFrameUrl?: string;
   /** 尾帧：下一片段的静帧（开启首尾帧时） */
   lastFrameUrl?: string;
@@ -123,23 +132,50 @@ export interface ShotFrameReferencesInput {
 /**
  * 开启首尾帧时的参考图顺序：**首帧 → 尾帧 → 角色/场景参考图**。
  *
- * 网关视频契约只收 reference_image_urls（没有单独的 first_frame/last_frame 字段），
- * 所以「首尾帧」在调用层就等价于把这一对的图按顺序排在参考图最前面：
- * 第 1 张是起始画面，第 2 张是收尾画面。顺序错了上游会把尾帧当成普通参考图。
+ * 网关只收 reference_image_urls，没有独立 first_frame/last_frame 字段。
+ * 位置本身不构成硬性锁帧；必须把每张图的用途同步写进提示词。
  */
 export function buildShotFrameReferences(input: ShotFrameReferencesInput): string[] {
-  const limit = input.limit ?? 9;
-  const out: string[] = [];
-  const push = (url?: string) => {
+  return buildVideoReferencePlan({
+    ...input,
+    assets: input.assetUrls.filter((url): url is string => Boolean(url)).map((url) => ({ url, kind: 'other', name: '辅助素材' })),
+  }).map((ref) => ref.url);
+}
+
+export function buildVideoReferencePlan(input: Omit<ShotFrameReferencesInput, 'assetUrls'> & { assets: VideoReference[] }): VideoReference[] {
+  const out: VideoReference[] = [];
+  const limit = Math.max(0, Math.min(9, Math.floor(input.limit ?? 9)));
+  const push = (url: string | undefined, kind: string, name: string, styleReferenceName?: string) => {
     if (!url) return;
     const abs = absoluteMediaUrl(url, input.origin);
-    if (!abs || !isUsableReference(abs) || out.includes(abs) || out.length >= limit) return;
-    out.push(abs);
+    if (!abs || !isUsableReference(abs)) return;
+    const existing = out.find((ref) => ref.url === abs);
+    if (existing) {
+      if (existing.kind === 'style' && kind !== 'style') {
+        existing.styleReferenceName = existing.name;
+        existing.kind = kind;
+        existing.name = name;
+      }
+      if (kind === 'style' || styleReferenceName) existing.styleReferenceName = styleReferenceName ?? name;
+      return;
+    }
+    if (out.length >= limit) return;
+    out.push({ url: abs, kind, name, ...(styleReferenceName ? { styleReferenceName } : {}) });
   };
-  push(input.firstFrameUrl);
-  push(input.lastFrameUrl);
-  for (const url of input.assetUrls) push(url);
+  push(input.firstFrameUrl, 'first_frame', '本片段起始画面');
+  push(input.lastFrameUrl, 'last_frame', '本片段收尾画面');
+  for (const ref of input.assets) push(ref.url, ref.kind, ref.name, ref.styleReferenceName);
   return out;
+}
+
+/** Two temporal roles remain distinct even when both endpoints use the same asset. */
+export function buildNativeFrameReferences(first: string, last: string, origin: string): VideoReference[] {
+  const refs = [
+    { url: absoluteMediaUrl(first, origin), kind: 'first_frame', name: '本片段起始画面' },
+    { url: absoluteMediaUrl(last, origin), kind: 'last_frame', name: '本片段收尾画面' },
+  ];
+  if (refs.some(ref => !ref.url || !isUsableReference(ref.url))) throw new Error('显式首尾帧地址不可用，视频尚未提交');
+  return refs;
 }
 
 export interface VideoPayloadInput {
@@ -148,13 +184,19 @@ export interface VideoPayloadInput {
   durationSeconds: number;
   aspect?: string;
   referenceImageUrls: string[];
+  firstFrameUrl?: string;
+  lastFrameUrl?: string;
+  audioPolicy?: 'silent' | 'preserve';
   seed?: number;
   /** 产物归属：不带给执行服务，产物就没有项目/剧集可落盘（上游会白跑一趟）。 */
-  metadata?: { product: string; project_id: string; episode_id: string; shot_id?: string };
+  metadata?: { product: string; project_id: string; episode_id: string; shot_id?: string; physical_shot_id?: string; execution_split_id?: string; execution_part_index?: number };
 }
 
 /** 组装 `/api/v1/generate` 的视频请求体（纯函数，便于单测与复用）。 */
 export function buildVideoGeneratePayload(input: VideoPayloadInput) {
+  if (Boolean(input.firstFrameUrl) !== Boolean(input.lastFrameUrl)) throw new Error('显式首尾帧必须成对提供');
+  if (input.firstFrameUrl && input.referenceImageUrls.length) throw new Error('显式首尾帧不能混传普通参考图');
+  const media: { reference_image_urls?: string[]; first_frame_url?: string; last_frame_url?: string } = input.firstFrameUrl ? { first_frame_url: input.firstFrameUrl, last_frame_url: input.lastFrameUrl! } : { reference_image_urls: input.referenceImageUrls };
   return {
     modelId: input.modelCode,
     modality: 'video' as const,
@@ -163,7 +205,8 @@ export function buildVideoGeneratePayload(input: VideoPayloadInput) {
       prompt: input.prompt,
       duration: clampVideoDuration(input.durationSeconds),
       resolution: resolutionForAspect(input.aspect),
-      reference_image_urls: input.referenceImageUrls,
+      ...media,
+      ...(input.audioPolicy ? { audio_policy: input.audioPolicy } : {}),
       ...(input.seed === undefined ? {} : { seed: input.seed }),
     },
     ...(input.metadata === undefined ? {} : { metadata: input.metadata }),

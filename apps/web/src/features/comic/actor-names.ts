@@ -5,6 +5,7 @@
 // 判定口径与产品一致：**有台词、有主动行为、出现在场次人物表 → 角色**。
 // 这里负责把说话人归一成角色名，并排除旁白/系统提示/群体这类不该单独建资产的名字。
 import type { ShotCard } from '@/types';
+import { dialogueSource } from '@/lib/dialogue-source';
 
 /** 去掉说话人后面的语气/媒介标注：「铜钱（声音清晰）」→「铜钱」 */
 export function stripSpeakerNote(raw: string): string {
@@ -40,6 +41,11 @@ export function collectActorNames(
     if (!names.includes(name)) names.push(name);
   };
   shot.world?.characters?.forEach((c) => push(c.name));
-  shot.acting?.dialog?.forEach((d) => push(d.speaker));
+  // 声音身份继续保留在对白；只有声音媒介的角色不因此派生立绘。
+  // 已明确列在 world 的人物由上面保留，同名录音不会把现场人物移除。
+  shot.acting?.dialog?.forEach((d) => {
+    if (dialogueSource(d.speaker, d.tone) !== 'onscreen') return;
+    push(d.speaker);
+  });
   return names;
 }

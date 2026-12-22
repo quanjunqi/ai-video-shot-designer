@@ -28,7 +28,7 @@ function loadCatalog() {
 }
 
 const componentFiles = readdirSync(UI_DIR)
-  .filter((f) => /\.(tsx|ts)$/.test(f) && f !== 'index.ts' && f !== 'index.tsx')
+  .filter((f) => /\.(tsx|ts)$/.test(f) && !/\.(test|spec)\.(tsx|ts)$/.test(f) && f !== 'index.ts' && f !== 'index.tsx')
   .map((f) => f.replace(/\.(tsx|ts)$/, ''));
 
 test('清单覆盖全部 ui 组件（新增组件必须重新生成）', () => {
@@ -36,6 +36,7 @@ test('清单覆盖全部 ui 组件（新增组件必须重新生成）', () => {
   const names = catalog.components.map((c) => c.name).sort();
   assert.deepEqual(names, [...componentFiles].sort(), 'ui-catalog.ts 与 src/components/ui/ 不一致：请跑 npm run ui:generate');
   assert.equal(catalog.stats.components, componentFiles.length);
+  assert.ok(names.every((name) => !/\.(test|spec)$/.test(name)), '测试文件不是可用 UI 组件');
 });
 
 test('每个组件都有分类与语义注记（AC-008 的成长门）', () => {

@@ -2,10 +2,11 @@
 // 可恢复 Job 语义：启动时登记 job（幂等）；推进与完成由全局 useJobResumer + useTaskStore.tickAll 驱动，
 // 刷新/卸载不丢任务；完成回调在模块顶层注册（interpret handler），不依赖组件实例。
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useTaskStore } from '@/stores/useTaskStore';
 import { buildAssetsFromInterpret, buildInterpretation } from '@/mocks/assets';
-import { buildDirecting, buildExecutableUnits, buildPerformance, buildSceneVariants } from '@/mocks/directing';
+import { buildExecutableUnits, buildPerformance, buildSceneVariants } from '@/mocks/directing';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { useProjectStore } from '@/stores/useProjectStore';
 import { useRuleTemplateStore } from '@/stores/useRuleTemplateStore';
@@ -61,9 +62,8 @@ export function startInterpretation(episodeId: string): boolean {
 }
 
 // 解读完成回调（由 useJobResumer 在 job 完成后分发）：登记解读产物 + 资产草案 + 导演阶段产物
-registerJobHandler('interpret', (job) => {
-  if (!job.episodeId) return;
-  const ep = useEpisodeStore.getState().getEpisode(job.episodeId);
+function projectInterpretation(episodeId: string) {
+  const ep = useEpisodeStore.getState().getEpisode(episodeId);
   if (!ep) return;
   const project = useProjectStore.getState().getProject(ep.projectId);
   const interpretation = buildInterpretation(
@@ -72,32 +72,54 @@ registerJobHandler('interpret', (job) => {
     ep.executionTarget,
     { maxUnitSeconds: resolveCapacitySeconds(project ?? { ruleOverrides: undefined }, useRuleTemplateStore.getState().templates) },
   );
-  const realNote = pendingDirectorNotes.get(ep.id);
+  const realNote = pendingDirectorNotes.get(ep.id) ?? ep.interpretation?.directorNote;
   if (realNote) {
     interpretation.directorNote = realNote;
-    pendingDirectorNotes.delete(ep.id);
+
   }
-  const realDI = pendingDirectorInterpretations.get(ep.id);
+  const realDI = pendingDirectorInterpretations.get(ep.id) ?? ep.interpretation?.directorInterpretation;
   if (realDI) {
     interpretation.directorInterpretation = realDI;
-    pendingDirectorInterpretations.delete(ep.id);
+
   }
+  const interpretedEpisode = { ...ep, interpretation };
+  // Keep the paid response recoverable even if deterministic projection fails.
   useEpisodeStore.getState().setInterpretation(ep.id, interpretation);
-  // 解读完成后登记资产草案与导演阶段产物，否则进入下游阶段会出现空列表。
-  useAssetStore.getState().upsertAssets(buildAssetsFromInterpret(ep));
+  // 解读提供导演决策与资产草案，镜头数留给后续可评审的镜头规划。
+  const directing = ep.directing ?? [];
+  useAssetStore.getState().upsertAssets(buildAssetsFromInterpret(interpretedEpisode));
   useEpisodeStore.getState().updateEpisode(ep.id, {
     status: 'needs_review',
-    performance: buildPerformance(ep),
-    sceneVariants: buildSceneVariants(ep),
-    directing: buildDirecting(ep, ep.executionTarget),
-    executableUnits: buildExecutableUnits(ep, ep.executionTarget),
+    performance: buildPerformance(interpretedEpisode),
+    sceneVariants: buildSceneVariants(interpretedEpisode),
+    directing,
+    executableUnits: buildExecutableUnits({ ...ep, directing }, ep.executionTarget),
     counts: {
-      scenes: 2 + (ep.index % 2),
-      characters: 3 + (ep.index % 3),
+      scenes: new Set(directing.map((card) => card.sceneId)).size,
+      characters: new Set(directing.flatMap((card) => card.world.characters.map((character) => character.name))).size,
       pendingReview: 1,
     },
   });
+  pendingDirectorNotes.delete(ep.id);
+  pendingDirectorInterpretations.delete(ep.id);
+}
+registerJobHandler('interpret', job => {
+  if (!job.episodeId) return;
+  try { projectInterpretation(job.episodeId); }
+  catch (cause) {
+    const message = cause instanceof Error ? cause.message : '解读产物整理失败';
+    useEpisodeStore.getState().updateEpisode(job.episodeId, { status: 'blocked', blockedBy: message });
+    toast.error(message);
+  }
 });
+
+/** Rebuild deterministic projections from a saved real interpretation without another model request. */
+export async function restoreInterpretationProjection(episodeId: string) {
+  if (!useEpisodeStore.getState().getEpisode(episodeId)?.interpretation) throw new Error('没有已保存的解读结果');
+  projectInterpretation(episodeId);
+  await useEpisodeStore.getState().saveToServer(episodeId);
+  useTaskStore.getState().jobs.filter(j => j.episodeId === episodeId && j.kind === 'interpret' && ['queued', 'running'].includes(j.status)).forEach(j => useTaskStore.getState().updateJob(j.id, { status: 'succeeded', progress: 100 }));
+}
 
 export function useInterpretFlow(episodeId: string) {
   const episode = useEpisodeStore((s) => s.episodes.find((e) => e.id === episodeId));

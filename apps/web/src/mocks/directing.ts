@@ -54,6 +54,7 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
   const project = useProjectStore.getState().projects.find((p) => p.id === episode.projectId);
   const scriptText = getEpisodeScriptText(episode, project?.sourceVersions, project?.currentSourceVersion);
   const ir = scriptText.trim() ? parseScript(scriptText) : null;
+  if (ir?.unparsed.length) throw new Error(`剧本有 ${ir.unparsed.length} 行未解析，请先核对标记再派生镜头：${ir.unparsed[0]}`);
 
   const checklistLabels = [
     '人物身份/三视图匹配',
@@ -71,7 +72,10 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
     const sceneName = buildAssetsFromInterpret(episode).find((a) => a.kind === 'scene')?.name ?? '本集场景';
     const charName = buildAssetsFromInterpret(episode).find((a) => a.kind === 'character')?.name ?? '本集角色';
     const shotCount = maxUnit >= 30 ? 8 : 12;
-    return Array.from({ length: shotCount }, (_, i) => buildMockShot(episode, i, sceneName, charName, context, maxUnit, checklistLabels));
+    return Array.from({ length: shotCount }, (_, i) => {
+      const card = buildMockShot(episode, i, sceneName, charName, context, maxUnit, checklistLabels);
+      return { ...card, base: { ...card.base, ratio: project?.aspectRatio ?? '9:16' } };
+    });
   }
 
   // 基于剧本场次和动作行生成镜头
@@ -80,48 +84,62 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
 
   ir.scenes.forEach((scene, sceneIdx) => {
     // 按动作行分组：连续的动作行 + 紧随其后的对白 组成一个镜头
-    const groups: { actions: string[]; dialogues: { speaker: string; line: string; tone?: string }[]; subtitle?: string }[] = [];
-    let currentGroup: { actions: string[]; dialogues: { speaker: string; line: string; tone?: string }[]; subtitle?: string } = { actions: [], dialogues: [] };
+    const emptyGroup = () => ({ actions: [] as string[], dialogues: [] as { speaker: string; line: string; tone?: string }[], sounds: [] as string[], subtitles: [] as string[], technical: [] as string[], empty: false });
+    const groups: ReturnType<typeof emptyGroup>[] = [];
+    let currentGroup = emptyGroup();
 
     for (const line of scene.lines) {
       if (line.kind === 'action') {
         // 如果当前组已有对白，先收尾
-        if (currentGroup.dialogues.length > 0 && currentGroup.actions.length > 0) {
+        if ((currentGroup.dialogues.length > 0 || currentGroup.empty) && currentGroup.actions.length > 0) {
           groups.push(currentGroup);
-          currentGroup = { actions: [], dialogues: [] };
+          currentGroup = emptyGroup();
         }
         currentGroup.actions.push(line.text);
       } else if (line.kind === 'dialogue') {
+        if (currentGroup.empty && currentGroup.actions.length) {
+          groups.push(currentGroup);
+          currentGroup = emptyGroup();
+        }
         currentGroup.dialogues.push({ speaker: line.speaker ?? '未知', line: line.text, tone: line.tone });
       } else if (line.kind === 'subtitle') {
-        // 字幕作为独立镜头或附加到当前组
-        if (currentGroup.actions.length > 0 || currentGroup.dialogues.length > 0) {
+        currentGroup.subtitles.push(line.text);
+      } else if (line.kind === 'sound') {
+        currentGroup.sounds.push(line.text);
+      } else if (line.kind === 'technical') {
+        if (currentGroup.actions.length || currentGroup.dialogues.length) {
           groups.push(currentGroup);
-          currentGroup = { actions: [], dialogues: [] };
+          currentGroup = emptyGroup();
         }
-        groups.push({ actions: [], dialogues: [], subtitle: line.text });
+        currentGroup.technical.push(line.text);
+        currentGroup.empty = line.text === '空镜';
       }
     }
-    if (currentGroup.actions.length > 0 || currentGroup.dialogues.length > 0) {
+    if (currentGroup.actions.length > 0 || currentGroup.dialogues.length > 0 || currentGroup.sounds.length > 0) {
       groups.push(currentGroup);
+    } else if (groups.length) {
+      // 如黑屏/后期字幕位于场尾，留在最后一个镜头的注记，不能消失或烧进事件。
+      groups.at(-1)!.subtitles.push(...currentGroup.subtitles);
+      groups.at(-1)!.technical.push(...currentGroup.technical);
     }
 
     // 如果场次没有解析到任何行，生成一个占位镜头
     if (groups.length === 0) {
-      groups.push({ actions: [`${scene.location ?? '场景'}内的动作（待导演补充）`], dialogues: [] });
+      groups.push({ ...currentGroup, actions: [`${scene.location ?? '场景'}内的动作（待导演补充）`] });
     }
 
     // 为每个组生成一个镜头卡
     groups.forEach((group, groupIdx) => {
       shotIndex++;
       const actionLines = group.actions.map(stripActionMark).filter(Boolean);
-      const mainAction = actionLines[0] ?? group.subtitle ?? `${scene.location ?? '场景'}内的事件`;
+      const mainAction = actionLines[0] ?? `${scene.location ?? '场景'}内的事件`;
       const hasDialogue = group.dialogues.length > 0;
-      const isSubtitleOnly = group.actions.length === 0 && group.subtitle;
+      const visualNames = group.empty ? [] : scene.characters;
       // 前置因果直接取上一镜的收尾原文：之前写的是「承接镜 N 收尾状态」这种占位串，
       // 与上镜真实收尾永远对不上，连续性面板就一直报「不匹配」。
       const prevEndState = cards.length > 0 ? cards[cards.length - 1].causal.endState : '';
-      const priorNeeded = shotIndex === 1 ? '本集开场（无前置）' : prevEndState;
+      const priorNeeded = shotIndex === 1 ? '本集开场（无前置）' : groupIdx === 0
+        ? `换场至${scene.location ?? scene.label}，按本镜开拍状态重新建立空间` : prevEndState;
 
       cards.push({
         id: `${episode.id}-shot-${shotIndex}`,
@@ -132,44 +150,44 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
           storyTime: scene.time ?? (context.lookAndFeel.moodArc.includes('夜') ? '夜' : '日/黄昏'),
           location: scene.location ?? '本集场景',
           weather: '无特殊天气',
-          ratio: '9:16',
+          ratio: project?.aspectRatio ?? '9:16',
           estSeconds: Math.min(maxUnit, hasDialogue ? 8 : 6),
         },
         refs: {
-          characters: scene.characters.length > 0 ? scene.characters : (buildAssetsFromInterpret(episode).find((a) => a.kind === 'character')?.name ? [buildAssetsFromInterpret(episode).find((a) => a.kind === 'character')!.name] : []),
+          characters: visualNames,
           scene: scene.location ?? '本集场景',
           props: [],
           style: '项目全局风格',
           other: [],
         },
         world: {
-          characters: scene.characters.map((name, ci) => ({
-            id: `${episode.id}-char-${ci + 1}`,
+          characters: visualNames.map((name) => ({
+            id: `${episode.id}-char-${encodeURIComponent(name)}`,
             name,
-            position: ci % 2 === 0 ? '画面左侧' : '画面右侧',
-            facing: '朝向镜头前方',
-            headFacing: '与身体一致',
-            gaze: hasDialogue ? '看向对话对象' : '看向前景',
+            position: '',
+            facing: '',
+            headFacing: '',
+            gaze: '',
             emotion: groupIdx === 0 ? '平静' : '紧绷',
-            bodyState: '正常',
+            bodyState: '',
             costumeState: '整洁',
           })),
           props: [],
           sceneState: `「${scene.location ?? '场景'}」初始布局`,
-          timeState: context.lookAndFeel.tone.includes('冷') ? '冷月光照入' : '环境光稳定',
+          timeState: '',
           weatherState: '无',
-          lightingState: `主光：${context.lookAndFeel.tone.includes('冷') ? '冷白' : '暖黄'}；环境光${context.lookAndFeel.tone.includes('低饱和') ? '低饱和' : '正常'}`,
-          priorCause: shotIndex === 1 ? '本集开场，角色进入场景（从剧本开篇承接）' : prevEndState,
+          lightingState: '',
+          priorCause: priorNeeded,
         },
         event: {
-          main: isSubtitleOnly ? group.subtitle ?? mainAction : mainAction,
+          main: mainAction,
           trigger: '镜头开始时即进入事件',
-          steps: actionLines.length > 1 ? actionLines.slice(0, 3) : ['起势（初始姿态）', '执行核心动作', '完成并定格'],
+          steps: actionLines,
           complete: '核心动作完成后画面定格',
           endPose: '角色停留在动作结束姿态',
         },
         acting: {
-          characterId: `${episode.id}-char-1`,
+          characterId: `${episode.id}-char-${encodeURIComponent(group.dialogues.find((dialogue) => visualNames.includes(dialogue.speaker))?.speaker ?? visualNames[0] ?? '')}`,
           emotion: hasDialogue ? '对话中' : '平稳',
           intensity: groupIdx % 3 === 0 ? '轻微' : '中等',
           expression: hasDialogue ? '神态变化' : '保持基线神态',
@@ -178,34 +196,35 @@ export function buildDirecting(episode: Episode, target?: ExecutionTarget): Shot
           dialog: hasDialogue ? group.dialogues.map((d) => ({ speaker: d.speaker, line: d.line, tone: d.tone ?? '中性' })) : [],
         },
         camera: {
-          shotSize: isSubtitleOnly ? '全景' : groupIdx % 4 === 0 ? '中景' : groupIdx % 4 === 2 ? '特写' : '近景',
+          shotSize: groupIdx % 4 === 0 ? '中景' : groupIdx % 4 === 2 ? '特写' : '近景',
           composition: groupIdx % 2 === 0 ? '中心构图' : '三分构图',
           lens: groupIdx % 3 === 0 ? '标准' : groupIdx % 3 === 1 ? '长焦' : '广角',
           movement: groupIdx % 4 === 0 ? '固定机位' : groupIdx % 4 === 3 ? '缓推' : '固定机位',
           movePurpose: '稳定呈现动作',
-          cameraZone: '场景正面轴线区域',
+          cameraZone: '',
         },
         visual: {
-          keyLight: diLighting || (context.lookAndFeel.tone.includes('冷') ? '侧冷光' : '顶光'),
+          keyLight: diLighting,
           quality: '柔光',
-          colorTemp: diColor.includes('冷') || context.lookAndFeel.tone.includes('冷') ? '冷色调' : '暖色调',
+          colorTemp: '',
           overallTone: diColor || context.lookAndFeel.tone,
           weatherFx: '无',
         },
         audio: {
-          ambient: `「${scene.location ?? '场景'}」环境底噪`,
+          ambient: group.sounds.join('；') || `「${scene.location ?? '场景'}」环境底噪`,
           sfx: hasDialogue ? '对白环境音' : '动作音效（待导演补充）',
           sync: '画面事件与音效因果同步',
         },
         causal: {
           priorNeeded,
           // outcome 之前用 mainAction.substring(0,20) 截断，界面里出现「…完成」这种半句话；这里保留完整动作
-          outcome: isSubtitleOnly ? `字幕展示：${group.subtitle}` : `${mainAction.replace(/。$/, '')}，本镜完成`,
+          outcome: `${mainAction.replace(/。$/, '')}，本镜完成`,
           nextAffect: `向镜 ${shotIndex + 1} 提供继承状态`,
           irreversible: [],
           endState: `${scene.characters[0] ?? '角色'}停留在动作结束姿态，空间关系保持`,
         },
         checklist: checklistLabels.map((label) => ({ label, ok: false })),
+        scriptAnnotations: { subtitles: group.subtitles, technical: group.technical },
         status: 'AWAITING_USER',
       });
     });
@@ -242,15 +261,15 @@ function buildMockShot(
     world: {
       characters: [{
         id: `${episode.id}-char-1`, name: charName,
-        position: i % 2 === 0 ? '画面左侧' : '画面右侧', facing: '朝向镜头前方',
-        headFacing: '与身体一致', gaze: i % 3 === 0 ? '看向前景道具' : '看向对话对象',
+        position: '', facing: '',
+        headFacing: '', gaze: '',
         emotion: i % 4 === 0 ? '平静' : i % 4 === 2 ? '压抑' : '紧绷',
-        bodyState: '正常', costumeState: '整洁',
+        bodyState: '', costumeState: '整洁',
       }],
       props: [], sceneState: `「${sceneName}」初始布局`,
-      timeState: context.lookAndFeel.tone.includes('冷') ? '冷月光照入' : '环境光稳定',
+      timeState: '',
       weatherState: '无',
-      lightingState: `主光：${context.lookAndFeel.tone.includes('冷') ? '冷白' : '暖黄'}；环境光${context.lookAndFeel.tone.includes('低饱和') ? '低饱和' : '正常'}`,
+      lightingState: '',
       priorCause: i === 0 ? '本集开场，角色进入场景（从剧本开篇承接）' : `承接镜 ${i} 收尾状态`,
     },
     event: {
@@ -274,11 +293,11 @@ function buildMockShot(
       lens: i % 3 === 0 ? '标准' : i % 3 === 1 ? '长焦' : '广角',
       movement: i % 4 === 0 ? '固定机位' : i % 4 === 3 ? '缓推' : '固定机位',
       movePurpose: i % 4 === 3 ? '聚焦收尾钩子' : '稳定呈现动作',
-      cameraZone: '场景正面轴线区域',
+      cameraZone: '',
     },
     visual: {
-      keyLight: context.lookAndFeel.tone.includes('冷') ? '侧冷光' : '顶光',
-      quality: '柔光', colorTemp: context.lookAndFeel.tone.includes('冷') ? '冷色调' : '暖色调',
+      keyLight: '',
+      quality: '柔光', colorTemp: '',
       overallTone: context.lookAndFeel.tone, weatherFx: '无',
     },
     audio: { ambient: `「${sceneName}」环境底噪`, sfx: '动作音效（待导演补充）', sync: '画面事件与音效因果同步' },
@@ -296,7 +315,10 @@ function buildMockShot(
 /** 可执行单元（EXECUTABLE：由已批准镜头卡按模型容量打包；镜头→单元三种映射 + 连续性台账） */
 export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget): UnitItem[] {
   const maxUnit = target?.maxUnitSeconds ?? 15;
-  const cards = buildDirecting(episode, target); // 分镜表（镜头卡）
+  // 已有镜头卡是导演事实源；装箱不应重新派生并覆盖人工编辑。
+  const cards = episode.directing === undefined
+    ? buildDirecting(episode, target)
+    : [...episode.directing].sort((a, b) => a.index - b.index);
   if (cards.length === 0) return [];
   const assets = buildAssetsFromInterpret(episode);
   const fallbackChar = assets.find((a) => a.kind === 'character')?.name ?? '本集角色';
@@ -306,9 +328,16 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
   const modelCode = target?.model ?? project?.defaultVideoModel;
   const aspectRatio = project?.aspectRatio;
 
-  // 按镜头估时装箱：单元时长 = 打包进来的镜头估时之和（不超过模型上限），
+  // 按镜头估时装箱：单元时长保留镜头估时之和；超长单镜独占，提交前拒绝未支持的连续执行，
   // 不再用写死的 13/12 秒——否则界面上出现的秒数与任何镜头都对不上。
-  const groups = packShotsByDuration(cards.map((c) => ({ estSeconds: c.base.estSeconds })), maxUnit);
+  const groups: number[][] = [];
+  let sceneStart = 0;
+  for (let end = 1; end <= cards.length; end++) {
+    if (end < cards.length && cards[end].sceneId === cards[sceneStart].sceneId) continue;
+    const packed = packShotsByDuration(cards.slice(sceneStart, end).map((c) => ({ estSeconds: c.base.estSeconds })), maxUnit);
+    groups.push(...packed.map((indexes) => indexes.map((index) => index + sceneStart)));
+    sceneStart = end;
+  }
   const buckets: ShotCard[][] = groups.map((idxs) => idxs.map((i) => cards[i]));
 
   const mkAsset = (u: number, n: string, label: string): ConfirmedItem => ({
@@ -320,9 +349,9 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
 
   return buckets.map((shots, u) => {
     const shotIds = shots.map((c) => c.id);
-    const seconds = Math.max(1, Math.min(maxUnit, shots.reduce((sum, c) => sum + (Math.round(c.base.estSeconds) || 1), 0)));
+    const seconds = Math.max(1, shots.reduce((sum, c) => sum + (Math.round(c.base.estSeconds) || 1), 0));
     const charNames = [...new Set(shots.flatMap((c) => c.refs.characters))].filter(Boolean);
-    const sceneNames = [...new Set(shots.map((c) => c.base.location).filter(Boolean))];
+    const sceneNames = [...new Set(shots.flatMap((c) => [c.base.location, c.refs.endScene]).filter(Boolean))];
     const propNames = [...new Set(shots.flatMap((c) => c.refs.props))].filter(Boolean);
     const continuityIn = u === 0 ? '本集开场（剧本开篇状态）' : buckets[u - 1][buckets[u - 1].length - 1]?.causal.endState ?? '上一单元尾态';
     const continuityOut = shots[shots.length - 1]?.causal.endState ?? `${charNames[0] ?? fallbackChar}完成本段行动并定格`;
@@ -345,9 +374,9 @@ export function buildExecutableUnits(episode: Episode, target?: ExecutionTarget)
       continuity: { in: continuityIn, out: continuityOut },
       exitState: continuityOut,
       assets: [
-        ...charNames.map((n, i) => mkAsset(u, `char-${i}`, `角色四视图「${n}」`)),
-        ...sceneNames.map((n, i) => mkAsset(u, `scene-${i}`, `场景母版「${n}」`)),
-        ...propNames.map((n, i) => mkAsset(u, `prop-${i}`, `道具「${n}」`)),
+        ...charNames.map((n, i) => mkAsset(u, `char-${i}`, n)),
+        ...sceneNames.map((n, i) => mkAsset(u, `scene-${i}`, n)),
+        ...propNames.map((n, i) => mkAsset(u, `prop-${i}`, n)),
       ],
       prompt: {
         text: promptText,

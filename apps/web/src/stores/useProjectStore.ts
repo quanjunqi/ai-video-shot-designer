@@ -44,6 +44,7 @@ interface ProjectState {
   markOfflineFallback(): void;
   createProject(input: CreateProjectInput): string;
   updateProject(id: string, patch: Partial<Project>): void;
+  saveProjectLook(id: string, look: NonNullable<Project['projectLook']>): Promise<void>;
   getProject(id: string): Project | undefined;
   removeProject(id: string): void;
   // 源版本迭代（4.1 专业修订）：追加新版本留档、推进当前版本、重置拆集状态（重新候选核对）
@@ -72,7 +73,7 @@ export const useProjectStore = create<ProjectState>()(
         });
       },
 
-      upsertServerProject(item, sourceText = '') {
+      upsertServerProject(item, sourceText) {
         set((state) => {
           const existing = state.projects.find((project) => project.id === item.id);
           const project = mergeServerProject(existing, item, sourceText);
@@ -140,6 +141,20 @@ export const useProjectStore = create<ProjectState>()(
             }));
           });
         }
+      },
+
+      async saveProjectLook(id, look) {
+        const current = await api.getProject(id);
+        if ((current.project_look?.revision ?? 0) + 1 !== look.revision) throw new Error('项目画风版本已变化，请重新读取后编辑');
+        await api.updateProject(id, { project_look: look, style_id: look.template_id, style_version: look.template_version });
+        const saved = await api.getProject(id);
+        if (JSON.stringify(saved.project_look) !== JSON.stringify(look)) {
+          // PostgreSQL jsonb key order is not significant; compare all contract fields.
+          const keys = Object.keys(look) as Array<keyof typeof look>;
+          if (keys.some(key => saved.project_look?.[key] !== look[key])) throw new Error('画风已提交但回读不一致，请重新读取，暂勿重复保存');
+        }
+        set(s => ({ projects: s.projects.map(p => p.id === id ? { ...p, projectLook: saved.project_look, styleId: saved.style_id, styleVersion: saved.style_version, updatedAt: Date.parse(saved.updated_at) } : p) }));
+        useAssetStore.getState().getProjectAssets(id).filter(a => a.versions.some(v => v.imageUrl)).forEach(a => useAssetStore.getState().markStale(a.id));
       },
 
       getProject(id) {
@@ -259,10 +274,11 @@ const STATUS_ORDER: Record<Project['status'], number> = {
 
 function mergeServerProject(local: Project | undefined, item: ServerProject, sourceText?: string): Project {
 	const existingSource = local?.sourceVersions.find((source) => source.version === item.current_source_version);
-	const hydratedText = sourceText || item.source_text || '';
-	const sourceVersion = existingSource ?? {
-		version: item.source_version.version,
-		text: hydratedText,
+	const hydratedText = sourceText ?? item.source_text;
+  const recovery = local?.sourceVersions.filter(v => v.version > item.current_source_version || (v.version === item.current_source_version && hydratedText !== undefined && v.text !== hydratedText)) ?? [];
+  const sourceVersion = {
+    version: item.current_source_version,
+    text: hydratedText ?? (existingSource?.hash === item.source_version.sha256 ? existingSource.text : ''),
     hash: item.source_version.sha256,
     uploadedAt: Date.parse(item.source_version.created_at),
   };
@@ -298,20 +314,14 @@ function mergeServerProject(local: Project | undefined, item: ServerProject, sou
 	return {
     id: item.id,
     title: item.title,
+    projectLook: item.project_look?.revision ? item.project_look : undefined,
     ...settings,
     status: mergedStatus,
-		sourceVersions: local?.sourceVersions
-			? (existingSource
-				? local.sourceVersions.map((source) => source.version === item.current_source_version && !source.text && hydratedText
-					? { ...source, text: hydratedText }
-					: source)
-				: [...local.sourceVersions, sourceVersion])
-      : [sourceVersion],
-    // currentSourceVersion 取本地源版本最高号与服务端的最大值：本地插入/删除产生的更新版本不被覆盖
-    currentSourceVersion: Math.max(
-      local?.sourceVersions?.reduce((m, v) => Math.max(m, v.version), 0) ?? 1,
-      item.current_source_version,
-    ),
+    // Keep unsynchronized historical local edits recoverable without selecting
+    // a local-only version as the server's current source.
+    recoverySourceVersions: [...(local?.recoverySourceVersions ?? []), ...recovery].filter((v, i, all) => all.findIndex(other => other.version === v.version && other.text === v.text) === i),
+    sourceVersions: [...(local?.sourceVersions ?? []).filter(v => v.version < item.current_source_version), sourceVersion],
+    currentSourceVersion: item.current_source_version,
     split: local?.split ?? null,
     episodeIds: local?.episodeIds ?? [],
     progress: local?.progress ?? { doneEpisodes: 0, totalEpisodes: 0, pendingReview: 0, blocked: 0 },

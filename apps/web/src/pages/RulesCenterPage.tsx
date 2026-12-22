@@ -178,7 +178,7 @@ export default function RulesCenterPage() {
           <div className="space-y-1 rounded-lg border border-border p-3">
             <div className="text-xs font-medium text-foreground">节拍分组窗口</div>
             <div>单集场次 {SPLIT_POLICY.scenesPerEpisode.min}–{SPLIT_POLICY.scenesPerEpisode.max} 场（追求集内弧线闭合）</div>
-            <div>单剧集数上限 {SPLIT_POLICY.maxEpisodes} 集</div>
+            <div>自动分集目标建议上限 {SPLIT_POLICY.maxTargetEpisodes} 集（显式集数保留）</div>
           </div>
           <div className="space-y-1 rounded-lg border border-border p-3">
             <div className="text-xs font-medium text-foreground">容量映射（模型 → 最大生成单元）</div>

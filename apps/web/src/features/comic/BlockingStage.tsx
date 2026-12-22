@@ -1,557 +1,86 @@
 // EXPORTS: default BlockingStage
-// 分镜设计工作台（参考 BigBanana 导演工作台）：顶部镜头网格 + 中间核心编辑器 + 右侧关键帧/提示词 + 底部时间轴
-// 每个镜头卡是完整生产事实源，系统自动生成默认，用户只改关键项；质量交用户评审。
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  Clapperboard,
-  Check,
-  CheckCircle2,
-  X,
-  ChevronDown,
-  Info,
-  Film,
-  Mic,
-  Link2,
-  ClipboardCheck,
-  ShieldAlert,
-  ChevronLeft,
-  ChevronRight,
-  Camera,
-  Wand2,
-  Clock,
-  Sparkles,
-  Plus,
-  Trash2,
-} from 'lucide-react';
-import { toast } from 'sonner';
-import { Badge } from '@/components/ui/badge';
+// 工作台只负责镜头选择、单镜设计与低频管理；画面和调度共用同一事实源。
+import { useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
+import { toast } from 'sonner';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
-import { buildDirecting, buildExecutableUnits } from '@/mocks/directing';
-import { applyDefaultCamera, applyCannedCamera, CANNED_CAMERA_LANGUAGE } from '@/config/rules/camera-defaults';
-import type { Episode, ShotCard, ArtifactStatus } from '@/types';
-import { cn } from '@/lib/utils';
-import { buildShotPrompt } from '@/lib/shot-prompt';
-import { resolvePromptContract } from '@/lib/prompt-contract';
+import { useDirectingDesign } from '@/hooks/useDirectingDesign';
+import { useShotPlanning } from '@/hooks/useShotPlanning';
 import { useProjectStore } from '@/stores/useProjectStore';
-
-const HARD_CONSTRAINTS = [
-  '镜头独立渲染：所有关键信息写在本镜头内，禁止依赖「上一镜/下一幕」记忆',
-  '人物视觉以三视图为最高标准；场景/道具/材质以对应参考图为最高标准',
-  '仅执行本镜头写明的视觉事件，动作必须完整跑完，禁止中途中断',
-  '人物位置/朝向/道具状态必须明确，禁止无依据的随机改动或凭空新增',
-  '对白为普通话，严格使用原文，不可增删、改写、翻译',
-  '画面事件与音效必须因果同步；不可逆状态（受伤/打碎/易手）不得回退',
-];
-
-const SHOT_SIZE_OPTS = ['远景', '全景', '中景', '近景', '特写'];
-const MOVEMENT_OPTS = ['固定机位', '推', '拉', '摇', '移', '跟随', '缓推', '缓拉', '手持'];
-const COMPOSITION_OPTS = ['中心构图', '三分构图', '对称构图', '对角线构图', '框架构图', '过肩构图', '动势构图'];
-const LENS_OPTS = ['广角', '标准', '中长焦', '长焦', '微距'];
-
-function statusBadge(s: ArtifactStatus) {
-  if (s === 'USER_APPROVED') return 'bg-success/15 text-success';
-  if (s === 'USER_REJECTED') return 'bg-destructive/10 text-destructive';
-  return 'bg-amber-500/15 text-amber-700 dark:text-amber-400';
-}
-function statusLabel(s: ArtifactStatus) {
-  if (s === 'USER_APPROVED') return '已确认';
-  if (s === 'USER_REJECTED') return '已退回';
-  return '待确认';
-}
-
-function Editable({ label, value, onChange, rows = 1 }: { label: string; value: string; onChange: (v: string) => void; rows?: number }) {
-  return (
-    <label className="block">
-      <span className="mb-0.5 block text-2xs text-muted-foreground">{label}</span>
-      <textarea
-        value={value}
-        rows={rows}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full resize-y rounded border border-border bg-muted/30 px-2 py-1 font-sans text-2xs leading-relaxed text-foreground outline-none transition-colors focus:border-primary/50 focus:bg-accent/20"
-      />
-    </label>
-  );
-}
-
-function FieldSelect({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
-  return (
-    <label className="block">
-      <span className="mb-0.5 block text-2xs text-muted-foreground">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded border border-border bg-muted/30 px-2 py-1 text-2xs text-foreground outline-none transition-colors focus:border-primary/50"
-      >
-        {options.map((o) => <option key={o} value={o}>{o}</option>)}
-      </select>
-    </label>
-  );
-}
-
-function SectionHead({ icon: Icon, title, hint }: { icon: typeof Info; title: string; hint?: string }) {
-  return (
-    <div className="mb-1.5 flex items-center gap-1.5 text-2xs font-medium text-foreground">
-      <Icon className="h-3 w-3 text-primary" />
-      {title}
-      {hint && <span className="font-normal text-muted-foreground">{hint}</span>}
-    </div>
-  );
-}
-
-// 镜头网格卡片（顶部总览用）
-function ShotGridCard({ card, active, onClick }: { card: ShotCard; active: boolean; onClick: () => void }) {
-  const hasNewAssets = card.world.characters.length > 0;
-  return (
-    <div
-      onClick={onClick}
-      className={cn(
-        'group relative w-[150px] shrink-0 cursor-pointer rounded-lg border p-2 transition-all hover:border-primary/40 hover:shadow-sm',
-        active ? 'border-primary bg-primary/5 ring-1 ring-primary/20' : 'border-border bg-card',
-      )}
-    >
-      <div className="mb-1 flex items-center gap-1">
-        <span className="font-mono text-2xs font-bold text-primary">S{String(card.index).padStart(2, '0')}</span>
-        <span className="ml-auto font-mono text-2xs text-muted-foreground">{card.base.estSeconds}s</span>
-      </div>
-      <div className="mb-1 flex flex-wrap items-center gap-0.5">
-        <span className={cn(
-          'rounded px-1 py-0.5 text-2xs font-medium',
-          card.camera.shotSize === '特写' ? 'bg-rose-500/10 text-rose-400' :
-          card.camera.shotSize === '近景' ? 'bg-amber-500/10 text-amber-400' :
-          card.camera.shotSize === '中景' ? 'bg-blue-500/10 text-blue-400' :
-          'bg-emerald-500/10 text-emerald-400'
-        )}>{card.camera.shotSize}</span>
-        {card.acting.dialog.length > 0 && <span className="rounded bg-violet-500/10 px-1 py-0.5 text-2xs text-violet-400">对白</span>}
-        {hasNewAssets && <span className="rounded bg-rose-500/10 px-1 py-0.5 text-2xs text-rose-400" title="需新建资产">🔴资产</span>}
-      </div>
-      <p className="line-clamp-2 text-2xs leading-relaxed text-foreground/60">{card.event.main}</p>
-      <div className="mt-1 flex items-center justify-between">
-        <span className="text-2xs text-muted-foreground">{card.sceneLabel}</span>
-        {card.status === 'USER_APPROVED' && <Check className="h-3 w-3 text-success" />}
-        {card.status === 'USER_REJECTED' && <X className="h-3 w-3 text-destructive" />}
-      </div>
-    </div>
-  );
-}
-
-// 核心字段编辑器（中间区域）
-function CoreEditor({ card, onPatch, onConfirm }: { card: ShotCard; onPatch: (p: Partial<ShotCard>) => void; onConfirm: () => void }) {
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [cannedId, setCannedId] = useState<string>('');
-
-  const applyCanned = (id: string) => {
-    setCannedId(id);
-    if (!id) return;
-    onPatch(applyCannedCamera(card, id));
-    toast.info('已引用镜头语言条目，可继续微调');
-  };
-
-  return (
-    <div className="flex h-full flex-col">
-      {/* 编辑器头部 */}
-      <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-        <span className="font-mono text-sm font-bold text-primary">S{String(card.index).padStart(2, '0')}</span>
-        <span className="text-2xs text-muted-foreground">{card.sceneLabel}</span>
-        <Badge className={cn('ml-auto text-2xs', statusBadge(card.status))}>{statusLabel(card.status)}</Badge>
-      </div>
-
-      <div className="flex-1 space-y-3 overflow-y-auto p-4">
-        {/* 核心事件 */}
-        <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
-          <SectionHead icon={Film} title="核心视觉事件" hint="本镜头唯一主线" />
-          <Editable label="主事件（一句话概括镜头核心）" value={card.event.main} rows={2} onChange={(v) => onPatch({ event: { ...card.event, main: v } })} />
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <label className="block">
-              <span className="mb-0.5 block text-2xs text-muted-foreground">预计时长（秒）</span>
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={card.base.estSeconds}
-                onChange={(e) => onPatch({ base: { ...card.base, estSeconds: Number(e.target.value) || 1 } })}
-                className="w-full rounded border border-border bg-muted/30 px-2 py-1 text-2xs text-foreground outline-none focus:border-primary/50"
-              />
-              {/* 时长由规则给出的默认值，不是模型随便写的：有对白 8s / 无对白 6s；改这里会直接影响单元时长与一次生成的花费 */}
-              <span className="mt-0.5 block text-2xs text-muted-foreground/80">默认：有对白 8s、无对白 6s</span>
-            </label>
-            <FieldSelect label="故事地点" value={card.base.location} options={[card.base.location, '室内', '室外', '游戏内']} onChange={(v) => onPatch({ base: { ...card.base, location: v } })} />
-          </div>
-        </div>
-
-        {/* 摄影语言 */}
-        <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
-          <SectionHead icon={Camera} title="摄影语言" hint="景别/运镜/构图" />
-          <label className="mb-2 block">
-            <span className="mb-0.5 block text-2xs text-muted-foreground">引用镜头语言（选择即填充）</span>
-            <select value={cannedId} onChange={(e) => applyCanned(e.target.value)} className="w-full rounded border border-border bg-muted/30 px-2 py-1 text-2xs text-foreground outline-none focus:border-primary/50">
-              <option value="">— 手动设置 —</option>
-              {CANNED_CAMERA_LANGUAGE.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.desc}</option>)}
-            </select>
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <FieldSelect label="标准景别" value={card.camera.shotSize} options={SHOT_SIZE_OPTS} onChange={(v) => onPatch({ camera: { ...card.camera, shotSize: v } })} />
-            <FieldSelect label="相机运动" value={card.camera.movement} options={MOVEMENT_OPTS} onChange={(v) => onPatch({ camera: { ...card.camera, movement: v } })} />
-            <FieldSelect label="构图方案" value={card.camera.composition} options={COMPOSITION_OPTS} onChange={(v) => onPatch({ camera: { ...card.camera, composition: v } })} />
-            <FieldSelect label="镜头焦段" value={card.camera.lens} options={LENS_OPTS} onChange={(v) => onPatch({ camera: { ...card.camera, lens: v } })} />
-          </div>
-          <div className="mt-2">
-            <Editable label="运镜目的" value={card.camera.movePurpose} onChange={(v) => onPatch({ camera: { ...card.camera, movePurpose: v } })} />
-          </div>
-        </div>
-
-        {/* 表演与对白 */}
-        <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
-          <SectionHead icon={Mic} title="表演与对白" hint="情绪/台词" />
-          <div className="grid grid-cols-2 gap-2">
-            <Editable label="当前情绪" value={card.acting.emotion} onChange={(v) => onPatch({ acting: { ...card.acting, emotion: v } })} />
-            <Editable label="情绪强度" value={card.acting.intensity} onChange={(v) => onPatch({ acting: { ...card.acting, intensity: v } })} />
-          </div>
-          {card.acting.dialog.length > 0 && (
-            <div className="mt-2 space-y-1">
-              <span className="text-2xs text-muted-foreground">对白（原文不可改）</span>
-              {card.acting.dialog.map((d, i) => (
-                <div key={i} className="rounded bg-violet-500/5 px-2 py-1 text-2xs">
-                  <span className="font-medium text-violet-400">{d.speaker}：</span>
-                  <span className="text-foreground/80">{d.line}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* 高级设置（折叠） */}
-        <div className="rounded-lg border border-border/70">
-          <button
-            type="button"
-            onClick={() => setAdvancedOpen((v) => !v)}
-            className="flex w-full items-center gap-1.5 px-3 py-2 text-left"
-          >
-            <Sparkles className="h-3 w-3 text-primary" />
-            <span className="text-2xs font-medium">高级设置（世界状态/光影/因果链/自检）</span>
-            <ChevronDown className={cn('ml-auto h-3 w-3 text-muted-foreground transition-transform', advancedOpen && 'rotate-180')} />
-          </button>
-          {advancedOpen && (
-            <div className="space-y-3 border-t border-border/60 p-3">
-              {/* 世界状态 */}
-              <div>
-                <SectionHead icon={Info} title="镜头内世界状态" />
-                <Editable label="前置因果（进入本镜前发生了什么）" value={card.world.priorCause} rows={2} onChange={(v) => onPatch({ world: { ...card.world, priorCause: v } })} />
-                <div className="mt-2 space-y-1">
-                  {card.world.characters.map((c, i) => (
-                    <div key={i} className="rounded bg-muted/30 px-2 py-1 text-2xs">
-                      <span className="font-medium">{c.name}</span>
-                      <span className="text-muted-foreground"> · {c.position} · 朝向{c.facing} · {c.emotion}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* 光影色彩 */}
-              <div>
-                <SectionHead icon={Camera} title="光影色彩" />
-                <div className="grid grid-cols-2 gap-2">
-                  <Editable label="主光方向" value={card.visual.keyLight} onChange={(v) => onPatch({ visual: { ...card.visual, keyLight: v } })} />
-                  <Editable label="色温" value={card.visual.colorTemp} onChange={(v) => onPatch({ visual: { ...card.visual, colorTemp: v } })} />
-                  <Editable label="光线质感" value={card.visual.quality} onChange={(v) => onPatch({ visual: { ...card.visual, quality: v } })} />
-                  <Editable label="整体色调" value={card.visual.overallTone} onChange={(v) => onPatch({ visual: { ...card.visual, overallTone: v } })} />
-                </div>
-              </div>
-
-              {/* 剧情因果链 */}
-              <div>
-                <SectionHead icon={Link2} title="剧情因果链与收尾" />
-                <div className="grid grid-cols-2 gap-2">
-                  <Editable label="镜头产生结果" value={card.causal.outcome} onChange={(v) => onPatch({ causal: { ...card.causal, outcome: v } })} />
-                  <Editable label="后续状态走向" value={card.causal.nextAffect} onChange={(v) => onPatch({ causal: { ...card.causal, nextAffect: v } })} />
-                  <Editable label="镜头收尾快照（下镜继承源）" value={card.causal.endState} rows={2} onChange={(v) => onPatch({ causal: { ...card.causal, endState: v } })} />
-                  <Editable label="前置必要状态" value={card.causal.priorNeeded} onChange={(v) => onPatch({ causal: { ...card.causal, priorNeeded: v } })} />
-                </div>
-              </div>
-
-              {/* 自检清单 */}
-              <div>
-                <SectionHead icon={ClipboardCheck} title="镜头自检清单" />
-                <div className="grid grid-cols-2 gap-1">
-                  {card.checklist.map((c, i) => (
-                    <label key={c.label} className="flex cursor-pointer items-center gap-1 text-2xs">
-                      <input
-                        type="checkbox"
-                        checked={c.ok}
-                        onChange={() => {
-                          const checklist = card.checklist.map((x, idx) => (idx === i ? { ...x, ok: !x.ok } : x));
-                          onPatch({ checklist });
-                        }}
-                        className="h-3 w-3 accent-primary"
-                      />
-                      <span className={cn(c.ok ? 'text-success line-through' : 'text-muted-foreground')}>{c.label}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 底部操作 */}
-      <div className="flex gap-2 border-t border-border p-3">
-        <Button
-          type="button"
-          size="sm"
-          className="flex-1"
-          disabled={card.status === 'USER_APPROVED'}
-          onClick={onConfirm}
-        >
-          <Check className="h-3.5 w-3.5" />
-          确认镜头
-        </Button>
-        <Button type="button" size="sm" variant="outline" onClick={() => onPatch({ status: 'USER_REJECTED' })}>
-          <X className="h-3.5 w-3.5" />
-          退回
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-// 右侧：提示词预览 + 连续性
-// 旧版这里有「资产需求」和「镜头卡摘要」两页：前者的"需新建/待制作"是写死的字符串，
-// 不管角色库有没有图都这么显示；后者把左边编辑器刚填的字段再抄一遍。都属于假信息/重复，
-// 已删掉，换成两张真正影响成片的：这段会交给视频模型的原话，以及上镜/下镜的因果是否接得上。
-function RightPanel({ card, prevCard, nextCard, projectId, targetModel }: { card: ShotCard; prevCard: ShotCard | null; nextCard: ShotCard | null; projectId: string; targetModel?: string }) {
-  const [tab, setTab] = useState<'prompt' | 'continuity'>('prompt');
-
-  const continuityMatch = prevCard ? prevCard.causal.endState === card.world.priorCause : true;
-  // 预览的就是真正会发出去的那段话：格式按目标模型的官方文档（H3 六段式 / Seedance 中文 / 通用）
-  const model = targetModel ?? useProjectStore.getState().projects.find((p) => p.id === projectId)?.defaultVideoModel ?? undefined;
-  const promptContract = resolvePromptContract(model);
-  const prompt = buildShotPrompt(card, { model });
-
-  return (
-    <div className="flex h-full flex-col">
-      <div className="flex border-b border-border">
-        {([
-          { key: 'prompt', label: '视频提示词', icon: Sparkles },
-          { key: 'continuity', label: '连续性', icon: Link2 },
-        ] as const).map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            className={cn('flex flex-1 items-center justify-center gap-1 px-1 py-2 text-2xs font-medium', tab === key ? 'border-b-2 border-primary text-primary' : 'text-muted-foreground hover:text-foreground')}
-          >
-            <Icon className="h-3 w-3" />
-            {label}
-            {key === 'continuity' && !continuityMatch && <span className="h-1.5 w-1.5 rounded-full bg-destructive" title="与上镜收尾不匹配" />}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-3">
-        {tab === 'prompt' && (
-          <div className="space-y-3">
-            <div className="rounded-lg border border-primary/20 bg-primary/5 p-2.5">
-              <div className="mb-1 flex items-center gap-1">
-                <Sparkles className="h-3 w-3 text-primary" />
-                <span className="text-2xs font-medium text-primary">这段就是视频模型收到的原话</span>
-              </div>
-              <p className="text-2xs leading-relaxed text-muted-foreground">
-                按目标模型的官方文档格式组装：{promptContract.name}。本镜字段取自左边编辑器，换模型即换格式，确认镜头等同于确认这段话。
-              </p>
-            </div>
-            <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5">
-              <p className="whitespace-pre-wrap break-words text-2xs leading-relaxed text-foreground/80">{prompt}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(prompt);
-                  toast.info('已复制这段提示词');
-                }}
-                className="mt-2 text-2xs text-primary hover:underline"
-              >
-                复制
-              </button>
-            </div>
-          </div>
-        )}
-
-        {tab === 'continuity' && (
-          <div className="space-y-3">
-            {!continuityMatch && (
-              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5">
-                <div className="mb-1 flex items-center gap-1">
-                  <ShieldAlert className="h-3 w-3 text-destructive" />
-                  <span className="text-2xs font-medium text-destructive">接不上：上镜收尾与本镜前置不一致</span>
-                </div>
-                <p className="text-2xs leading-relaxed text-muted-foreground">改本镜前置、或回上镜改收尾，两者要能接上，否则成片会出现状态跳变。</p>
-              </div>
-            )}
-            {/* 上镜收尾 */}
-            {prevCard && (
-              <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5">
-                <div className="mb-1.5 flex items-center gap-1">
-                  <ChevronLeft className="h-3 w-3 text-muted-foreground" />
-                  <span className="text-2xs font-medium text-foreground/70">上镜收尾（S{String(prevCard.index).padStart(2, '0')}）</span>
-                </div>
-                <p className="text-2xs leading-relaxed text-muted-foreground">{prevCard.causal.endState || '未定义'}</p>
-              </div>
-            )}
-
-            {/* 本镜前置 */}
-            <div className={cn('rounded-lg border p-2.5', continuityMatch ? 'border-success/30 bg-success/5' : 'border-destructive/30 bg-destructive/5')}>
-              <div className="mb-1.5 flex items-center gap-1">
-                <span className="font-mono text-2xs font-bold text-primary">S{String(card.index).padStart(2, '0')}</span>
-                <span className="text-2xs font-medium">本镜前置因果</span>
-                {!continuityMatch && <span className="ml-auto text-2xs text-destructive">⚠ 不匹配</span>}
-              </div>
-              <p className="text-2xs leading-relaxed text-foreground/80">{card.world.priorCause || '未定义'}</p>
-            </div>
-
-            {/* 本镜收尾 */}
-            <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5">
-              <div className="mb-1.5 flex items-center gap-1">
-                <span className="font-mono text-2xs font-bold text-primary">S{String(card.index).padStart(2, '0')}</span>
-                <span className="text-2xs font-medium text-foreground/70">本镜收尾（下镜继承源）</span>
-              </div>
-              <p className="text-2xs leading-relaxed text-muted-foreground">{card.causal.endState || '未定义'}</p>
-            </div>
-
-            {/* 下一镜前置 */}
-            {nextCard && (
-              <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5">
-                <div className="mb-1.5 flex items-center gap-1">
-                  <ChevronRight className="h-3 w-3 text-muted-foreground" />
-                  <span className="text-2xs font-medium text-foreground/70">下一镜前置（S{String(nextCard.index).padStart(2, '0')}）</span>
-                </div>
-                <p className="text-2xs leading-relaxed text-muted-foreground">{nextCard.world.priorCause || '未定义'}</p>
-              </div>
-            )}
-
-            {/* 不可逆状态 */}
-            <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-2.5">
-              <div className="mb-1 flex items-center gap-1">
-                <ShieldAlert className="h-3 w-3 text-destructive" />
-                <span className="text-2xs font-medium text-destructive">不可逆状态</span>
-              </div>
-              <p className="text-2xs leading-relaxed text-muted-foreground">
-                {card.causal.outcome || '本镜无不可逆状态变化'}
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// 底部时间轴
-function Timeline({ cards, activeId, onSelect }: { cards: ShotCard[]; activeId: string | null; onSelect: (id: string) => void }) {
-  const total = cards.reduce((s, c) => s + (c.base.estSeconds || 0), 0);
-  const approved = cards.filter((c) => c.status === 'USER_APPROVED').length;
-  return (
-    <div className="rounded-xl border border-border bg-card p-3">
-      <div className="mb-2 flex items-center gap-2">
-        <Clock className="h-3.5 w-3.5 text-primary" />
-        <span className="text-2xs font-medium">时间轴</span>
-        <span className="text-2xs text-muted-foreground">总时长 {total}s · {cards.length} 镜</span>
-        <div className="ml-auto flex items-center gap-3 text-2xs">
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-success" />已确认 {approved}</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-muted" />待确认 {cards.length - approved}</span>
-        </div>
-      </div>
-      <div className="flex h-12 items-stretch gap-0.5 overflow-x-auto rounded-lg bg-muted/30 p-1">
-        {cards.map((c) => {
-          const width = Math.max((c.base.estSeconds / total) * 100, 4);
-          const isActive = c.id === activeId;
-          const isApproved = c.status === 'USER_APPROVED';
-          const isRejected = c.status === 'USER_REJECTED';
-          return (
-            <div
-              key={c.id}
-              onClick={() => onSelect(c.id)}
-              style={{ width: `${width}%` }}
-              className={cn(
-                'group relative flex min-w-[50px] cursor-pointer flex-col items-center justify-center rounded transition-all hover:opacity-80',
-                isActive ? 'bg-primary ring-2 ring-primary/40' : isApproved ? 'bg-success/30 hover:bg-success/40' : isRejected ? 'bg-destructive/20' : 'bg-muted hover:bg-muted/80',
-              )}
-              title={`S${String(c.index).padStart(2, '0')} · ${c.base.estSeconds}s · ${c.event.main}`}
-            >
-              <span className={cn('font-mono text-2xs font-bold', isActive ? 'text-primary-foreground' : 'text-foreground/70')}>
-                S{String(c.index).padStart(2, '0')}
-              </span>
-              <span className={cn('text-2xs', isActive ? 'text-primary-foreground/80' : 'text-muted-foreground')}>
-                {c.base.estSeconds}s
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
+import { getEpisodeScriptText } from '@/config/script/script-parser';
+import { shotPlanBasis } from '@/lib/shot-planning';
+import { planningJsonKey, samePlanningJsonKey } from '@/lib/planning-json-key';
+import { shotPlanDiagnostics } from '@/lib/shot-plan-diagnostics';
+import { assertShotPlanReviewed } from '@/lib/shot-plan-review';
+import { buildDirecting } from '@/mocks/directing';
+import { StoryboardReviewWorkbench } from './StoryboardReviewWorkbench';
+import type { Episode, ShotCard } from '@/types';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
+import { splitDirectingShot } from '@/lib/directing-split';
+import { persistStoryboard } from '@/lib/storyboard-persistence';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useAssetStore } from '@/stores/useAssetStore';
+import { sceneSpatialKey, sceneSpatialReferences } from '@/lib/scene-spatial';
 export default function BlockingStage({ episode }: { episode: Episode }) {
-  const updateEpisode = useEpisodeStore((s) => s.updateEpisode);
-  const raw = episode.directing ?? [];
-  if (raw.length > 0 && !('camera' in raw[0])) {
-    updateEpisode(episode.id, { directing: buildDirecting(episode, episode.executionTarget) });
-  }
-  const cards: ShotCard[] = raw.filter((d): d is ShotCard => 'camera' in d);
-
-  const [selectedId, setSelectedId] = useState<string | null>(cards[0]?.id ?? null);
-  const [constraintsOpen, setConstraintsOpen] = useState(false);
-
-  const counts = useMemo(() => {
-    const c = { all: cards.length, USER_APPROVED: 0, AWAITING_USER: 0, USER_REJECTED: 0 };
-    cards.forEach((x) => { c[x.status] += 1; });
-    return c;
-  }, [cards]);
-
-  const activeCard = cards.find((c) => c.id === selectedId) ?? null;
-  const activeIdx = activeCard ? cards.findIndex((c) => c.id === activeCard.id) : -1;
-
-
+  const design = useDirectingDesign(episode);
+  const planning = useShotPlanning(episode);
+  const project = useProjectStore(s => s.projects.find(p => p.id === episode.projectId));
+  const candidate = episode.interpretation?.shotPlanning?.candidate;
+  const spatialAssets = useAssetStore(s => s.assets);
+  const spatialReferences = sceneSpatialReferences(spatialAssets, episode.projectId, episode.id);
+  const planCurrent = samePlanningJsonKey(candidate?.basis, shotPlanBasis(getEpisodeScriptText(episode, project?.sourceVersions, project?.currentSourceVersion), episode.interpretation?.directorInterpretation, project?.aspectRatio ?? '9:16', spatialReferences));
+  const layout = candidate?.strategy?.spatialLayout;
+  const layoutKey = layout ? sceneSpatialKey(layout) : '';
+  const layoutConfirmationKey = planningJsonKey([candidate?.id, candidate?.basis, layoutKey]);
+  const [layoutApproval, setLayoutApproval] = useState({ key: '', checked: false });
+  const layoutApproved = !layout || (layoutApproval.key === layoutConfirmationKey && layoutApproval.checked);
+  const planDiagnostics = candidate ? shotPlanDiagnostics(candidate) : [];
+  const planReviewed = (() => { try { if (!candidate) return false; assertShotPlanReviewed(candidate); return true; } catch { return false; } })();
+  const updateEpisode = useEpisodeStore(s => s.updateEpisode);
+  const cards = (episode.directing ?? []).filter((card): card is ShotCard => Boolean(card && 'camera' in card));
+  const [searchParams] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('shot'));
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [rebuildOpen, setRebuildOpen] = useState(false);
+  const [feedbackDraft, setFeedbackDraft] = useState({ planId: candidate?.id, value: '' });
+  const planFeedback = feedbackDraft.planId === candidate?.id ? feedbackDraft.value : '';
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitBoundary, setSplitBoundary] = useState(1);
+  const [splitScene, setSplitScene] = useState('');
+  const [splitError, setSplitError] = useState('');
+  const [splitSaving, setSplitSaving] = useState(false);
+  const activeCard = cards.find(card => card.id === selectedId) ?? cards[0];
+  const activeIdx = cards.findIndex(card => card.id === activeCard?.id);
+  const splitShot = async () => {
+    if (!activeCard || splitSaving) return;
+    setSplitSaving(true); setSplitError('');
+    try {
+      const next = splitDirectingShot(cards, activeCard.id, splitBoundary, splitScene);
+      await persistStoryboard(episode, next);
+      await useEpisodeStore.getState().loadFromServer(episode.projectId, true);
+      setSplitOpen(false);
+      toast.success('已按原文拆成两镜，请依次重新设计调度；旧图保留为历史');
+    } catch (cause) { setSplitError(cause instanceof Error ? cause.message : '拆镜保存失败，请重新读取镜头'); }
+    finally { setSplitSaving(false); }
+  };
   useEffect(() => {
-    if (!activeCard) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft' && activeIdx > 0) setSelectedId(cards[activeIdx - 1].id);
-      if (e.key === 'ArrowRight' && activeIdx < cards.length - 1) setSelectedId(cards[activeIdx + 1].id);
+    if (episode.directing?.length && !('camera' in episode.directing[0])) updateEpisode(episode.id, { directing: buildDirecting(episode, episode.executionTarget) });
+  }, [episode, updateEpisode]);
+  useEffect(() => {
+    if (reviewBusy || design.generating) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, button, [contenteditable=true], [role=dialog], [role=tablist]')) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || document.querySelector('[role=dialog]')) return;
+      const next = event.key === 'ArrowLeft' ? cards[activeIdx - 1] : event.key === 'ArrowRight' ? cards[activeIdx + 1] : undefined;
+      if (next) { event.preventDefault(); setSelectedId(next.id); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [activeCard, activeIdx, cards]);
-
-  if (cards.length === 0) {
-    return (
-      <div className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
-        分镜表尚未生成
-      </div>
-    );
-  }
-
-  const patchCards = (ids: string[], patch: Partial<ShotCard>) => {
-    const cur = (useEpisodeStore.getState().episodes.find((e) => e.id === episode.id)?.directing ?? []) as ShotCard[];
-    const next = cur.map((c) => (ids.includes(c.id) ? { ...c, ...patch } : c));
-    updateEpisode(episode.id, { directing: next });
-  };
-  const patchCard = (id: string, patch: Partial<ShotCard>) => patchCards([id], patch);
-
-  const handleConfirm = (id: string) => {
-    patchCard(id, { status: 'USER_APPROVED' });
-    const cur = (useEpisodeStore.getState().episodes.find((e) => e.id === episode.id)?.directing ?? []) as ShotCard[];
-    const nextPending = cur.find((c) => c.status !== 'USER_APPROVED' && c.id !== id);
-    if (nextPending) setSelectedId(nextPending.id);
-  };
-
-  const applyAutoCamera = () => {
-    const cur = (useEpisodeStore.getState().episodes.find((e) => e.id === episode.id)?.directing ?? []) as ShotCard[];
-    const next = cur.map((c) => ({ ...c, ...applyDefaultCamera(c) }));
-    updateEpisode(episode.id, { directing: next });
-    toast.success(`已为 ${next.length} 镜生成默认镜头语言`);
-  };
-
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
+  }, [reviewBusy, design.generating, cards, activeIdx]);
   // 创建空白镜头（继承当前镜头的场景/角色基础信息）
   const createEmptyShot = (after: ShotCard, newIndex: number): ShotCard => ({
     id: `${episode.id}-shot-${Date.now().toString(36)}`,
@@ -623,7 +152,7 @@ export default function BlockingStage({ episode }: { episode: Episode }) {
       endState: '',
     },
     constraints: [],
-    checklist: HARD_CONSTRAINTS.map((label) => ({ label, ok: false })),
+    checklist: [],
     status: 'DRAFT',
   });
 
@@ -667,108 +196,58 @@ export default function BlockingStage({ episode }: { episode: Episode }) {
     toast.success(`已删除镜头 S${String(activeCard.index).padStart(2, '0')}，剩余 ${next.length} 镜`);
   };
 
-  return (
-    <div className="flex h-[calc(100vh-180px)] min-h-[600px] flex-col gap-3">
-      {/* 顶部工具栏 */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Clapperboard className="h-4 w-4 text-primary" />
-        <span className="text-sm font-medium">分镜设计</span>
-        <span className="text-2xs text-muted-foreground">镜头卡工作台</span>
-        <Badge variant="outline" className="ml-auto font-mono text-2xs">{counts.USER_APPROVED}/{cards.length} 已确认</Badge>
-        <Button type="button" size="sm" variant="outline" onClick={insertShot} disabled={!activeCard} title="在当前镜头之后插入新镜头">
-          <Plus className="h-3.5 w-3.5" />插入镜头
-        </Button>
-        <Button type="button" size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={deleteShot} disabled={!activeCard || cards.length <= 1} title="删除当前镜头">
-          <Trash2 className="h-3.5 w-3.5" />删除镜头
-        </Button>
-        <Button type="button" size="sm" variant="outline" onClick={() => {
-          // 分镜与单元是同一份剧本的两次派生：重算分镜后单元必须跟着重算，
-          // 否则单元里还挂着旧镜头（含被合并/删除的镜头）和旧时长。纯本地重算，不调用模型、不计费。
-          const base = { ...episode, directing: buildDirecting(episode, episode.executionTarget) };
-          updateEpisode(episode.id, {
-            directing: base.directing,
-            executableUnits: buildExecutableUnits(base, episode.executionTarget),
-          });
-          toast.success('已按最新剧本重新生成分镜，并按新镜头重算单元');
-        }}>
-          <Wand2 className="h-3.5 w-3.5" />重新生成分镜
-        </Button>
-        <Button type="button" size="sm" variant="outline" onClick={applyAutoCamera}>
-          <Camera className="h-3.5 w-3.5" />应用自动镜头语言
-        </Button>
-        <Button type="button" size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setConstraintsOpen((v) => !v)}>
-          <ShieldAlert className="mr-1 h-3.5 w-3.5" />硬约束<ChevronDown className={cn('ml-1 h-3 w-3 transition-transform', constraintsOpen && 'rotate-180')} />
-        </Button>
-      </div>
-
-      {constraintsOpen && (
-        <div className="rounded-xl border border-destructive/25 bg-destructive/5 p-3">
-          <div className="mb-1.5 flex items-center gap-1.5 text-2xs font-medium text-destructive"><ShieldAlert className="h-3.5 w-3.5" />生成硬性约束</div>
-          <ul className="grid grid-cols-1 gap-x-6 gap-y-1 text-2xs text-muted-foreground sm:grid-cols-2">
-            {HARD_CONSTRAINTS.map((c) => <li key={c} className="flex gap-1.5"><span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-current" />{c}</li>)}
-          </ul>
-        </div>
-      )}
-
-      {/* 完成状态提示：所有镜头确认后显示 */}
-      {cards.length > 0 && counts.USER_APPROVED === cards.length && (
-        <div className="flex items-center gap-3 rounded-xl border border-success/30 bg-success/10 px-4 py-3">
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
-          <div className="flex-1">
-            <div className="text-xs font-medium text-success">分镜设计已完成</div>
-            <div className="text-2xs text-muted-foreground">全部 {cards.length} 个镜头已确认，可以进入资产准备生成角色/道具/场景图</div>
-          </div>
-          <Link to={`/comic/projects/${episode.projectId}/episodes/${episode.id}/assets`}>
-            <Button type="button" size="sm" className="bg-success hover:bg-success/90 text-success-foreground">
-              进入资产准备
-              <ChevronRight className="ml-1 h-3.5 w-3.5" />
-            </Button>
-          </Link>
-        </div>
-      )}
-
-      {/* 镜头网格总览（横向滚动） */}
-      <div className="flex items-center gap-2 overflow-x-auto rounded-xl border border-border bg-card p-2">
-        <div className="flex shrink-0 items-center gap-1 pr-2">
-          <ChevronLeft className="h-4 w-4 text-muted-foreground" />
-          <span className="text-2xs text-muted-foreground">镜头</span>
-        </div>
-        <div className="flex gap-2">
-          {cards.map((c) => (
-            <ShotGridCard key={c.id} card={c} active={c.id === selectedId} onClick={() => setSelectedId(c.id)} />
-          ))}
-        </div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-      </div>
-
-      {/* 主体：中间编辑器 + 右侧资产/连续性/镜头卡 */}
-      <div className="flex min-h-0 flex-1 gap-3">
-        {/* 中间：核心编辑器 */}
-        <div className="min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card">
-          {activeCard ? (
-            <CoreEditor card={activeCard} onPatch={(p) => patchCard(activeCard.id, p)} onConfirm={() => handleConfirm(activeCard.id)} />
-          ) : (
-            <div className="flex h-full items-center justify-center text-2xs text-muted-foreground">从上方选择一个镜头</div>
-          )}
-        </div>
-
-        {/* 右侧：资产需求 + 连续性 + 镜头卡摘要 */}
-        <div className="w-[280px] shrink-0 overflow-hidden rounded-xl border border-border bg-card">
-          {activeCard ? (
-            <RightPanel
-              card={activeCard}
-              prevCard={activeIdx > 0 ? cards[activeIdx - 1] : null}
-              nextCard={activeIdx < cards.length - 1 ? cards[activeIdx + 1] : null}
-              projectId={episode.projectId}
-              targetModel={episode.executionTarget?.model}
-            />
-          ) : <div className="flex h-full items-center justify-center text-2xs text-muted-foreground">选择镜头后查看</div>}
-        </div>
-      </div>
-
-      {/* 底部时间轴 */}
-      <Timeline cards={cards} activeId={selectedId} onSelect={setSelectedId} />
-    </div>
-  );
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+    {design.error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-xs text-destructive">{design.error}</p>}
+    {design.generating && <p role="status" className="text-xs text-muted-foreground">正在调用文本模型设计调度，请等待当前任务完成…</p>}
+    {activeCard ? <StoryboardReviewWorkbench episode={episode} cards={cards} selected={activeCard} busy={reviewBusy || design.generating} onSelect={setSelectedId} onBusyChange={setReviewBusy} onDesignShot={() => design.generateShot(activeCard.id)} management={<div className="space-y-4 text-xs leading-6"><p>调整镜头顺序或数量会使相关审核依据失效。已有生产素材保留，请在生产页核对覆盖范围。</p><Button className="w-full" variant="outline" disabled={reviewBusy || design.generating || activeCard.event.steps.length < 2 || !!activeCard.sourceSplit} onClick={() => { setSplitBoundary(1); setSplitScene(activeCard.sceneId); setSplitError(''); setSplitOpen(true); }}>按动作段拆分本镜</Button><Button className="w-full" variant="outline" disabled={reviewBusy || design.generating} onClick={insertShot}>在本镜后插入镜头</Button><Button className="w-full" variant="outline" disabled={reviewBusy || design.generating || cards.length <= 1} onClick={() => setDeleteOpen(true)}>删除当前镜头</Button><Button className="w-full" variant="outline" disabled={reviewBusy || design.generating} onClick={() => setRebuildOpen(true)}>导演镜头方案</Button><p className="text-muted-foreground">整集重建会重新调用模型并替换分镜设计。只改本镜请用“修改本镜”或“重新设计调度”。</p></div>} /> : <div className="rounded-xl border border-border p-6 text-center"><p className="mb-4 text-sm text-muted-foreground">分镜表尚未生成</p><Button disabled={design.generating} onClick={() => setRebuildOpen(true)}>生成分镜</Button></div>}
+    <Dialog open={splitOpen} onOpenChange={open => { if (!splitSaving) setSplitOpen(open); }}><DialogContent><DialogHeader><DialogTitle>按原文动作段拆成两镜</DialogTitle><DialogDescription>动作逐字保留，原对白和后期注记放在后半镜。两镜调度需重新设计，已有画面保留为历史，生产素材不会自动替换。</DialogDescription></DialogHeader>
+      {activeCard && <fieldset disabled={splitSaving} className="space-y-4">
+        <label className="block space-y-2 text-xs">第一镜结束于<NativeSelect aria-label="拆镜动作边界" value={String(splitBoundary)} onChange={e => setSplitBoundary(Number(e.target.value))}>{activeCard.event.steps.slice(0, -1).map((step, i) => <NativeSelectOption key={i} value={String(i + 1)}>{i + 1}. {step}</NativeSelectOption>)}</NativeSelect></label>
+        <label className="block space-y-2 text-xs">第一镜开拍场景<NativeSelect aria-label="第一镜开拍场景" value={splitScene} onChange={e => setSplitScene(e.target.value)}>{cards.filter((item, i) => cards.findIndex(other => other.sceneId === item.sceneId) === i).map(item => <NativeSelectOption key={item.sceneId} value={item.sceneId}>{item.base.location}</NativeSelectOption>)}</NativeSelect></label>
+        <p className="text-xs text-muted-foreground">后半镜场景：{activeCard.base.location}。前半镜跨空间时同时要求起点与终点场景参考。</p>
+        <Button disabled={!!splitError} onClick={() => void splitShot()}>{splitSaving ? '保存并核对中…' : '确认拆成两镜'}</Button>
+      </fieldset>}
+      {splitError && <div role="alert" className="space-y-2 text-xs text-destructive"><p>{splitError}；暂勿重复保存，请重新读取。</p><Button variant="outline" onClick={async () => { await useEpisodeStore.getState().loadFromServer(episode.projectId, true); setSplitOpen(false); }}>重新读取镜头</Button></div>}
+    </DialogContent></Dialog>
+    <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除当前镜头？</AlertDialogTitle><AlertDialogDescription>将删除此镜头及其分镜审核记录，请确认已保留需要的资料。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={deleteShot}>确认删除</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+    <Dialog open={rebuildOpen} onOpenChange={open => { if (!planning.busy && !design.generating) setRebuildOpen(open); }}><DialogContent className="max-h-[92dvh] max-w-4xl overflow-y-auto"><DialogHeader><DialogTitle>导演镜头方案</DialogTitle><DialogDescription>先依据导演解读规划叙事、切点和时长。候选不替换现有镜头；采纳后再调用文本模型设计调度，旧镜头和图片归档保留。</DialogDescription></DialogHeader>
+      {planning.busy && <p role="status" className="text-sm">正在建立共享空间、制定拍摄策略、规划物理镜头并独立复核…</p>}
+      {design.generating && <p role="status" className="text-sm">正在逐镜设计和核对调度，全部通过后才替换旧镜头…</p>}
+      {(planning.error || design.error) && <p role="alert" className="text-sm text-destructive">{planning.error || design.error}</p>}
+      {!candidate && <p className="py-4 text-sm text-muted-foreground">尚无候选方案。正常需拍摄策略、镜头规划、独立复核共3次文本调用；审阅响应格式或证据矛盾时最多额外复核1次。方案未通过会显示问题，继续修订可能新增调用。不会生成图片或视频。</p>}
+      {candidate && <div className="max-h-[55dvh] min-w-0 space-y-3 overflow-y-auto">
+        <p className="text-sm">{candidate.shots.length} 镜 · 预计 {candidate.shots.reduce((n, shot) => n + shot.durationSeconds, 0)} 秒 · {candidate.modelCode}</p>
+        {!planCurrent && <p role="alert" className="text-sm text-destructive">剧本、导演解读或画幅已变化，此方案已过期，请重新规划。</p>}
+        {!planReviewed && <p role="alert" className="text-sm text-destructive">此版本未通过事实与拍摄策略复核，不能采纳，请重新规划。</p>}
+        {planReviewed && <p className="text-xs text-muted-foreground">自动复核已通过，仍需你审阅实际拍法与画面可行性。</p>}
+        {layout && <details open className="space-y-2 rounded-lg border border-border p-3 text-xs leading-6"><summary>共享空间布局草案 · 待你核对</summary>
+          <p className="text-muted-foreground">俯视草图：右为东、上为北。坐标是导演设计，不是原文实测；当前只读取场景资产文字和版本，尚未自动核对图片。线条为机位路径，圆点为机位；人物起止占位见逐镜说明，不代表新增移动动作。</p>
+          <svg viewBox="0 0 100 100" role="img" aria-label="共享空间与机位路径草图" className="h-64 w-full rounded border border-border bg-muted/20">
+            {layout.floorAreas?.map(floor => <rect key={floor.id} x={floor.x} y={100 - floor.y - floor.height} width={floor.width} height={floor.height} className="fill-none stroke-border" strokeDasharray="1 1" strokeWidth={0.4}><title>可拍地面 · {floor.id} · {floor.note}</title></rect>)}
+            {layout.anchors.map(anchor => <g key={anchor.id}><title>{anchor.name} · {anchor.id} · {anchor.note}</title><rect x={anchor.x} y={100 - anchor.y - anchor.height} width={anchor.width} height={anchor.height} className={anchor.kind === 'solid' ? 'fill-muted stroke-muted-foreground' : 'fill-transparent stroke-primary'} strokeWidth={0.4} /><text x={anchor.x} y={100 - anchor.y} fontSize={3} className="fill-current">{anchor.id}</text></g>)}
+            {candidate.shots.map((shot, index) => shot.spatialRoute && <g key={index}><title>S{index + 1} · {shot.spatialRoute.note}</title><polyline points={shot.spatialRoute.cameraPath.map(p => `${p.x},${100 - p.y}`).join(' ')} className="fill-none stroke-primary" strokeWidth={0.5} /><circle cx={shot.spatialRoute.cameraPath[0].x} cy={100 - shot.spatialRoute.cameraPath[0].y} r={0.8} className="fill-primary" /></g>)}
+          </svg>
+          {layout.spaces.map(space => <p key={space.id} className="break-words"><b>{space.name}：</b>{space.sceneIds.join('、')}；{layout.anchors.filter(a => a.spaceId === space.id).map(a => `${a.id}=${a.name}（${a.provenance === 'script' ? '有原文依据，坐标仍为设计' : '设计补充'}）${a.note}`).join('；')}</p>)}
+          {layout.assumptions.map((note, index) => <p key={index} className="break-words text-muted-foreground">待核对：{note}</p>)}
+        </details>}
+        {candidate.strategy && <details className="text-xs leading-6"><summary>本次场景拍摄策略</summary>{candidate.strategy.scenes.map(scene => <p key={scene.sceneId} className="break-words">{scene.sceneId} · {scene.viewpoint} · {scene.informationOrder} · {scene.performanceRhythm} · {scene.coverage} · {scene.cutPolicy}</p>)}</details>}
+        {candidate.shots.map((shot, i) => <article key={i} className="min-w-0 space-y-2 rounded-lg border border-border p-3 text-xs leading-6">
+          <h3 className="text-sm font-medium">S{String(i + 1).padStart(2, '0')} · {shot.camera.shotSize} · {shot.durationSeconds}秒</h3>
+          <p className="break-words"><b>叙事目的：</b>{shot.purpose} · {shot.narrativeBeat}</p><p className="break-words"><b>观众信息：</b>{shot.audienceInfo}</p>
+          <p className="break-words"><b>画面重点：</b>{shot.visualFocus}</p><p className="break-words"><b>切镜理由：</b>{shot.cutReason}</p>
+          {shot.screenAction && <p className="break-words"><b>实际画面：</b>{shot.screenAction}</p>}
+          <p className="break-words"><b>时长依据：</b>{shot.timingReason}</p><p className="break-words text-muted-foreground">{shot.camera.cameraZone} · {shot.camera.movement}</p>
+          {shot.spatialRoute?.actors && <p className="break-words"><b>人物占位：</b>{shot.spatialRoute.actors.map(actor => `${actor.name}：${actor.openingSiteId ?? '开拍不在场'} → ${actor.endingSiteId ?? '收尾不在场'}；${actor.note}`).join('；')}。site-X-Y 为俯视坐标，不能当作必须同框的人物名单。</p>}
+          <p className="break-words text-muted-foreground"><b>原文依据：</b>{candidate.sourceExcerpts.filter(item => shot.sourceIds.includes(item.id)).map(item => `${item.speaker ? `${item.speaker}${item.tone ? `（${item.tone}）` : ''}：` : ''}${item.text}`).join(' ')}</p>
+        </article>)}
+      </div>}
+      {candidate && <label className="block space-y-2 text-xs">审阅意见（可选）<Textarea aria-label="镜头方案审阅意见" value={planFeedback} maxLength={3000} disabled={planning.busy || design.generating} onChange={event => setFeedbackDraft({ planId: candidate.id, value: event.target.value })} placeholder="例如：门在桌东侧；取物起点仍在店内；这段不要因为换人说话切镜。" /><span className="block text-muted-foreground">填写后重新核对共享布局与拍摄策略；新方案仍须独立复核。旧镜头与图片保留。</span></label>}
+      {layout && <label className="flex items-start gap-2 text-xs leading-6"><Checkbox aria-label="已核对共享空间布局" checked={layoutApproved} disabled={!planCurrent || !planReviewed || planning.busy || design.generating} onCheckedChange={checked => setLayoutApproval({ key: layoutConfirmationKey, checked: checked === true })} />我已核对门、桌、通道与机位关系，并接受上述布局设计；场景图不符时先修订，不直接采纳。</label>}
+      {!!episode.interpretation?.shotPlanning?.candidateHistory?.length && <details className="text-xs leading-6"><summary>旧候选方案（{episode.interpretation.shotPlanning.candidateHistory.length}版）</summary>{episode.interpretation.shotPlanning.candidateHistory.map(plan => <details key={plan.id}><summary>{plan.createdAt} · {plan.shots.length}镜</summary>{plan.shots.map((shot, index) => <p key={index} className="break-words">S{index + 1} · {shot.screenAction ?? shot.visualFocus}</p>)}</details>)}</details>}
+      {episode.interpretation?.shotPlanning?.history?.length > 0 && <details className="max-h-32 overflow-y-auto text-xs"><summary>旧方案与画面归档</summary>{episode.interpretation.shotPlanning.history.map((item, i) => <div key={i} className="space-y-1 py-2"><p>{item.at} · {item.cards.length} 镜</p>{item.cards.map(card => <p key={card.id}>S{card.index} {card.event.main} {card.storyboardReview?.revisions.map((revision, j) => <a key={revision.id} className="ml-2 underline" href={revision.start.url} target="_blank" rel="noreferrer">起始图v{j + 1}</a>)}</p>)}</div>)}</details>}
+      {!!planDiagnostics.length && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs leading-6">{planDiagnostics.map(issue => <p key={`${issue.shotIndex}-${issue.category}`}>S{issue.shotIndex}：{issue.description}</p>)}</div>}
+      <p className="text-2xs text-muted-foreground">自动检查通过后仍需在预演中核对整场切点、人物视线与持物连续性；生成片段数量不等于物理镜头数量。</p>
+      <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={planning.busy || design.generating} onClick={() => void useEpisodeStore.getState().loadFromServer(episode.projectId, true)}>重新读取方案</Button><Button variant="outline" disabled={planning.busy || design.generating} onClick={() => void planning.generate(planFeedback)}>{planFeedback.trim() ? '按审阅意见修订' : candidate ? '重新规划镜头' : '生成镜头方案'}</Button><Button disabled={!candidate || !planCurrent || !planReviewed || !layoutApproved || !!planFeedback.trim() || planning.busy || design.generating} onClick={async () => { await design.generatePlan(layout ? { ...candidate!, spatialApproval: layoutKey } : candidate!); if (useEpisodeStore.getState().getEpisode(episode.id)?.interpretation?.shotPlanning?.applied?.id === candidate!.id) setRebuildOpen(false); }}>采纳方案并设计调度</Button></div>
+    </DialogContent></Dialog>
+  </div>;
 }
-

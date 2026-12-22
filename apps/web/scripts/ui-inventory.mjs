@@ -227,7 +227,7 @@ const valuesOf = (block) =>
   [...block.matchAll(/^\s*['"]?([a-zA-Z0-9_-]+)['"]?\s*:\s*(?:['"`].*)?$/gm)].map((m) => m[1]);
 
 function collectComponents(allSrcFiles, tokenNames) {
-  const files = walk(UI_DIR, ['.tsx', '.ts']).filter((f) => !/index\.(ts|tsx)$/.test(f));
+  const files = walk(UI_DIR, ['.tsx', '.ts']).filter((f) => !/index\.(ts|tsx)$|\.(test|spec)\.(ts|tsx)$/.test(f));
   return files
     .map((file) => {
       const src = read(file);

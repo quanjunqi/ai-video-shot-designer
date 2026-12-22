@@ -2,6 +2,7 @@
 // 单集剧本查看/编辑弹窗：展示该集完整剧本原文，支持直接编辑
 // 保存时由父组件调用 reviseEpisodeScript → 同步到源剧本（产生新版本 v+1，后续剧集 span 自动重映射）
 // 注意：父组件需以 key 控制每次打开时重置草稿（如 key={episode.id + open}）
+import { toast } from 'sonner';
 import { useState } from 'react';
 import { BookOpen, Save } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
@@ -20,15 +21,16 @@ export default function EpisodeScriptDialog({
   sourceText: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSave: (newScript: string) => void;
+  onSave: (newScript: string) => Promise<void>;
 }) {
   const sliced = sourceText.slice(episode.sourceSpan.start, episode.sourceSpan.end);
   const initial = episode.scriptDraft ?? sliced;
+  const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState(initial);
   const isEdited = draft !== (episode.scriptDraft ?? sliced);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!saving) onOpenChange(next); }}>
       <DialogContent className="flex max-h-[85vh] max-w-2xl flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -41,6 +43,8 @@ export default function EpisodeScriptDialog({
           </DialogDescription>
         </DialogHeader>
         <textarea
+          aria-label="单集剧本正文"
+          disabled={saving}
           value={draft}
           rows={18}
           placeholder="该集剧本原文，可直接修改（保存后同步到源剧本，自动产生新版本并映射后续剧集）"
@@ -48,20 +52,23 @@ export default function EpisodeScriptDialog({
           onChange={(e) => setDraft(e.target.value)}
         />
         <DialogFooter>
-          <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => onOpenChange(false)}>
             取消
           </Button>
           <Button
             type="button"
             size="sm"
             className="gap-1.5"
-            onClick={() => {
-              onSave(draft.trim());
-              onOpenChange(false);
+            disabled={saving || !draft.trim()}
+            onClick={async () => {
+              setSaving(true);
+              try { await onSave(draft); onOpenChange(false); }
+              catch (cause) { toast.error(cause instanceof Error ? cause.message : '保存失败，修改已保留'); }
+              finally { setSaving(false); }
             }}
           >
             <Save className="h-3.5 w-3.5" />
-            保存剧本
+            {saving ? '正在保存…' : '应用到项目剧本'}
           </Button>
         </DialogFooter>
       </DialogContent>

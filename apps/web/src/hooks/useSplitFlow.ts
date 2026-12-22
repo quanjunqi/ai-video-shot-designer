@@ -12,14 +12,14 @@ const SPLIT_STEPS = [
   { label: '完整性校验（覆盖与顺序）' },
 ];
 
-export function useSplitFlow(projectId: string) {
+export function useSplitFlow(projectId: string, enabled = true) {
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
   const startSplit = useProjectStore((s) => s.startSplit);
   const updateProject = useProjectStore((s) => s.updateProject);
   const runningRef = useRef(false);
 
   useEffect(() => {
-    if (!project) return;
+    if (!enabled || !project) return;
     if (project.split?.locked) return;
 
     // A persisted local project can be rendered before its source body is
@@ -75,7 +75,7 @@ export function useSplitFlow(projectId: string) {
       };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project?.status, project?.split?.locked, project?.currentSourceVersion, project?.sourceVersions.find((item) => item.version === project.currentSourceVersion)?.text.length, projectId]);
+  }, [enabled, project?.status, project?.split?.locked, project?.currentSourceVersion, project?.sourceVersions.find((item) => item.version === project.currentSourceVersion)?.text.length, projectId]);
 
   return { steps: SPLIT_STEPS, step: project?.split?.step ?? 0, totalSteps: SPLIT_STEPS.length };
 }

@@ -2,7 +2,8 @@
 // 应用外壳：左侧导航 + 顶部工具栏 + 内容区（页面切换动画），并挂载主题与 Toaster
 import { Outlet, useLocation } from 'react-router-dom';
 import { ThemeProvider, useTheme } from 'next-themes';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { AnimatePresence, motion } from 'framer-motion';
 import SideNav from '@/layouts/SideNav';
 import TopBar from '@/layouts/TopBar';
@@ -24,6 +25,10 @@ function ThemeSync() {
 export default function AppShell() {
   const collapsed = useUIStore((s) => s.sidebarCollapsed);
   const { pathname } = useLocation();
+  const directing = /^\/comic\/projects\/[^/]+\/episodes\/[^/]+\/directing\/?$/.test(pathname);
+  const [navigationPath, setNavigationPath] = useState<string>();
+  const navigationOpen = navigationPath === pathname;
+  const setNavigationOpen = (open: boolean) => setNavigationPath(open ? pathname : undefined);
   const syncCatalog = useSettingsStore((s) => s.syncCatalog);
   // 全局 Job 推进器：统一驱动所有 queued/running 任务（可恢复 Job 语义），刷新后任务继续而非卡死
   useJobResumer();
@@ -47,9 +52,9 @@ export default function AppShell() {
     <ThemeProvider attribute="class" enableSystem defaultTheme="system">
       <ThemeSync />
       <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
-        <SideNav collapsed={collapsed} />
+        {directing ? <><div className="hidden shrink-0 md:block"><SideNav collapsed /></div><Sheet open={navigationOpen} onOpenChange={setNavigationOpen}><SheetContent side="left" className="p-0"><SheetHeader className="px-4 pt-6"><SheetTitle>工作区导航</SheetTitle><SheetDescription>切换页面后返回常规导航</SheetDescription></SheetHeader><SideNav collapsed={false} /></SheetContent></Sheet></> : <SideNav collapsed={collapsed} />}
         <div className="flex min-w-0 flex-1 flex-col">
-          <TopBar collapsed={collapsed} />
+          <TopBar collapsed={directing ? !navigationOpen : collapsed} onToggleSidebar={directing ? () => setNavigationOpen(!navigationOpen) : undefined} />
           <main className="min-w-0 flex-1 overflow-y-auto">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div

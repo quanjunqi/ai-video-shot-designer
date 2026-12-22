@@ -3,18 +3,8 @@ import type { Episode } from '@/types';
 import { buildInterpretation } from './assets';
 import { SCRIPT_TEXTS } from './projects';
 import { SPLIT_POLICY } from '@/config/rules/split-policy';
-
-const TITLES = SPLIT_POLICY.titlePool;
-
-// 确定性伪随机（按 seed 生成稳定 5-8 集）
-function mulberry32(seed: number) {
-  return () => {
-    let t = (seed += 0x6d2b79f5);
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { headingText, isChapterHeading } from '@/config/script/chapter-heading';
+import { submissionBodyStart } from '@/config/script/submission-body';
 
 export interface SplitCandidate {
   index: number; // 1-based
@@ -23,7 +13,7 @@ export interface SplitCandidate {
   span: { start: number; end: number };
 }
 
-/** 按剧本长度确定性生成拆集候选（演示模式：正式为解析服务输出） */
+/** 结构拆集候选；不新增原文中不存在的剧情标题。 */
 export interface SplitOverrides {
   /** 导演期望集数（节拍分组目标；缺省按场次结构自动推导） */
   targetEpisodes?: number;
@@ -64,16 +54,16 @@ function splitBlocks(text: string): number[] {
 }
 
 /** 由边界数组生成候选（标题/跨度；摘要字段留空——剧集卡不展示摘要） */
-function buildSegments(text: string, boundaries: number[], rand: () => number): SplitCandidate[] {
+function buildSegments(text: string, boundaries: number[], headings?: string[]): SplitCandidate[] {
   const candidates: SplitCandidate[] = [];
   for (let i = 0; i < boundaries.length - 1; i++) {
     const start = boundaries[i];
     const end = boundaries[i + 1];
     const preview = text.slice(start, end).trim();
-    const firstLine = preview.split('\n').find((line) => line.trim())?.trim() ?? '';
-    const title = /^#{0,3}\s*第\s*[一二三四五六七八九十百\d]+\s*[集回话]/.test(firstLine)
-      ? firstLine.replace(/^#{0,3}\s*/, '').slice(0, 50)
-      : `第 ${i + 1} 集：${TITLES[Math.floor(rand() * TITLES.length)]}`;
+    const firstLine = headings?.[i] ?? preview.split('\n').find((line) => line.trim())?.trim() ?? '';
+    const title = isChapterHeading(firstLine)
+      ? headingText(firstLine).slice(0, 50)
+      : `第 ${i + 1} 集`;
     candidates.push({
       index: i + 1,
       title,
@@ -91,49 +81,48 @@ function buildSegments(text: string, boundaries: number[], rand: () => number): 
  * 3) 无结构时按段落粗分组（fallback）
  * 4) 无任何结构 → 单集候选
  */
-export function buildSplitCandidates(text: string, seedBase: number, override?: SplitOverrides): SplitCandidate[] {
-  const rand = mulberry32(seedBase + text.length);
+export function buildSplitCandidates(text: string, _seedBase: number, override?: SplitOverrides): SplitCandidate[] {
   const total = text.length;
+  const bodyStart = submissionBodyStart(text), body = text.slice(bodyStart);
   const sceneRe = safeRegex(override?.scenePattern) ?? SPLIT_POLICY.sceneTitle;
   const episodeRe = safeRegex(override?.episodePattern) ?? SPLIT_POLICY.explicitMarkers;
   const maxScenesPer = override?.maxScenesPerEpisode ?? SPLIT_POLICY.scenesPerEpisode.max;
-  const countTarget = override?.targetEpisodes ? Math.min(SPLIT_POLICY.maxEpisodes, Math.max(1, override.targetEpisodes)) : undefined;
+  const countTarget = override?.targetEpisodes ? Math.min(SPLIT_POLICY.maxTargetEpisodes, Math.max(1, override.targetEpisodes)) : undefined;
 
   // 1) 显式章节标记
-  const explicit = [...text.matchAll(episodeRe)].map((m) => m.index! + (m[0].startsWith('\n') ? 1 : 0));
-  if (explicit.length > 1) {
-    return buildSegments(text, [0, ...explicit.slice(1), total], rand);
+  const explicit = [...body.matchAll(episodeRe)].map((m) => bodyStart + m.index! + (m[0].startsWith('\n') ? 1 : 0));
+  if (explicit.length > 0) {
+    const headings = explicit.map(start => text.slice(start).trimStart().split('\n')[0].trim());
+    return buildSegments(text, [0, ...explicit.slice(1), total], headings);
   }
 
   // 2) 场次结构：节拍分组，切点只落场次边界
-  const sceneStarts = [...text.matchAll(sceneRe)].map((m) => m.index! + (m[0].startsWith('\n') ? 1 : 0));
+  const sceneStarts = [...body.matchAll(sceneRe)].map((m) => bodyStart + m.index! + (m[0].startsWith('\n') ? 1 : 0));
   if (sceneStarts.length > 1) {
     const sceneCount = sceneStarts.length;
-    const mid = Math.min(maxScenesPer, Math.max(1, Math.ceil(sceneCount / 2)));
-    const count = countTarget ?? Math.max(1, Math.ceil(sceneCount / mid));
+    const count = countTarget ?? Math.max(1, Math.ceil(sceneCount / maxScenesPer));
     const per = Math.ceil(sceneCount / count);
     const boundaries = [0];
     for (let k = per; k < sceneCount; k += per) boundaries.push(sceneStarts[k]);
     boundaries.push(total);
-    return buildSegments(text, boundaries, rand);
+    return buildSegments(text, boundaries);
   }
 
   // 3) 段落 fallback
   if (SPLIT_POLICY.allowParagraphFallback) {
-    const blocks = splitBlocks(text);
+    const blocks = splitBlocks(body).map(start => start + bodyStart);
     if (blocks.length > 1) {
-      const mid = Math.ceil(blocks.length / 2);
-      const count = countTarget ?? Math.max(1, Math.ceil(blocks.length / mid));
+      const count = countTarget ?? 1;
       const per = Math.ceil(blocks.length / count);
       const boundaries = [0];
       for (let k = per; k < blocks.length; k += per) boundaries.push(blocks[k]);
       boundaries.push(total);
-      return buildSegments(text, boundaries, rand);
+      return buildSegments(text, boundaries);
     }
   }
 
   // 4) 无结构 → 单集
-  return buildSegments(text, [0, total], rand);
+  return buildSegments(text, [0, total]);
 }
 
 /** 由拆集候选转正式剧集（锁定后生成稳定 id） */

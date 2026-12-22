@@ -4,6 +4,7 @@ import {
   buildShotFrameReferences,
   buildVideoGeneratePayload,
   buildVideoReferences,
+  buildVideoReferencePlan,
   checkVideoPromptDirection,
   clampVideoDuration,
   referenceUrlsForUnit,
@@ -58,6 +59,29 @@ describe('buildVideoReferences', () => {
 });
 
 describe('buildShotFrameReferences', () => {
+  it('过滤去重后的素材用途与 URL 同序，首帧不会被错标为角色', () => {
+    const plan = buildVideoReferencePlan({ firstFrameUrl: '/start.png', lastFrameUrl: '/end.png', origin: 'http://o', assets: [
+      { url: 'data:image/png;base64,xxx', kind: 'character', name: '坏图' },
+      { url: '/start.png', kind: 'character', name: '重复角色' },
+      { url: '/placeholders/p03.jpg', kind: 'scene', name: '占位场景' },
+      { url: '/girl.png', kind: 'character', name: '林小满' },
+      { url: '/scene.png', kind: 'scene', name: '高架桥下' },
+    ] });
+    expect(plan).toEqual([
+      { url: 'http://o/start.png', kind: 'first_frame', name: '本片段起始画面' },
+      { url: 'http://o/end.png', kind: 'last_frame', name: '本片段收尾画面' },
+      { url: 'http://o/girl.png', kind: 'character', name: '林小满' },
+      { url: 'http://o/scene.png', kind: 'scene', name: '高架桥下' },
+    ]);
+  });
+
+  it('素材上限九张，空列表与限额零不产生虚假编号', () => {
+    const assets = Array.from({ length: 12 }, (_, i) => ({ url: `/${i}.png`, kind: 'character', name: `角色${i}` }));
+    expect(buildVideoReferencePlan({ assets, origin: 'http://o' })).toHaveLength(9);
+    expect(buildVideoReferencePlan({ assets, origin: 'http://o', limit: 0 })).toEqual([]);
+    expect(buildVideoReferencePlan({ assets: [], origin: 'http://o' })).toEqual([]);
+  });
+
   it('首帧、尾帧排在资产参考图之前，顺序就是上游看到的顺序', () => {
     const refs = buildShotFrameReferences({
       firstFrameUrl: '/api/v1/assets/kf1/content',

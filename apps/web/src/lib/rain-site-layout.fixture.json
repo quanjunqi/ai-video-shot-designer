@@ -1,0 +1,183 @@
+{
+  "geometryVersion": 2,
+  "floorAreas": [
+    {
+      "x": 30,
+      "y": 55,
+      "width": 40,
+      "height": 40,
+      "id": "floor-lobby-north",
+      "spaceId": "space-old-cinema-entrance",
+      "note": "门厅北侧地面，承担顾遥与唐叔面对面交接及顾遥南行前段。"
+    },
+    {
+      "x": 38,
+      "y": 49,
+      "width": 24,
+      "height": 6,
+      "id": "floor-lobby-south",
+      "spaceId": "space-old-cinema-entrance",
+      "note": "玻璃门北侧门厅地面，连接门厅北侧与玻璃门。"
+    },
+    {
+      "x": 35,
+      "y": 22,
+      "width": 30,
+      "height": 27,
+      "id": "floor-awning",
+      "spaceId": "space-old-cinema-entrance",
+      "note": "玻璃门南侧雨棚下干区地面，供顾遥出门、取手机和撑伞。"
+    },
+    {
+      "x": 25,
+      "y": 0,
+      "width": 50,
+      "height": 22,
+      "id": "floor-street-south",
+      "spaceId": "space-old-cinema-entrance",
+      "note": "雨棚外南侧街道路面，承担顾遥举伞走入雨中的离场动作。"
+    }
+  ],
+  "spaces": [
+    {
+      "id": "space-old-cinema-entrance",
+      "name": "旧影院入口门厅及门外雨棚联合布景",
+      "sceneIds": [
+        "ep-scene-1",
+        "ep-scene-2"
+      ]
+    }
+  ],
+  "anchors": [
+    {
+      "id": "anchor-glass-door",
+      "spaceId": "space-old-cinema-entrance",
+      "name": "玻璃门",
+      "kind": "portal",
+      "x": 43,
+      "y": 49,
+      "width": 12,
+      "height": 6,
+      "blocksSight": false,
+      "provenance": "script",
+      "sourceIds": [
+        "s1-l1-p1",
+        "s1-l1-p3",
+        "s1-l5-p1"
+      ],
+      "note": "原文门厅南侧通向门外雨棚的玻璃门。修订门洞为x=43到55。单扇活动门铰链H位于(55,49)，关闭边从H到(43,49)，完全开启边从H到(55,37)。"
+    },
+    {
+      "id": "anchor-glass-door-west-wall",
+      "spaceId": "space-old-cinema-entrance",
+      "name": "玻璃门西墙段",
+      "kind": "solid",
+      "x": 38,
+      "y": 49,
+      "width": 5,
+      "height": 6,
+      "blocksSight": true,
+      "provenance": "design",
+      "sourceIds": [],
+      "note": "门洞西侧不透明墙段，x=38到43。"
+    },
+    {
+      "id": "anchor-glass-door-east-wall",
+      "spaceId": "space-old-cinema-entrance",
+      "name": "玻璃门东墙段",
+      "kind": "solid",
+      "x": 55,
+      "y": 49,
+      "width": 7,
+      "height": 6,
+      "blocksSight": true,
+      "provenance": "design",
+      "sourceIds": [],
+      "note": "门洞东侧不透明墙段，x=55到62。"
+    },
+    {
+      "id": "anchor-bench",
+      "spaceId": "space-old-cinema-entrance",
+      "name": "木长凳",
+      "kind": "solid",
+      "x": 31,
+      "y": 75,
+      "width": 14,
+      "height": 6,
+      "blocksSight": true,
+      "provenance": "script",
+      "sourceIds": [
+        "s1-l1-p2"
+      ],
+      "note": "原文西墙下木长凳，不挡顾遥x=50南行路线。"
+    },
+    {
+      "id": "anchor-west-wall",
+      "spaceId": "space-old-cinema-entrance",
+      "name": "西墙",
+      "kind": "solid",
+      "x": 28,
+      "y": 55,
+      "width": 3,
+      "height": 40,
+      "blocksSight": true,
+      "provenance": "design",
+      "sourceIds": [],
+      "note": "门厅西侧边界墙，连接木长凳区域与玻璃门西墙段方向。"
+    },
+    {
+      "id": "anchor-awning-edge",
+      "spaceId": "space-old-cinema-entrance",
+      "name": "雨棚边缘",
+      "kind": "marker",
+      "x": 35,
+      "y": 21,
+      "width": 30,
+      "height": 2,
+      "blocksSight": false,
+      "provenance": "script",
+      "sourceIds": [
+        "s2-l1-p3"
+      ],
+      "note": "雨棚南缘滴水示意带，位于y=21到23。顶棚覆盖x=35到65、y=22到49，南缘滴水线y=22。"
+    },
+    {
+      "id": "anchor-awning-pillar-east",
+      "spaceId": "space-old-cinema-entrance",
+      "name": "雨棚柱东",
+      "kind": "solid",
+      "x": 63,
+      "y": 22,
+      "width": 3,
+      "height": 3,
+      "blocksSight": false,
+      "provenance": "design",
+      "sourceIds": [],
+      "note": "雨棚东侧支撑柱，位于顾遥南行路径东侧。"
+    },
+    {
+      "id": "anchor-awning-pillar-west",
+      "spaceId": "space-old-cinema-entrance",
+      "name": "雨棚柱西",
+      "kind": "solid",
+      "x": 34,
+      "y": 22,
+      "width": 3,
+      "height": 3,
+      "blocksSight": false,
+      "provenance": "design",
+      "sourceIds": [],
+      "note": "雨棚西侧支撑柱，与顶棚相交，作为顶棚支撑结构，不挡顾遥南行。"
+    }
+  ],
+  "assumptions": [
+    "玻璃门为单扇玻璃活动门，铰链H位于(55,49)，关闭边从H到(43,49)，完全开启边从H到(55,37)，向南外推约90度，开启圆弧位于铰链西南象限。此为设计假设，不是原文实测。",
+    "雨棚顶棚覆盖区为x=35到65、y=22到49，唯一南缘滴水线y=22。顾遥从干区x=50,y=45南行穿过y=22后进入雨区至x=50,y=15。",
+    "门扇扫掠过程经过x=50附近，尚未验证人体、手部、合拢伞或展开伞面与门扇碰撞或遮挡，禁止声称全程无碰撞或不遮挡。",
+    "顾遥左手推门、右手持伞不换手仅为导演表演选择，不是原文明确事实，不作为已确认动作写入画面。",
+    "门扇高度、门套厚度及雨棚内顶高度未定义，无法判定撑伞后伞面与门洞上沿或雨棚内顶是否干涉。",
+    "C10、C14均为固定摄影机位，只通过光轴摇转跟随人物，不移动机位。",
+    "所有坐标、宽度、柱位、墙段和地面区域均为设计假设，非原文实测数据，需实图预演核验。"
+  ],
+  "siteSelection": "semantic-v2"
+}

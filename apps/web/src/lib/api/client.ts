@@ -34,12 +34,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   const text = await response.text();
-  // 调试：打印tasks API的完整响应和响应头
-  if (path.includes('/api/v1/tasks/') && !path.includes('/cancel') && !path.includes('/retry') && !path.includes('/run')) {
-    console.log('[API DEBUG] getTask URL:', path);
-    console.log('[API DEBUG] response headers:', JSON.stringify(Object.fromEntries(response.headers.entries())));
-    console.log('[API DEBUG] getTask FULL response:', text);
-  }
   let body: unknown;
   try {
     body = text ? JSON.parse(text) : undefined;
@@ -226,7 +220,7 @@ export const api = {
   getProject: (id: string) => request<ServerProject>(`/api/v1/comic-projects/${encodeURIComponent(id)}`),
   deleteProject: (id: string) =>
     request<void>(`/api/v1/comic-projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  updateProject: (id: string, patch: Partial<CreateProjectRequest>) =>
+  updateProject: (id: string, patch: ApiSchemas['ProjectPatch']) =>
     request<ServerProject>(`/api/v1/comic-projects/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -568,6 +562,12 @@ export const api = {
       body: JSON.stringify(cfg),
     }),
   // Episodes
+  editEpisodeScript: (projectId: string, episodeId: string, input: ApiSchemas['ScriptEditRequest'], key: string) =>
+    request<ApiSchemas['ScriptEditResult']>(`/api/v1/comic-projects/${encodeURIComponent(projectId)}/episodes/${encodeURIComponent(episodeId)}/script`, {
+      method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(input),
+    }),
+  getScriptEditResult: (projectId: string, key: string) =>
+    request<ApiSchemas['ScriptEditResult']>(`/api/v1/comic-projects/${encodeURIComponent(projectId)}/script-requests/${encodeURIComponent(key)}`),
   listEpisodes: (projectId: string) =>
     request<{ items: ServerEpisode[] }>(`/api/v1/comic-projects/${encodeURIComponent(projectId)}/episodes`),
   getEpisode: (projectId: string, episodeId: string) =>
@@ -578,7 +578,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     }),
-  updateEpisode: (projectId: string, episodeId: string, patch: Partial<ServerEpisode>) =>
+  updateEpisode: (projectId: string, episodeId: string, patch: Partial<ServerEpisode> & { expected_source_version?: number }) =>
     request<ServerEpisode>(`/api/v1/comic-projects/${encodeURIComponent(projectId)}/episodes/${encodeURIComponent(episodeId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

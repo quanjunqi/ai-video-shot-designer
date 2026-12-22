@@ -143,7 +143,7 @@ export default function ComicProjectsPage() {
   );
 
   return (
-    <>
+    <div className="creation-workspace min-h-full">
       <ResourceList
         title="漫剧导演工坊"
         count={projects.length}
@@ -281,6 +281,6 @@ export default function ComicProjectsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </div>
   );
 }

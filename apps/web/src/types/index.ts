@@ -59,6 +59,7 @@ export interface SplitState {
 
 // ---- 项目（4.1 / 4.2）----
 export interface Project {
+  projectLook?: import('./api-generated').components['schemas']['ProjectLook'];
   id: string;
   title: string;
   styleId: string;
@@ -68,7 +69,8 @@ export interface Project {
   defaultImageModel: string;
   defaultVideoModel: string;
   status: ProjectStatus;
-  sourceVersions: SourceVersion[]; // 不可变源版本列表
+  sourceVersions: SourceVersion[];
+  recoverySourceVersions?: SourceVersion[]; // 服务端未确认的旧本地改稿，保留恢复用 // 不可变源版本列表
   currentSourceVersion: number; // 当前使用的源版本号
   split: SplitState | null; // 拆集任务（幂等）
   episodeIds: string[];
@@ -350,7 +352,8 @@ export interface Episode {
   index: number;
   title: string;
   summary: string;
-  sourceSpan: { start: number; end: number }; // 映射到原文范围
+  sourceVersion?: number; // sourceSpan绑定的不可变源版本
+  sourceSpan: { start: number; end: number }; // UTF-16代码单元，与JS slice一致
   stage: EpisodeStage;
   status: EpisodeStatus;
   counts: { scenes: number; characters: number; pendingReview: number };
@@ -382,6 +385,8 @@ export interface StageModelSlot {
 
 // ---- 执行目标（解读前置：未确认执行目标不得进入生成；容量决定单元粒度）----
 export interface ExecutionTarget {
+  /** 场次视觉执行契约：固定媒体快照，不跟随源镜头换图。禁用项保留版本。 */
+  sceneLooks?: Record<string, SceneLookBinding>;
   model: string; // minimax-h3 / seedance-2.5 / seedance-2.0 ...
   /** 网关 model_code（提交时用它；展示名仍是 model）。旧数据可能没有，提交时回退当前阶段模型码。 */
   modelCode?: string;
@@ -393,8 +398,23 @@ export interface ExecutionTarget {
   confirmed: boolean;
 }
 
+export interface SceneLookBinding {
+  sceneId: string;
+  version: number;
+  enabled: boolean;
+  name: string;
+  mediaAssetId: string;
+  url: string;
+  /** 已落盘图片的真实字节摘要。 */
+  sha256: string;
+  confirmedAt: number;
+  source: { type: 'keyframe' | 'upload'; id: string; label: string; referenceSource?: string; sourcePrompt?: string };
+}
+
 // ---- 通用确认项（表演基调/场次状态变体/调度镜头方案等非图片产物）----
 export interface ConfirmedItem {
+  /** 显式资产身份；旧数据只允许精确同名匹配。 */
+  assetId?: string;
   id: string;
   label: string;
   detail: string;
@@ -404,6 +424,9 @@ export interface ConfirmedItem {
 
 // ---- 可执行单元（EXECUTABLE：镜头卡批准后按模型容量编译，绑定镜头映射与连续性）----
 export interface UnitItem {
+  splitTextRequests?: import('./execution-split').SplitTextRequest[];
+  executionSplitHistory?: import('./execution-split').ExecutionSplitPlan[];
+  executionSlice?: import('./execution-split').ExecutionSlice;
   id: string;
   label: string;
   durationSeconds: number;
@@ -424,6 +447,26 @@ export interface UnitItem {
 // 2026-12-02 重构：单元规划不再是用户阶段，镜头→片段的装箱在生产页静默完成；
 // 每个片段先出一张静帧（关键帧）确认后才允许提交视频——静帧是出视频前最便宜的纠错点。
 export interface Shot {
+  frameCastReview?: import('../lib/frame-cast').FrameCastReview | null;
+  takeFrameCastReview?: Shot['frameCastReview'];
+  /** Explicit confirmation for a state-preserving intermediate native frame segment. */
+  nativeStaticEndSource?: string | null;
+  takeAudioPolicy?: 'silent' | 'preserve';
+  takeSourceVideoUrl?: string;
+  executionSource?: string;
+  takeExecutionSource?: string;
+  promptPreparations?: import('./execution-split').VideoPromptPreparation[];
+  continuationSource?: import('./execution-split').ContinuationSource | null;
+  takeContinuationSource?: Shot['continuationSource'];
+  productionRequests?: { id: string; kind: 'image' | 'video'; status: 'submitting' | 'unknown' | 'running' | 'succeeded' | 'failed'; taskId?: string; error?: string }[];
+  reviewIssues?: { id: string; time: string; text: string; resolved: boolean }[];
+
+  /** 已审分镜选帧来源；与Take各自绑定，换图不能更新旧视频依据。 */
+  storyboardSource?: { shotId: string; revisionId: string; assetId: string; sha256: string; context: import('../lib/creation-workflow').StoryboardContext } | null;
+  takeStoryboardSource?: Shot['storyboardSource'];
+
+  keyframeHistory?: { url: string; referenceSource?: string; sourcePrompt?: string }[];
+  takeHistory?: { url: string; referenceSource?: string; sourcePrompt?: string; audioPolicy?: 'silent' | 'preserve'; sourceVideoUrl?: string; frameCastReview?: Shot['frameCastReview'] }[];
   id: string;
   index: number;
   sceneLabel: string;
@@ -439,9 +482,17 @@ export interface Shot {
   keyframeUrl?: string | null;
   /** 静帧状态：none=未生成 running=生成中 ready=已生成待确认 confirmed=已确认（视频提交的前置条件） */
   keyframeStatus?: 'none' | 'running' | 'ready' | 'confirmed';
+  /** 生图时的镜头卡视觉编译快照（不含参考编号）；导演改调度后旧图须重生成。 */
+  keyframeSourcePrompt?: string;
+  /** 实际参考版本/摘要/URL快照；无记录的旧图须重新生成。 */
+  keyframeReferenceSource?: string;
+  /** 当前 Take 拍摄时所用静帧来源；重生静帧不能让旧 Take 的尾帧冒充新调度。 */
+  takeKeyframeSourcePrompt?: string;
+  takeReferenceSource?: string;
   /** 边界帧：本片段已采纳 Take 的真实末帧（浏览器从 mp4 抽出，上传为 episode 资产）。
    *  下一片段的首帧优先用它——物理连续，比任何「按文字重画的静帧」都稳。 */
   tailFrameUrl?: string | null;
+  tailFrameSource?: { videoUrl: string; sourcePrompt?: string; referenceSource?: string };
 }
 
 // ---- 分镜设计镜头卡（吸收 AI 标准化单镜头分镜模板 23 模块 → 归并 8 域）----
@@ -450,11 +501,20 @@ export interface Shot {
 export interface ShotCardRefs {
   characters: string[]; // 角色资产引用（立绘/三视图）
   scene: string; // 场景资产引用（底图）
+  endScene?: string; // 跨空间动作的结束场景，起始场景仍由scene定义
   props: string[]; // 道具资产引用
   style: string; // 风格参考
   other: string[]; // 其余辅助素材
 }
 export interface ShotCard {
+  /** 经评审的导演镜头规划；动作/对白仍从原文片段派生。 */
+  planning?: import('./shot-planning').PlannedShot;
+  sourceSplit?: { shotId: string; from: number; to: number; total: number };
+  storyboardReview?: import('./storyboard-review').StoryboardReview;
+  /** 剧本技术/后期信息单独保留，不作为生成画面事件或可发声台词。 */
+  scriptAnnotations?: { subtitles: string[]; technical: string[] };
+  characterPresence?: { candidates: string[]; excluded: { name: string; sourceQuote: string }[] };
+  propContinuity?: import('./prop-continuity').PropContinuity;
   id: string;
   index: number; // 镜头编号（剪辑排序）
   sceneId: string;
@@ -471,8 +531,8 @@ export interface ShotCard {
   refs: ShotCardRefs;
   // 域 3 · 镜头内世界状态（director：开拍瞬间快照，防瞬移/崩道具的关键）
   world: {
-    characters: { id: string; name: string; position: string; facing: string; headFacing: string; gaze: string; emotion: string; bodyState: string; costumeState: string }[];
-    props: { name: string; holder: string; position: string; state: string; intact: string }[];
+    characters: { id: string; name: string; position: string; facing: string; headFacing: string; gaze: string; emotion: string; bodyState: string; costumeState: string; visibility?: 'visible' | 'enters_later'; entryAction?: string }[];
+    props: { propId?: string; name: string; holder: string; position: string; state: string; intact: string }[];
     sceneState: string; // 场景空间状态（门是否开）
     timeState: string; // 时间状态
     weatherState: string; // 天气状态
@@ -505,6 +565,10 @@ export interface ShotCard {
     movement: string; // 相机运动（固定/推/拉/摇/移）
     movePurpose: string; // 运镜目的
     cameraZone: string; // 摄影机所在区域
+    frameViews?: {
+      start: { cameraZone: string; composition: string };
+      end: { cameraZone: string; composition: string };
+    };
   };
   // 域 7 · 光影·物理·声音（inherit：默认继承解读基调，可覆盖）
   visual: {
@@ -576,6 +640,7 @@ export interface Interpretation {
   decisions: string[]; // 用户决定
   /** 真实文本模型解读原文（阶段文本模型调用返回；结构化草案为制片脚手架，质量由用户评审） */
   directorNote?: string;
+  directorHistory?: { at: string; note?: string; interpretation?: DirectorInterpretation }[];
   rawFacts: { label: string; text: string }[]; // EV/DLG/LOCK 提取
   lookAndFeel: { tone: string; moodArc: string; rhythmCurve: string; references: string[] }; // 视觉基调与情绪弧线
   breakdown: { id: string; label: string; span: string; duration: string }[]; // 场次清单
@@ -584,11 +649,12 @@ export interface Interpretation {
     beats: { id: string; label: string; span: string; beatSeconds: number; boundaryReason: string }[]; // 创作层：叙事节拍（导演决定，容量无关）
     units: { id: string; label: string; beats: string; duration: number; boundaryReason: string; exitState: string }[]; // 平台层：节拍打包进单元（≤ maxUnitSeconds）
     totalSeconds: number; // 映射后单元总时长
-    faithfulMinSeconds: number; // 忠实呈现下限（容量无关的戏剧估计）
+    faithfulMinSeconds: number; // 兼容字段：当前镜头估时合计，未规划为0，不代表已证明的最短时长
   }; // 覆盖与初步单元（PLANNED：创作层/平台层分离，换模型只重映射平台层）
   capacityNote: string; // 容量说明（模型上限 → 单元粒度）
   /** 结构化导演解读（Schema 驱动，8 个专业板块；后端 LLM 按 Schema 输出 JSON，前端按板块渲染） */
   directorInterpretation?: DirectorInterpretation;
+  shotPlanning?: import('./shot-planning').ShotPlanningState;
 }
 
 /** 剧本待确认项：LLM 提出的模糊点 + 用户确认结果 */
@@ -600,6 +666,8 @@ export interface OpenItem {
 
 /** 导演解读结构化 Schema：固定 9 个专业板块，用户自定义规则影响内容深度而非结构 */
 export interface DirectorInterpretation {
+  /** 本次解读实际使用的导演规则；模板改版不冒充旧结果的来源。 */
+  ruleSnapshot?: Pick<PromptRuleTemplate, 'id' | 'version' | 'name' | 'content'>;
   /** 1. 主题与核心冲突：这集讲什么故事，核心矛盾是什么 */
   themeAndConflict?: {
     theme: string; // 核心主题
@@ -671,6 +739,7 @@ export interface DirectorInterpretation {
 
 // ---- 资产版本（6.1 / 6.2：候选→选择→canonical）----
 export interface AssetVersion {
+  generation?: import('./api-generated').components['schemas']['AssetGeneration'];
   version: number;
   prompt: string;
   negativePrompt: string;

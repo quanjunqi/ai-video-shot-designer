@@ -37,7 +37,7 @@ function CandidateCard({
   sourceText: string;
   onUpdate: (id: string, patch: { title?: string; summary?: string; sourceSpan?: { start: number; end: number }; scriptDraft?: string }) => void;
   onDelete?: (id: string) => void;
-  onReviseScript?: (id: string, newScript: string) => void;
+  onReviseScript?: (id: string, newScript: string) => Promise<void>;
 }) {
   const { start, end } = candidate.sourceSpan;
   const [scriptOpen, setScriptOpen] = useState(false);
@@ -84,10 +84,7 @@ function CandidateCard({
         sourceText={sourceText}
         open={scriptOpen}
         onOpenChange={setScriptOpen}
-        onSave={(newScript) => {
-          onReviseScript?.(candidate.id, newScript);
-          setScriptOpen(false);
-        }}
+        onSave={async (newScript) => { await onReviseScript?.(candidate.id, newScript); }}
       />
       {/* 删除候选确认 */}
       <AlertDialog open={deleteAsk} onOpenChange={setDeleteAsk}>
@@ -117,6 +114,7 @@ function CandidateCard({
 
 export default function EpisodeAnalysisRun({ projectId, onAddEpisode }: { projectId: string; onAddEpisode?: () => void }) {
   const [resplitAsk, setResplitAsk] = useState(false);
+  const [locking, setLocking] = useState(false);
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
   const updateProject = useProjectStore((s) => s.updateProject);
   const candidates = useEpisodeStore(useShallow((s) => s.episodes.filter((e) => e.projectId === projectId)));
@@ -150,18 +148,27 @@ export default function EpisodeAnalysisRun({ projectId, onAddEpisode }: { projec
   const isConfirm = project.status === 'awaiting_confirm';
   const failed = Boolean(project.split.error);
 
-  const handleLock = () => {
+  const handleLock = async () => {
+    if (locking) return;
     if (validation) {
       toast.error(validation);
       return;
     }
-    const ids = useEpisodeStore.getState().confirmSplit(projectId);
-    updateProject(projectId, {
-      status: 'in_production',
-      episodeIds: ids,
-      split: { ...project.split!, locked: true },
-    });
-    toast.success(`分集已锁定，共 ${ids.length} 集`);
+    setLocking(true);
+    try {
+      const ids = await useEpisodeStore.getState().confirmSplit(projectId);
+      updateProject(projectId, {
+        status: 'in_production',
+        episodeIds: ids,
+        split: { ...project.split!, locked: true },
+      });
+      useProjectStore.getState().recomputeProgress(projectId);
+      toast.success(`分集已保存并锁定，共 ${ids.length} 集`);
+    } catch (error) {
+      toast.error(error instanceof Error ? `分集未锁定：${error.message}，请重试保存` : '分集保存失败，请重试；候选已保留');
+    } finally {
+      setLocking(false);
+    }
   };
 
   const handleRetry = () => {
@@ -268,8 +275,8 @@ export default function EpisodeAnalysisRun({ projectId, onAddEpisode }: { projec
                   deleteEpisode(id);
                   toast.success('已删除候选集，后续剧集已自动前移');
                 }}
-                onReviseScript={(id, newScript) => {
-                  reviseEpisodeScript(id, newScript);
+                onReviseScript={async (id, newScript) => {
+                  await reviseEpisodeScript(id, newScript);
                   toast.success('已保存本集剧本并同步到源剧本（新版本留档）');
                 }}
               />
@@ -279,9 +286,9 @@ export default function EpisodeAnalysisRun({ projectId, onAddEpisode }: { projec
             <span className={cn('text-2xs', validation ? 'text-destructive' : 'text-muted-foreground')}>
               {validation ?? '确认后原文覆盖完整、顺序不变'}
             </span>
-            <Button type="button" size="sm" disabled={Boolean(validation)} onClick={handleLock}>
+            <Button type="button" size="sm" disabled={Boolean(validation) || locking} onClick={handleLock}>
               <Lock className="h-3.5 w-3.5" />
-              确认并锁定分集
+              {locking ? '正在保存分集…' : '确认并锁定分集'}
             </Button>
           </div>
         </div>

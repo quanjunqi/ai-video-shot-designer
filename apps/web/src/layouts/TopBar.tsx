@@ -35,12 +35,14 @@ interface Crumb {
 }
 
 const STAGE_LABEL: Record<string, string> = {
-  analyze: '首次解读',
-  directing: '分镜设计',
+  analyze: '导演解读',
+  directing: '分镜预演',
   characters: '角色资产',
   props: '道具资产',
   scenes: '场景资产',
   units: '单元规划',
+  assets: '资产准备',
+  review: '成片评审',
   production: '视频生产',
   done: '完成',
 };
@@ -119,7 +121,7 @@ function DevActorSwitcher() {
   );
 }
 
-export default function TopBar({ collapsed }: { collapsed: boolean }) {
+export default function TopBar({ collapsed, onToggleSidebar }: { collapsed: boolean; onToggleSidebar?: () => void }) {
   const toggleSidebar = useUIStore((s) => s.toggleSidebar);
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -149,7 +151,7 @@ export default function TopBar({ collapsed }: { collapsed: boolean }) {
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-sidebar px-4">
-      <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={toggleSidebar}>
+      <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onToggleSidebar ?? toggleSidebar} aria-label={collapsed ? '展开导航' : '收起导航'}>
         {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
       </Button>
 

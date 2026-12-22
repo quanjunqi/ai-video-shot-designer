@@ -28,6 +28,7 @@ import { filterByKind, useGatewayModels } from '@/features/comic/useGatewayModel
 import StylePickerDialog from '@/features/comic/StylePickerDialog';
 import { api, ApiError } from '@/lib/api/client';
 import { toast } from 'sonner';
+import { SCENE_HEADING_SOURCE } from '@/config/script/scene-heading';
 
 const MAX_SIZE = 2 * 1024 * 1024;
 // 剧本无下限（用户既定决策：不为剧本字数设下限，拆集按格式/场次语义而非字数）
@@ -65,7 +66,7 @@ export default function NewProjectDialog({ open, onOpenChange }: Props) {
     pasteText.trim().length > 0
       ? buildSplitCandidates(pasteText, 7, resolveSplitOverrides({ ruleOverrides }, templates))
       : [];
-  const previewSceneMarks = (pasteText.match(/(?:^|\n)\s*#{0,3}\s*(?:场次|场景)[:：]?\s*\d+[-\s\d]*/g) || []).length;
+  const previewSceneMarks = (pasteText.match(new RegExp(SCENE_HEADING_SOURCE, 'g')) || []).length;
   const previewEpisodeMarks = (pasteText.match(/(?:^|\n)\s*#{0,3}\s*第\s*[一二三四五六七八九十百\d]+\s*[集回话]/g) || []).length;
   const [submitting, setSubmitting] = useState(false);
   // 默认模型：文本/图片/视频全部取自网关模型清单（A），存 model_code；可改，创建后进入项目参数继续调整
@@ -299,7 +300,7 @@ export default function NewProjectDialog({ open, onOpenChange }: Props) {
                       {splitPreview.map((c, i) => {
                         const scenes = pasteText
                           .slice(c.span.start, c.span.end)
-                          .match(/(?:^|\n)\s*#{0,3}\s*(?:场次|场景)[:：]?\s*\d+[^\n]*/g)
+                          .match(new RegExp(SCENE_HEADING_SOURCE, 'g'))
                           ?.map((m) => m.trim().replace(/^#{0,3}\s*/, ''))
                           .slice(0, 3);
                         return (

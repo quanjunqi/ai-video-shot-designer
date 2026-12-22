@@ -2,12 +2,15 @@
 // 整体进度（6.2：按已通过 Gate 的集数与待审核数投影，不凭访问次数增长）
 import { AlertTriangle, CheckCircle2, Hourglass } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
+import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useProjectStore } from '@/stores/useProjectStore';
 
 export default function ProjectProgress({ projectId }: { projectId: string }) {
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
+  const episodes=useEpisodeStore(s=>s.episodes);
   if (!project) return null;
-  const { doneEpisodes, totalEpisodes, pendingReview, blocked } = project.progress;
+  const items=episodes.filter(e=>e.projectId===projectId);
+  const totalEpisodes=items.length,doneEpisodes=items.filter(e=>e.status==='done').length,pendingReview=items.reduce((n,e)=>n+e.counts.pendingReview,0),blocked=items.filter(e=>e.status==='blocked').length;
   const pct = totalEpisodes === 0 ? 0 : Math.round((doneEpisodes / totalEpisodes) * 100);
 
   return (

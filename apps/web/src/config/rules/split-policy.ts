@@ -2,6 +2,8 @@
 // 原型阶段为本地配置；正式版由服务端规则服务下发，前端只读引用 + 本地缓存快照
 // 原则：拆集按剧本结构，不按字数——显式章节标记优先；场次为最小不可分单元，切点只落在场次边界；
 //       每集按节拍分组（集内场次窗口）追求弧线闭合；字数只作单集时长软参考，不作切分依据
+import { EPISODE_HEADING_SOURCE } from '@/config/script/chapter-heading';
+import { SCENE_HEADING_SOURCE } from '@/config/script/scene-heading';
 
 export interface SplitPolicy {
   /** 规则版本号（规则中心只读展示，变更可追踪） */
@@ -12,8 +14,8 @@ export interface SplitPolicy {
   sceneTitle: RegExp;
   /** 每集场次窗口（节拍分组：集内场次数下限/上限；切点只落在场次边界，不切中场次） */
   scenesPerEpisode: { min: number; max: number };
-  /** 单剧集数硬上限 */
-  maxEpisodes: number;
+  /** 自动分集目标的建议上限；显式集数保留 */
+  maxTargetEpisodes: number;
   /** 无章节/场次结构时是否允许按段落粗分组（fallback）；false → 提示补充场次标记 */
   allowParagraphFallback: boolean;
   /** 段落分隔（空行），fallback 分组依据 */
@@ -25,11 +27,11 @@ export interface SplitPolicy {
 }
 
 export const SPLIT_POLICY: SplitPolicy = {
-  version: '2.0',
-  explicitMarkers: /(?:^|\n)\s*#{0,3}\s*第\s*([一二三四五六七八九十百\d]+)\s*[集回话]/g,
-  sceneTitle: /(?:^|\n)\s*#{0,3}\s*(?:场次|场景)\s*[:：]?\s*[\d一二三四五六七八九十]+(?:[-\s][\d一二三四五六七八九十]+)?/g,
+  version: '2.2',
+  explicitMarkers: new RegExp(EPISODE_HEADING_SOURCE, 'g'),
+  sceneTitle: new RegExp(SCENE_HEADING_SOURCE, 'g'),
   scenesPerEpisode: { min: 1, max: 6 },
-  maxEpisodes: 8,
+  maxTargetEpisodes: 8,
   allowParagraphFallback: true,
   paragraphBreak: /\n\s*\n/g,
   titlePool: [

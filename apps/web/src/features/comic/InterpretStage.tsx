@@ -5,10 +5,14 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, Loader2, RefreshCw, BookOpenCheck, ListOrdered } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
+import { buildInterpretationPrompt } from '@/lib/interpretation-prompt';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { shotCardsOf } from './storyboard-assets';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import ScriptReview from '@/features/comic/ScriptReview';
-import { useInterpretFlow, INTERPRET_STEPS, stashRealDirectorNote, stashRealDirectorInterpretation, startInterpretation } from '@/hooks/useInterpretFlow';
+import { useInterpretFlow, INTERPRET_STEPS, stashRealDirectorNote, stashRealDirectorInterpretation, startInterpretation, restoreInterpretationProjection } from '@/hooks/useInterpretFlow';
 import type { DirectorInterpretation } from '@/types';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useProjectStore } from '@/stores/useProjectStore';
@@ -16,12 +20,16 @@ import { usePromptRuleStore } from '@/stores/usePromptRuleStore';
 import { resolvePromptRule } from '@/lib/ruleResolver';
 import { parseScript } from '@/config/script/script-parser';
 import { useTaskStore } from '@/stores/useTaskStore';
-import { useAssetStore } from '@/stores/useAssetStore';
 import StageModelPicker from '@/features/comic/StageModelPicker';
 import { useStageModel } from '@/features/comic/useGatewayModels';
-import { api } from '@/lib/api/client';
+import { api, ApiError } from '@/lib/api/client';
 import type { Episode } from '@/types';
 import { cn } from '@/lib/utils';
+import { directorRuleCurrent, directorRuleSnapshot } from '@/lib/director-rule';
+import { buildInterpretation } from '@/mocks/assets';
+import { persistShotPlanning } from '@/lib/shot-planning-persistence';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { getEpisodeScriptText } from '@/config/script/script-parser';
 
 const STEP_PROGRESS_FALLBACK = 100 / INTERPRET_STEPS.length;
 
@@ -72,16 +80,22 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
   const navigate = useNavigate();
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
   const [generating, setGenerating] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmationError, setConfirmationError] = useState<string | null>(null);
+  const [generationError, setGenerationError] = useState<string | null>(null);
   // 导演解读规则（内联展示生效规则全文，默认展开可见内容；规则编辑在规则中心）
   const [showRule, setShowRule] = useState(true);
   const [showFacts, setShowFacts] = useState(false);
+  const [interpretTab,setInterpretTab]=useState('vision');
   const promptTemplates = usePromptRuleStore((s) => s.templates);
-  const directorRule = resolvePromptRule(project ?? { promptRuleOverrides: undefined }, 'interpretation', promptTemplates);
+  const [selectedRuleId, setSelectedRuleId] = useState(episode.interpretation?.directorInterpretation?.ruleSnapshot?.id ?? '');
+  const savedRule = episode.interpretation?.directorInterpretation?.ruleSnapshot;
+  const directorRule = promptTemplates.find(rule => rule.id === selectedRuleId && rule.stage === 'interpretation' && rule.enabled)
+    ?? (selectedRuleId && savedRule?.id === selectedRuleId ? { ...savedRule, stage: 'interpretation' as const, enabled: true, createdAt: 0, updatedAt: 0 } : resolvePromptRule(project ?? {}, 'interpretation', promptTemplates));
   const job = useTaskStore((s) =>
     s.jobs.find((j) => j.episodeId === episode.id && j.kind === 'interpret' && j.status === 'running'),
   );
   const updateEpisode = useEpisodeStore((s) => s.updateEpisode);
-  const markStale = useAssetStore((s) => s.markStale);
 
   // 解读任务运行中才显示进度；pending=已锁定待解读（引导区），needs_review=解读完成待确认
   const running = episode.status === 'analyzing' || (job !== undefined && job.status === 'running');
@@ -92,93 +106,31 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
 
   // 本集剧本文本（草稿优先，否则源版本切片）
   const scriptText = useMemo(() => {
-    const source = project?.sourceVersions.find((v) => v.version === project.currentSourceVersion);
-    const slice = source ? source.text.slice(episode.sourceSpan.start, episode.sourceSpan.end) : '';
-    const base = slice.length >= 40 ? slice : source?.text.slice(0, 600) ?? '';
-    return episode.scriptDraft ?? base;
+    return getEpisodeScriptText(episode, project?.sourceVersions, project?.currentSourceVersion);
   }, [episode, project]);
+  // 事实始终从当前原文派生，避免旧解读缓存或展示标签差异隐藏事实。
+  const scriptFacts = useMemo(() => parseScript(scriptText), [scriptText]);
+  const factSections = [
+    { label: 'EV', items: scriptFacts.evs },
+    { label: 'DLG', items: scriptFacts.dlg },
+    { label: 'LOCK', items: scriptFacts.locks.map((lock) => lock.text) },
+  ].flatMap(({ label, items }) => items.map((text) => ({ label, text })));
 
   const confirmTarget = async () => {
+    if (generating) return;
+    if (scriptFacts.unparsed.length) { setGenerationError(`剧本有 ${scriptFacts.unparsed.length} 行未识别，请先核对标记；尚未调用模型`); return; }
     // 解读前置：真实文本模型同步产出导演解读（质量交用户评审）；执行目标/视频模型/衔接后移至视频生产阶段
     if (!textModelId) {
       toast.error('未找到可用的解读文本模型，请先在模型配置启用文本模型');
       return;
     }
     setGenerating(true);
+    setGenerationError(null);
     let directorNote = '';
     let directorDI: DirectorInterpretation | null = null;
     try {
       // 三层提示词：角色职责与边界（System）→ 生效导演解读规则 → 输出契约（JSON Schema）+ 剧本
-      const roleSystem =
-        '你是「漫剧导演工作台」的导演解读专家。职责边界：' +
-        '1) 只做本集导演解读与创作规划，不生成任何图片/视频/资产；' +
-        '2) 不得改变剧情因果、人物动机、关键动作与台词原文；剧本未提供的事实只能作为假设并显式标注；' +
-        '3) 不评判剧本或成片质量（质量由用户评审，你只负责解读与制片规划）；' +
-        '4) 必须严格按照下方 JSON Schema 输出，只输出 JSON，不要任何解释文字、Markdown 代码块标记或前后缀。';
-      const activeRule = directorRule
-        ? `\n\n【本集生效的导演解读规则（必须严格执行，影响各板块内容深度与侧重点）】\n${directorRule.content}`
-        : '';
-      // 剧本事实层（解析产出 · 确定性提取，只可引用与组织，不可改写/编造）
-      const ir = scriptText.trim() ? parseScript(scriptText) : null;
-      const factLayer = ir && (ir.evs.length > 0 || ir.dlg.length > 0 || ir.locks.length > 0)
-        ? [
-            `场次清单：${ir.scenes.map((s) => `${s.label}${s.location ? `（${s.location}${s.time ? `/${s.time}` : ''}）` : ''}`).join('；') || '（未识别场次标记）'}`,
-            `EV 事件：${ir.evs.slice(0, 8).join('；') || '（无动作事件行）'}`,
-            `DLG 对白：${ir.dlg.slice(0, 8).join('；') || '（无对白行）'}`,
-            `LOCK 连续性：${ir.locks.map((l) => l.text).join('；') || '（无状态线索）'}`,
-          ].join('\n')
-        : '（剧本事实层未解析到内容，请先核对剧本格式）';
-      const jsonSchema = `{
-  "directorNote": "一句话本集解读总结（50字以内）",
-  "directorInterpretation": {
-    "themeAndConflict": { "theme": "核心主题", "coreConflict": "核心冲突", "subtext": "潜台词/隐喻（可选）" },
-    "characterArc": [
-      { "character": "主要人物", "startingState": "开场状态", "endingState": "结尾状态", "motivation": "核心动机", "keyDecision": "关键决策/转变点（可选）" }
-    ],
-    "emotionalArc": {
-      "overallMood": "整体情绪基调",
-      "climax": "高潮位置（可选）",
-      "beats": [{ "label": "节点名称", "emotion": "情绪", "intensity": 5 }]
-    },
-    "visualTone": { "colorPalette": "色彩方案", "lighting": "光线风格", "atmosphere": "氛围", "keyVisualMotif": "核心视觉母题（可选）", "colorNarrative": "色彩叙事：色彩随情绪/剧情如何转变（可选）", "lightingNarrative": "光线叙事：关键场景光线如何变化（可选）" },
-    "rhythmDesign": { "overallPace": "整体节奏", "fastScenes": ["快节奏场次"], "slowScenes": ["慢节奏/停顿场次"] },
-    "keySceneFocus": [
-      { "scene": "场次", "directorIntent": "导演意图", "performanceNote": "表演要求（可选）", "cameraSuggestion": "镜头建议（可选）" }
-    ],
-    "narrativeStructure": {
-      "actBreakdown": [{ "act": "起/承/转/合或第一幕/第二幕/第三幕", "scenes": "对应场次范围", "description": "本段叙事功能" }],
-      "keyNodes": [{ "type": "激励事件/第一转折/中点/第二转折/高潮/结局", "location": "场次位置", "description": "节点说明" }],
-      "storylines": [{ "name": "故事线名称", "progression": "本集进展（可选）" }]
-    },
-    "scenePriorityAndTransitions": {
-      "keyScenes": [{ "scene": "关键场次", "reason": "为什么必须精心设计" }],
-      "transitionScenes": ["过渡/可简化场次（可选）"],
-      "transitions": [{ "from": "出场次", "to": "入场次", "method": "硬切/叠化/声音桥/匹配剪辑" }]
-    },
-    "performanceDirection": {
-      "characterTone": [{ "character": "角色", "tone": "表演基调（内敛/外放/克制/爆发等）", "keyMoment": "关键表演时刻（可选）" }],
-      "interactionNotes": ["角色互动方式/对手戏张力方向（可选）"]
-    },
-    "soundDesign": { "ambient": "环境声", "keySoundEffects": ["关键音效（可选）"], "musicMood": "音乐情绪（可选）", "silenceMoments": ["静默时刻（可选）"] }
-  }
-}`;
-      const outputContract =
-        '\n\n【输出格式（严格输出以下 JSON，不要任何其他文字）】\n' +
-        jsonSchema +
-        '\n\n【解读深度必须匹配剧本信息量（优先于"填满字段"）】\n' +
-        '1. 剧本有效内容少于 200 字时，只输出最小决策集：主题与核心冲突（各不超过 30 字）、1–2 个有事实依据的人物弧光、3–5 个情绪节点、一段视觉基调、实际存在的场次；' +
-        'narrativeStructure、scenePriorityAndTransitions、performanceDirection、soundDesign 可整体省略或给空数组。\n' +
-        '2. 不得为了填满 Schema 新增剧本没有的场次、人物、故事线或节拍；场次数量必须等于剧本事实层里的场次数，beats 不超过场次数×3（至少 3 条）。\n' +
-        '3. 可选字段没有事实支撑就不写，宁缺不编；任何文本字段不超过 60 字，directorNote 不超过 50 字。\n' +
-        '\n\n【导演决策原则】\n' +
-        '1. 遇到剧本模糊点（如呈现方式、视觉细节、角色状态），直接做出合理决策并写入对应板块，不要列"待确认项"\n' +
-        '2. 视觉呈现问题写入 visualTone；场景处理问题写入 keySceneFocus；节奏问题写入 rhythmDesign\n' +
-        '3. 所有决策必须基于剧本事实层，不得编造剧本未提供的剧情事实\n' +
-        '\n\n【剧本事实层（解析产出 · 只可引用与组织，不可改写/增删/编造）】\n' +
-        factLayer +
-        '\n\n【单集剧本】\n' +
-        (scriptText || '（剧本缺失）');
-      const prompt = roleSystem + activeRule + outputContract;
+      const prompt = buildInterpretationPrompt(scriptText, directorRule, project);
       const res = await api.runModelTest(textModelId, {
         messages: [{ role: 'user', content: prompt }],
       });
@@ -193,7 +145,7 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
           const parsed = JSON.parse(jsonStr);
           if (parsed.directorNote) directorNote = String(parsed.directorNote);
           if (parsed.directorInterpretation && typeof parsed.directorInterpretation === 'object') {
-            directorDI = parsed.directorInterpretation as DirectorInterpretation;
+            directorDI = { ...parsed.directorInterpretation as DirectorInterpretation, ruleSnapshot: directorRuleSnapshot(directorRule) };
           }
           // 如果 JSON 解析成功但 directorNote 为空，用 JSON 整体作为备注
           if (!directorNote) directorNote = jsonStr.slice(0, 500);
@@ -202,19 +154,41 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
           directorNote = raw;
         }
       }
-    } catch {
+    } catch (error) {
       setGenerating(false);
-      // 真实调用失败不伪造：中止，用户可换文本模型或稍后重试
-      toast.error('导演解读文本模型调用失败，请检查渠道/模型配置后重试');
+      const detail = error instanceof ApiError
+        ? `${error.message}（${error.code}）`
+        : error instanceof Error ? error.message : '未能取得模型响应，请检查网络及调用记录。';
+      setGenerationError(detail);
+      toast.error('未取得导演解读结果，请查看页面中的调用提示');
       return;
     }
     setGenerating(false);
     if (!directorNote || directorNote.trim().length < 10) {
-      // 上游偶发输出截断（过短内容无解读价值）：不伪造，提示换模型/重试
-      toast.error('解读结果异常（内容过短，可能被上游截断），请更换解读文本模型或稍后重试');
+      setGenerationError('模型返回的解读内容为空或过短，未生成可用解读。');
+      toast.error('未取得可用导演解读，请查看页面中的调用提示');
       return;
     }
     // 真实解读原文 + 结构化数据暂存，并直接启动解读任务
+    if (episode.interpretation) {
+      if (!directorDI) { setGenerationError('未返回结构化导演解读，旧解读与镜头保留'); return; }
+      setGenerating(true);
+      try {
+        const currentProject = useProjectStore.getState().getProject(projectId);
+        const selected = usePromptRuleStore.getState().templates.find(rule => rule.id === directorRule?.id) ?? directorRule;
+        if (JSON.stringify(directorRuleSnapshot(selected)) !== JSON.stringify(directorRuleSnapshot(directorRule))) throw new Error('生成期间导演规则已变化，旧解读保留');
+        const current = useEpisodeStore.getState().getEpisode(episode.id);
+        if (!current || getEpisodeScriptText(current, currentProject?.sourceVersions, currentProject?.currentSourceVersion) !== scriptText) throw new Error('生成期间剧本已变化，旧解读保留');
+        const next = { ...buildInterpretation(episode, project, episode.executionTarget), directorNote, directorInterpretation: directorDI,
+          directorHistory: [...(episode.interpretation.directorHistory ?? []), { at: new Date().toISOString(), note: episode.interpretation.directorNote, interpretation: episode.interpretation.directorInterpretation }],
+          shotPlanning: episode.interpretation.shotPlanning };
+        await persistShotPlanning(episode, { interpretation: next });
+        await useEpisodeStore.getState().loadFromServer(projectId, true);
+        toast.success('已按所选导演规则重新解读，旧镜头和图片保留；请评审新镜头方案');
+      } catch (cause) { setGenerationError(cause instanceof Error ? cause.message : '保存失败，请重新读取'); }
+      finally { setGenerating(false); }
+      return;
+    }
     stashRealDirectorNote(episode.id, directorNote);
     if (directorDI) stashRealDirectorInterpretation(episode.id, directorDI);
     const started = startInterpretation(episode.id);
@@ -225,28 +199,23 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
     }
   };
 
-  const confirmInterpretation = () => {
+  const confirmInterpretation = async () => {
+    if (confirming) return;
+    setConfirming(true);
+    setConfirmationError(null);
     updateEpisode(episode.id, { interpretationConfirmed: true });
-    toast.success('解读产物已确认，进入分镜设计阶段');
-    navigate(`/comic/projects/${projectId}/episodes/${episode.id}/directing`);
+    try {
+      await useEpisodeStore.getState().saveToServer(episode.id);
+      toast.success('解读方案已确认，进入资产准备');
+      navigate(`/comic/projects/${projectId}/episodes/${episode.id}/assets`);
+    } catch (cause: unknown) {
+      updateEpisode(episode.id, { interpretationConfirmed: false });
+      setConfirmationError(cause instanceof Error ? cause.message : '保存失败，请重试确认');
+    } finally { setConfirming(false); }
   };
 
   const handleRetry = () => {
-    // 重新解读：清解读产物与导演阶段产物 + 重置状态；旧资产标 STALE（下游影响）
-    const staleAssets = useAssetStore.getState().assets.filter((a) => a.episodeId === episode.id);
-    staleAssets.forEach((a) => markStale(a.id));
-    updateEpisode(episode.id, {
-      interpretation: undefined,
-      interpretationConfirmed: false,
-      executionTarget: undefined,
-      performance: undefined,
-      sceneVariants: undefined,
-      directing: undefined,
-      executableUnits: undefined,
-      status: 'pending',
-      counts: { scenes: 0, characters: 0, pendingReview: 0 },
-    });
-    toast.info('已重置解读，旧资产标记为 STALE');
+    void confirmTarget();
   };
 
   // 未解读：第 1 步剧本核对 → 第 2 步导演解读规则 → 第 3 步解读文本模型 → 确认并生成解读
@@ -265,6 +234,7 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
           <span className="text-sm font-medium">导演解读规则</span>
           <span className="text-2xs text-muted-foreground">本次解读将按生效规则执行；编辑规则请到规则中心</span>
         </div>
+        <label className="block space-y-2 text-sm">导演规则<NativeSelect aria-label="选择导演规则" value={directorRule?.id ?? ''} onChange={event => setSelectedRuleId(event.target.value)}>{promptTemplates.filter(rule => rule.stage === 'interpretation' && rule.enabled).map(rule => <NativeSelectOption key={rule.id} value={rule.id}>{rule.name}</NativeSelectOption>)}</NativeSelect></label>
         {directorRule && (() => {
           const parsed = parseDirectorRule(directorRule.content);
           const isBuiltin = directorRule.builtin && !project?.promptRuleOverrides?.interpretation;
@@ -364,18 +334,31 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
             解读由所选文本模型真实调用生成；质量由你评审，系统只负责制片。
           </p>
         </div>
+        {generationError && (
+          <Alert variant="destructive">
+            <AlertTitle>未取得可用的导演解读</AlertTitle>
+            <AlertDescription>
+              <p>{generationError}</p>
+              <p>请求可能已被受理，请先核实调用记录和计费。系统不会自动重发；再次生成会新增一次模型调用。</p>
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="flex items-center justify-end gap-3">
           {!episode.scriptChecked && (
             <span className="text-2xs text-amber-600 dark:text-amber-400">请先核对剧本（第 1 步）再生成解读</span>
           )}
           <Button type="button" size="sm" disabled={!episode.scriptChecked || generating} onClick={confirmTarget}>
             {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            {generating ? '解读生成中…' : '确认并生成解读'}
+            {generating ? '解读生成中…' : generationError ? '重新生成解读（新增调用）' : '确认并生成解读'}
             {!generating && <ArrowRight className="h-3.5 w-3.5" />}
           </Button>
         </div>
       </div>
     );
+  }
+
+  if (episode.interpretation && (episode.status === 'analyzing' || episode.status === 'blocked')) {
+    return <Alert><AlertTitle>解读已保存，资产与镜头草案尚未整理完成</AlertTitle><AlertDescription><p>可使用已返回的解读恢复后续产物，不新增模型调用。</p><Button className="mt-3" disabled={confirming} onClick={async () => { setConfirming(true); try { await restoreInterpretationProjection(episode.id); } catch (cause) { toast.error(cause instanceof Error ? cause.message : '恢复失败'); } finally { setConfirming(false); } }}>恢复资产与镜头草案</Button></AlertDescription></Alert>;
   }
 
   if (running) {
@@ -443,10 +426,20 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
 
   return (
     <div className="space-y-4">
-      {/* 顶部状态条 */}
+      <section className="creation-panel space-y-3"><label className="block space-y-2 text-sm">导演规则<NativeSelect aria-label="选择导演规则" disabled={generating} value={directorRule?.id ?? ''} onChange={event => setSelectedRuleId(event.target.value)}>{promptTemplates.filter(rule => rule.stage === 'interpretation' && rule.enabled).map(rule => <NativeSelectOption key={rule.id} value={rule.id}>{rule.name}</NativeSelectOption>)}{savedRule && !promptTemplates.some(rule => rule.id === savedRule.id && rule.enabled) && <NativeSelectOption value={savedRule.id}>{savedRule.name}（已保存快照）</NativeSelectOption>}</NativeSelect></label>
+        <p className="text-xs text-muted-foreground">本次解读依据：{savedRule ? `${savedRule.name} · v${savedRule.version}` : '旧解读未记录规则来源'}。选择其他规则后重新解读，才会改变后续镜头方案；旧镜头与图片保留。</p>
+        {!directorRuleCurrent(di, directorRule) && <p className="text-xs text-warning">所选规则尚未应用到当前解读。</p>}
+        {generationError && <p role="alert" className="text-xs text-destructive">{generationError}</p>}
+        <Button size="sm" disabled={generating} onClick={handleRetry}>{generating ? '正在按所选规则解读…' : '按所选规则重新解读'}</Button>
+      </section>
+      <header className="flex flex-wrap justify-between gap-4"><div><p className="creation-eyebrow">DIRECTOR / 规划与事实</p><h1 className="text-2xl font-semibold">导演解读</h1><p className="mt-2 text-sm text-muted-foreground">确认故事与视觉方向，形成镜头草案及资产需求。</p></div><Button asChild variant="outline"><Link to={`/comic/projects/${projectId}/episodes/${episode.id}/assets`}>查看资产需求</Link></Button></header>
+      <Tabs value={interpretTab} onValueChange={setInterpretTab}><TabsList><TabsTrigger value="vision">导演方案</TabsTrigger><TabsTrigger value="planning">镜头草案</TabsTrigger><TabsTrigger value="facts">原文与事实</TabsTrigger></TabsList></Tabs>
+      {interpretTab==='planning'&&<div className="creation-panel space-y-4"><h2 className="text-base font-semibold">镜头草案 · {shotCardsOf(episode).length} 镜</h2><p className="text-sm text-muted-foreground">草案用于登记人物、场景和道具需求，画面审核留在分镜预演。</p>{shotCardsOf(episode).map(c=><Link className="flex min-w-0 justify-between gap-4 rounded-xl border border-border p-4 hover:bg-muted" key={c.id} to={`/comic/projects/${projectId}/episodes/${episode.id}/directing?shot=${encodeURIComponent(c.id)}`}><div className="min-w-0"><h3 className="text-sm font-medium">S{String(c.index).padStart(2,'0')} · {c.event.main||'调度待设计'}</h3><p className="mt-2 text-xs text-muted-foreground">{c.base.location} · {c.world.characters.map(p=>p.name).join(' / ')} · {c.refs.props.join(' / ')}</p></div><span className="shrink-0 text-xs text-muted-foreground">{c.base.estSeconds}秒</span></Link>)}{!shotCardsOf(episode).length&&<p className="text-sm text-muted-foreground">尚无镜头草案，请确认解读后到分镜页设计。</p>}</div>}
+      {interpretTab==='facts'&&<div className="creation-panel"><ScriptReview episode={episode} projectId={projectId} readOnly/></div>}
+            {/* 顶部状态条 */}
       <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
         <BookOpenCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
-        导演解读已生成，请核对以下创作决策；确认后进入分镜设计
+        导演解读已生成，确认故事与视觉方向，再准备资产基准
         {episode.interpretationConfirmed && (
           <Badge className="ml-auto bg-success/15 text-success">
             <Check className="h-3 w-3" />
@@ -455,6 +448,7 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
         )}
       </div>
 
+      {interpretTab==='vision'&&<>
       {/* ═══════ 导演创作决策（6 个核心板块，直接服务分镜与视频生成）═══════ */}
       <div className="space-y-2">
         <div className="flex items-center gap-2 px-1">
@@ -515,7 +509,9 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
           </InterpretCard>
 
           {/* 4. 视觉基调（直接指导图片/视频生成） */}
-          <InterpretCard icon="🎨" title="视觉基调" hasContent={Boolean(di?.visualTone || interp.lookAndFeel)}>
+          <InterpretCard icon="🎨" title="画风建议" hasContent={Boolean(di?.visualTone || interp.lookAndFeel)}>
+            <p className="mb-3 text-xs text-muted-foreground">导演解读提供建议，不自动覆盖项目画风。场次光线在场次中设置。</p>
+            <Button asChild size="sm" variant="outline" className="mb-3"><Link to={`/comic/projects/${episode.projectId}/episodes/${episode.id}/assets?look=edit`}>查看项目画风</Link></Button>
             {di?.visualTone ? (
               <div className="space-y-2">
                 <Field label="色彩方案" value={di.visualTone.colorPalette} />
@@ -685,6 +681,8 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
         </div>
       </div>
 
+      </>}
+      {interpretTab==='facts'&&<>
       {/* ═══════ 剧本事实依据（系统提取，折叠，不占主视觉）═══════ */}
       <div className="rounded-xl border border-border/60 bg-muted/20">
         <button
@@ -696,15 +694,15 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
           剧本事实依据（场次 / EV / DLG / LOCK · 系统提取）
           <span className="ml-auto text-2xs">{showFacts ? '收起' : '展开'}</span>
         </button>
-        {showFacts && (
+        {(showFacts||interpretTab==='facts') && (
           <div className="border-t border-border/60 p-4 space-y-3">
             {/* 场次清单 */}
             <div>
-              <div className="mb-1.5 text-2xs font-medium uppercase text-muted-foreground">场次清单（{interp.breakdown?.length ?? 0} 场）</div>
+              <div className="mb-1.5 text-2xs font-medium uppercase text-muted-foreground">场次清单（{scriptFacts.scenes.length} 场）</div>
               <div className="space-y-1">
-                {(interp.breakdown ?? []).map((s, i) => (
+                {scriptFacts.scenes.map((scene, i) => ({ id: scene.id, label: `场次 ${scene.id} · ${scene.location ?? scene.label}`, span: `${scene.lines.length} 行`, index: i })).map((s) => (
                   <div key={s.id} className="flex items-center gap-2 rounded bg-card px-2 py-1.5 text-2xs">
-                    <span className="w-8 shrink-0 font-mono text-2xs text-muted-foreground">{s.label.split('·')[0]?.trim() || `${i + 1}`}</span>
+                    <span className="w-8 shrink-0 font-mono text-2xs text-muted-foreground">{s.label.split('·')[0]?.trim() || `${s.index + 1}`}</span>
                     <span className="min-w-0 flex-1 truncate">{s.label.split('·').slice(1).join('·').trim() || s.label}</span>
                     <span className="shrink-0 font-mono text-2xs text-muted-foreground">{s.span}</span>
                   </div>
@@ -716,28 +714,28 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
               <div className="rounded bg-card p-2">
                 <div className="mb-1 text-2xs font-medium text-blue-600">EV 事件</div>
                 <div className="space-y-0.5">
-                  {interp.rawFacts?.filter((f) => f.label === 'EV').map((f, i) => (
+                  {factSections.filter((f) => f.label === 'EV').map((f, i) => (
                     <p key={i} className="text-2xs leading-relaxed text-muted-foreground">{f.text}</p>
                   ))}
-                  {!interp.rawFacts?.some((f) => f.label === 'EV') && <p className="text-2xs text-muted-foreground/40">无</p>}
+                  {!factSections.some((f) => f.label === 'EV') && <p className="text-2xs text-muted-foreground/40">无</p>}
                 </div>
               </div>
               <div className="rounded bg-card p-2">
                 <div className="mb-1 text-2xs font-medium text-emerald-600">DLG 对白</div>
                 <div className="space-y-0.5">
-                  {interp.rawFacts?.filter((f) => f.label === 'DLG').map((f, i) => (
+                  {factSections.filter((f) => f.label === 'DLG').map((f, i) => (
                     <p key={i} className="text-2xs leading-relaxed text-muted-foreground">{f.text}</p>
                   ))}
-                  {!interp.rawFacts?.some((f) => f.label === 'DLG') && <p className="text-2xs text-muted-foreground/40">无</p>}
+                  {!factSections.some((f) => f.label === 'DLG') && <p className="text-2xs text-muted-foreground/40">无</p>}
                 </div>
               </div>
               <div className="rounded bg-card p-2">
                 <div className="mb-1 text-2xs font-medium text-amber-600">LOCK 连续性</div>
                 <div className="space-y-0.5">
-                  {interp.rawFacts?.filter((f) => f.label === 'LOCK').map((f, i) => (
+                  {factSections.filter((f) => f.label === 'LOCK').map((f, i) => (
                     <p key={i} className="text-2xs leading-relaxed text-muted-foreground">{f.text}</p>
                   ))}
-                  {!interp.rawFacts?.some((f) => f.label === 'LOCK') && <p className="text-2xs text-muted-foreground/40">无</p>}
+                  {!factSections.some((f) => f.label === 'LOCK') && <p className="text-2xs text-muted-foreground/40">无</p>}
                 </div>
               </div>
             </div>
@@ -745,23 +743,25 @@ export default function InterpretStage({ episode, projectId }: { episode: Episod
         )}
       </div>
 
+      </>}
       {/* 底部操作 */}
+      {confirmationError && <p role="alert" className="text-xs text-destructive">确认未保存：{confirmationError}</p>}
       <div className="flex items-center gap-2 border-t border-border pt-4">
-        <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
+        <Button type="button" variant="outline" size="sm" disabled={generating} onClick={handleRetry}>
           <RefreshCw className="h-3.5 w-3.5" />
           重新解读
         </Button>
         {episode.interpretationConfirmed ? (
-          <Link to={`/comic/projects/${projectId}/episodes/${episode.id}/directing`} className="ml-auto">
+          <Link to={`/comic/projects/${projectId}/episodes/${episode.id}/assets`} className="ml-auto">
             <Button type="button" size="sm">
-              进入分镜设计
+              准备资产基准
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </Link>
         ) : (
           <>
-            <span className="ml-auto text-2xs text-muted-foreground">确认创作决策后推进分镜设计</span>
-            <Button type="button" size="sm" onClick={confirmInterpretation}>
+            <span className="ml-auto text-2xs text-muted-foreground">确认创作决策后准备视觉基准</span>
+            <Button type="button" size="sm" onClick={confirmInterpretation} disabled={confirming}>
               <Check className="h-3.5 w-3.5" />
               确认解读
             </Button>

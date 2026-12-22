@@ -26,7 +26,7 @@ export interface StageRailProps {
 
 export default function StageRail({ stages, current, linkFor }: StageRailProps) {
   return (
-    <div className="flex min-h-10 items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-card px-1 py-1">
+    <div className="flex min-h-10 items-center gap-0.5 justify-center overflow-x-auto bg-card px-1 py-1">
       {stages.map((stage, index) => {
         const isCurrent = stage.key === current;
         const body = (
@@ -42,12 +42,12 @@ export default function StageRail({ stages, current, linkFor }: StageRailProps) 
             >
               {stage.done ? '✓' : stage.blocked ? '!' : index + 1}
             </span>
-            <span className="whitespace-nowrap text-2xs">{stage.label}</span>
+            <span className="whitespace-nowrap text-xs">{stage.label}</span>
           </>
         );
         const shared = cn(
           'flex shrink-0 items-center gap-1.5 rounded px-2 py-1 transition-colors hover:bg-accent/60',
-          isCurrent && 'bg-accent font-medium text-accent-foreground',
+          isCurrent && 'bg-accent font-medium text-primary',
           !isCurrent && stage.blocked && 'text-destructive',
           !isCurrent && !stage.blocked && 'text-muted-foreground',
         );
@@ -55,7 +55,7 @@ export default function StageRail({ stages, current, linkFor }: StageRailProps) 
         return (
           <div key={stage.key} className="flex items-center">
             {index > 0 && <span className="px-0.5 text-2xs text-muted-foreground/60">›</span>}
-            <Link to={linkFor(stage.key)} className={shared}>
+            <Link to={linkFor(stage.key)} className={shared} aria-current={isCurrent ? 'step' : undefined}>
               {body}
             </Link>
           </div>

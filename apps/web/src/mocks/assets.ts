@@ -1,7 +1,8 @@
 // 资产 mock：导演解读产物 + 角色/场景/道具提取（事实层由剧本解析器真实提取；创作层脚手架 + 真实解读原文注入）
-import type { Asset, Episode, ExecutionTarget, Interpretation } from '@/types';
-import { FAITHFUL_MIN_SECONDS, capacityNoteFor } from '@/config/rules/capacity-policy';
+import type { Asset, Episode, ExecutionTarget, Interpretation, UnitItem } from '@/types';
+import { capacityNoteFor } from '@/config/rules/capacity-policy';
 import { getEpisodeScriptText, parseScript } from '@/config/script/script-parser';
+import { productionCoverage } from '@/lib/production-coverage';
 
 const FACTS_POOL = [
   '主角在开场收到一封指向失踪事件的信件，决定独自调查。',
@@ -176,54 +177,11 @@ export function contextFor(projectId: string): AssetContext {
   };
 }
 
-/** 容量无关的叙事节拍（创作层）：导演按戏剧需要决定，不随模型变化 */
-function buildBeats(i: number) {
-  const reasons = [
-    '一轮对话与因果落地，声音可自然桥接',
-    '道具交接形成可验证状态，下一单元从该状态承接',
-    '情绪方向转折，摄影机到达稳定落点',
-  ];
-  return Array.from({ length: 5 }, (_, b) => ({
-    id: `bt-${i}-b${b + 1}`,
-    label: `节拍 ${b + 1}`,
-    span: `B${b * 2 + 1}–B${b * 2 + 2}`,
-    beatSeconds: 13 - (b % 2), // 13/12 交替，合计 63s（戏剧估计，容量无关）
-    boundaryReason: reasons[b % 3],
-  }));
-}
-
-/** 容量映射（平台层）：节拍打包进单元，受 maxUnitSeconds 约束；换模型只重跑本函数 */
-function buildUnitMapping(i: number, maxUnit: number) {
-  const unitCount = maxUnit >= 30 ? 3 : 5;
-  const unitDuration = Math.min(maxUnit, maxUnit >= 30 ? 26 : 13);
-  return Array.from({ length: unitCount }, (_, u) => ({
-    id: `cov-${i}-u${u + 1}`,
-    label: `单元 ${u + 1}`,
-    beats: `B${u * 2 + 1}–B${u * 2 + 2}`,
-    duration: unitDuration - (u % 2),
-    boundaryReason:
-      u % 3 === 0
-        ? '一轮对话与因果落地，声音可自然桥接'
-        : u % 3 === 1
-          ? '道具交接形成可验证状态，下一单元从该状态承接'
-          : '情绪方向转折，摄影机到达稳定落点',
-    exitState: u % 2 === 0 ? '角色位于场景左侧，道具已易手' : '角色位于门边，情绪完成转折',
-  }));
-}
-
 /** 覆盖重映射（修改执行目标时调用：只重建平台层，创作层节拍保持不变） */
-export function buildCoverageRemap(episode: Episode, target: ExecutionTarget, override?: { maxUnitSeconds?: number }) {
-  const i = episode.index;
-  const maxUnit = override?.maxUnitSeconds ?? target.maxUnitSeconds;
-  const units = buildUnitMapping(i, maxUnit);
+export function buildCoverageRemap(episode: Episode, target: ExecutionTarget, override?: { maxUnitSeconds?: number; units?: UnitItem[] }) {
   return {
-    coverage: {
-      beats: buildBeats(i),
-      units,
-      totalSeconds: units.reduce((n, u) => n + u.duration, 0),
-      faithfulMinSeconds: FAITHFUL_MIN_SECONDS, // 忠实呈现下限：容量无关的戏剧估计（来自容量策略）
-    },
-    capacityNote: capacityNoteFor(target),
+    coverage: productionCoverage(episode.directing ?? [], override?.units ?? []),
+    capacityNote: capacityNoteFor({ ...target, maxUnitSeconds: override?.maxUnitSeconds ?? target.maxUnitSeconds }),
   };
 }
 

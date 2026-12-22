@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Image } from '@/components/ui/image';
+import { ImageLightboxProvider, ZoomImage } from '@/components/ui/image-lightbox';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
@@ -20,6 +21,11 @@ import { Spinner } from '@/components/ui/spinner';
 // 基础层（原子组件）展示：优先穷举 variant / size 组合，其次演示组合用法。
 // 约定：key = 组件文件名（与 src/components/ui/<key>.tsx 对应），缺失会被 `npm run ui:check` 拦。
 export const BASICS_DEMOS: Record<string, ReactNode> = {
+  "image-lightbox": (
+    <ImageLightboxProvider>
+      <ZoomImage src="/placeholders/p00.jpg" alt="场景静帧原图预览" label="点击查看原图" className="h-40 w-64 object-cover" />
+    </ImageLightboxProvider>
+  ),
   "button": (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">

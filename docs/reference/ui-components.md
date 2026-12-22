@@ -9,13 +9,13 @@
 
 | 项 | 数值 |
 |---|---|
-| 组件文件 | 42 个 / 5098 行 |
-| 死组件（零引用） | 21 个 |
+| 组件文件 | 43 个 / 5479 行 |
+| 死组件（零引用） | 18 个 |
 | 语义 token（:root/.dark） | 76 个 |
 | Tailwind 工具类映射（@theme inline） | 63 条 |
 | 字体族 / prose 映射（typography.css） | 3 / 36 |
-| 语义注记覆盖 | 42/42 |
-| 展示页 demo 覆盖 | 42/42 |
+| 语义注记覆盖 | 43/43 |
+| 展示页 demo 覆盖 | 43/43 |
 
 ## 2. 设计 token（自动从 `src/tailwind-theme.css` 抽取）
 
@@ -236,17 +236,17 @@
 | `--tw-prose-invert-pre-bg` | `var(--accent)` |
 | `--tw-prose-invert-th-borders` | `var(--border)` |
 | `--tw-prose-invert-td-borders` | `var(--border)` |
-### 3.2 尺度实际用法（从源码统计 181 个文件）
+### 3.2 尺度实际用法（从源码统计 444 个文件）
 
 > 回答的是「**实际在用哪几档**」，不是「有哪些档位」；统计按源码文本匹配，可能含少量非样式字符串。
 
 | 类别 | 常用档位（次数） | 离散步长（建议收敛） |
 |---|---|---|
-| 字号 | `xs`(292) · `sm`(184) · `lg`(16) · `base`(10) · `xl`(1) · `2xl`(1) | `0.8rem`(2) |
-| 间距 | `2`(616) · `1`(385) · `3`(383) · `1.5`(275) · `4`(232) · `0.5`(102) | `-0.45rem`(2) · `-0.35rem`(2) |
-| 圆角 | `lg`(157) · `xl`(147) · `DEFAULT`(100) · `md`(84) · `full`(56) · `2xl`(27) | `2px`(3) · `calc(var(--radius)-5px)`(3) · `4px`(2) · `inherit`(1) |
-| 阴影 | `DEFAULT`(60) · `md`(27) · `lg`(26) · `sm`(11) · `xs`(5) · `2xl`(5) | `0_0_0_1px_hsl(var(--sidebar-border))`(1) · `0_0_0_1px_hsl(var(--sidebar-accent))`(1) |
-| 行高 / 字距 | `relaxed`(57) · `none`(8) · `5`(4) · `snug`(4) · `wide`(7) · `wider`(6) · `widest`(4) · `tight`(3) | — |
+| 字号 | `xs`(432) · `sm`(271) · `base`(24) · `lg`(15) · `2xl`(7) · `xl`(2) | `0.8rem`(2) |
+| 间距 | `2`(706) · `3`(455) · `1`(364) · `4`(306) · `1.5`(270) · `0.5`(92) | `-0.45rem`(2) · `-0.35rem`(2) |
+| 圆角 | `xl`(168) · `lg`(158) · `DEFAULT`(86) · `md`(85) · `full`(61) · `2xl`(32) | `2px`(3) · `calc(var(--radius)-5px)`(3) · `4px`(2) · `inherit`(1) |
+| 阴影 | `DEFAULT`(60) · `md`(30) · `lg`(25) · `sm`(10) · `xs`(5) · `2xl`(5) | `0_0_0_1px_hsl(var(--sidebar-border))`(1) · `0_0_0_1px_hsl(var(--sidebar-accent))`(1) |
+| 行高 / 字距 | `relaxed`(45) · `6`(36) · `none`(8) · `5`(6) · `wide`(7) · `wider`(6) · `widest`(4) · `tight`(3) | — |
 
 > ⚠️ 离散步长合计 **17** 处：
 > 小字号尤其集中（如 `text-[10px]`），说明"尺度 token 之外还有一套事实上的离散值"。新增 UI 请优先用尺度 token；标题禁 `text-[Npx]`（V-003）。
@@ -257,29 +257,30 @@
 | 组件 | 分类 | 行数 | variant | size | 引用 | 死组件 | 文件 |
 |---|---|---|---|---|---|---|---|
 | `accordion` | 数据展示 | 67 | — | — | 0 | ⚠️ | `src/components/ui/accordion.tsx` |
-| `alert` | 反馈 | 72 | default/destructive/success/warning | — | 0 | ⚠️ | `src/components/ui/alert.tsx` |
-| `alert-dialog` | 反馈 | 158 | — | — | 8 |  | `src/components/ui/alert-dialog.tsx` |
+| `alert` | 反馈 | 72 | default/destructive/success/warning | — | 1 |  | `src/components/ui/alert.tsx` |
+| `alert-dialog` | 反馈 | 158 | — | — | 11 |  | `src/components/ui/alert-dialog.tsx` |
 | `avatar` | 基础 | 54 | — | — | 1 |  | `src/components/ui/avatar.tsx` |
-| `badge` | 基础 | 61 | default/secondary/destructive/outline/success/warning/danger/info/muted | — | 45 |  | `src/components/ui/badge.tsx` |
+| `badge` | 基础 | 61 | default/secondary/destructive/outline/success/warning/danger/info/muted | — | 47 |  | `src/components/ui/badge.tsx` |
 | `breadcrumb` | 导航 | 110 | — | — | 0 | ⚠️ | `src/components/ui/breadcrumb.tsx` |
-| `button` | 基础 | 69 | default/destructive/outline/secondary/ghost | default/sm/lg/icon | 49 |  | `src/components/ui/button.tsx` |
+| `button` | 基础 | 69 | default/destructive/outline/secondary/ghost | default/sm/lg/icon | 61 |  | `src/components/ui/button.tsx` |
 | `calendar` | 数据录入 | 214 | — | — | 0 | ⚠️ | `src/components/ui/calendar.tsx` |
 | `card` | 基础 | 83 | — | — | 3 |  | `src/components/ui/card.tsx` |
 | `chart` | 数据展示 | 358 | — | — | 0 | ⚠️ | `src/components/ui/chart.tsx` |
-| `checkbox` | 数据录入 | 33 | — | — | 2 |  | `src/components/ui/checkbox.tsx` |
+| `checkbox` | 数据录入 | 33 | — | — | 9 |  | `src/components/ui/checkbox.tsx` |
 | `collapsible` | 布局 | 34 | — | — | 0 | ⚠️ | `src/components/ui/collapsible.tsx` |
 | `command` | 导航 | 209 | — | — | 1 |  | `src/components/ui/command.tsx` |
-| `dialog` | 反馈 | 144 | — | — | 21 |  | `src/components/ui/dialog.tsx` |
+| `dialog` | 反馈 | 144 | — | — | 33 |  | `src/components/ui/dialog.tsx` |
 | `dropdown-menu` | 导航 | 330 | — | — | 1 |  | `src/components/ui/dropdown-menu.tsx` |
 | `empty` | 布局 | 105 | default/icon | — | 0 | ⚠️ | `src/components/ui/empty.tsx` |
 | `field` | 数据录入 | 249 | — | — | 0 | ⚠️ | `src/components/ui/field.tsx` |
 | `form` | 数据录入 | 168 | — | — | 0 | ⚠️ | `src/components/ui/form.tsx` |
-| `image` | 基础 | 184 | — | — | 0 | ⚠️ | `src/components/ui/image.tsx` |
-| `input` | 数据录入 | 22 | — | — | 22 |  | `src/components/ui/input.tsx` |
+| `image` | 基础 | 184 | — | — | 4 |  | `src/components/ui/image.tsx` |
+| `image-lightbox` | 数据展示 | 381 | — | — | 11 |  | `src/components/ui/image-lightbox.tsx` |
+| `input` | 数据录入 | 22 | — | — | 31 |  | `src/components/ui/input.tsx` |
 | `input-group` | 数据录入 | 167 | — | — | 0 | ⚠️ | `src/components/ui/input-group.tsx` |
 | `item` | 布局 | 194 | default/outline/muted | default/sm | 0 | ⚠️ | `src/components/ui/item.tsx` |
-| `label` | 数据录入 | 25 | — | — | 17 |  | `src/components/ui/label.tsx` |
-| `native-select` | 数据录入 | 49 | — | — | 0 | ⚠️ | `src/components/ui/native-select.tsx` |
+| `label` | 数据录入 | 25 | — | — | 19 |  | `src/components/ui/label.tsx` |
+| `native-select` | 数据录入 | 49 | — | — | 8 |  | `src/components/ui/native-select.tsx` |
 | `pagination` | 导航 | 128 | — | — | 0 | ⚠️ | `src/components/ui/pagination.tsx` |
 | `popover` | 反馈 | 49 | — | — | 0 | ⚠️ | `src/components/ui/popover.tsx` |
 | `progress` | 反馈 | 32 | — | — | 4 |  | `src/components/ui/progress.tsx` |
@@ -287,7 +288,7 @@
 | `scroll-area` | 布局 | 59 | — | — | 0 | ⚠️ | `src/components/ui/scroll-area.tsx` |
 | `select` | 数据录入 | 244 | — | — | 16 |  | `src/components/ui/select.tsx` |
 | `separator` | 基础 | 29 | — | — | 3 |  | `src/components/ui/separator.tsx` |
-| `sheet` | 反馈 | 140 | — | — | 2 |  | `src/components/ui/sheet.tsx` |
+| `sheet` | 反馈 | 140 | — | — | 6 |  | `src/components/ui/sheet.tsx` |
 | `sidebar` | 布局 | 728 | default/outline | default/sm/lg | 0 | ⚠️ | `src/components/ui/sidebar.tsx` |
 | `skeleton` | 基础 | 14 | — | — | 1 |  | `src/components/ui/skeleton.tsx` |
 | `slider` | 数据录入 | 88 | — | — | 0 | ⚠️ | `src/components/ui/slider.tsx` |
@@ -295,14 +296,13 @@
 | `spinner` | 基础 | 17 | — | — | 0 | ⚠️ | `src/components/ui/spinner.tsx` |
 | `switch` | 数据录入 | 32 | — | — | 4 |  | `src/components/ui/switch.tsx` |
 | `table` | 数据展示 | 117 | — | — | 0 | ⚠️ | `src/components/ui/table.tsx` |
-| `tabs` | 导航 | 67 | — | — | 2 |  | `src/components/ui/tabs.tsx` |
-| `textarea` | 数据录入 | 19 | — | — | 12 |  | `src/components/ui/textarea.tsx` |
+| `tabs` | 导航 | 67 | — | — | 4 |  | `src/components/ui/tabs.tsx` |
+| `textarea` | 数据录入 | 19 | — | — | 19 |  | `src/components/ui/textarea.tsx` |
 | `tooltip` | 反馈 | 62 | — | — | 1 |  | `src/components/ui/tooltip.tsx` |
 
 ## 5. 死组件清单（决定删 / 留 / 合并）
 
 - `accordion`（67 行，`apps/web/src/components/ui/accordion.tsx`）
-- `alert`（72 行，`apps/web/src/components/ui/alert.tsx`）
 - `breadcrumb`（110 行，`apps/web/src/components/ui/breadcrumb.tsx`）
 - `calendar`（214 行，`apps/web/src/components/ui/calendar.tsx`）
 - `chart`（358 行，`apps/web/src/components/ui/chart.tsx`）
@@ -310,10 +310,8 @@
 - `empty`（105 行，`apps/web/src/components/ui/empty.tsx`）
 - `field`（249 行，`apps/web/src/components/ui/field.tsx`）
 - `form`（168 行，`apps/web/src/components/ui/form.tsx`）
-- `image`（184 行，`apps/web/src/components/ui/image.tsx`）
 - `input-group`（167 行，`apps/web/src/components/ui/input-group.tsx`）
 - `item`（194 行，`apps/web/src/components/ui/item.tsx`）
-- `native-select`（49 行，`apps/web/src/components/ui/native-select.tsx`）
 - `pagination`（128 行，`apps/web/src/components/ui/pagination.tsx`）
 - `popover`（49 行，`apps/web/src/components/ui/popover.tsx`）
 - `radio-group`（46 行，`apps/web/src/components/ui/radio-group.tsx`）

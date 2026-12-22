@@ -1,0 +1,61 @@
+/* 已审V4创作工作台：局部主题，不影响模型/管理控制台。 */
+.creation-workspace {
+  --background: hsl(45 17% 95%);
+  --foreground: hsl(145 11% 18%);
+  --primary: hsl(24 66% 54%);
+  --primary-foreground: hsl(0 0% 100%);
+  --muted: hsl(60 13% 93%);
+  --muted-foreground: hsl(105 4% 47%);
+  --accent: hsl(28 79% 95%);
+  --accent-foreground: hsl(24 55% 40%);
+  --border: hsl(70 12% 88%);
+  --success: hsl(145 20% 40%);
+  --ring: var(--primary);
+  background: var(--background);
+  color: var(--foreground);
+}
+.creation-panel {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  padding: 24px;
+}
+.creation-eyebrow {
+  margin-bottom: 8px;
+  font-size: var(--text-3xs, 10px);
+  letter-spacing: 0.16em;
+  color: var(--muted-foreground);
+}
+.creation-workspace [data-slot='tabs-list'] {
+  background: var(--muted);
+}
+.creation-production-result {
+  min-width: 0;
+}
+.creation-production-result > div:first-child {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16/9;
+  max-height: 480px;
+}
+.creation-production-result > div:first-child video {
+  object-fit: contain;
+}
+.creation-production-result > div:first-child img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+@media (min-width: 1280px) {
+  .creation-production-result {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+    align-items: start;
+  }
+}
+@media (max-width: 680px) {
+  .creation-panel {
+    padding: 20px;
+  }
+}

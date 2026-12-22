@@ -18,6 +18,9 @@ import { useProjectStore } from '@/stores/useProjectStore';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { cn } from '@/lib/utils';
+import { getEpisodeScriptText } from '@/config/script/script-parser';
+import { workspaceReview, adjacentShot } from '@/lib/storyboard-workspace';
+import { useStoryboardCurrency } from './useStoryboardReview';
 import EpisodeScriptDialog from '@/features/comic/EpisodeScriptDialog';
 
 const STATUS_META: Record<EpisodeStatus, { label: string; dot: string }> = {
@@ -30,17 +33,20 @@ const STATUS_META: Record<EpisodeStatus, { label: string; dot: string }> = {
 };
 
 /** 7 阶段轨道：三态（done 已完成 / active 进行中 / pending 未到），每段下带产物计数 */
-function useStageTrack(episode: Episode, projectId: string) {
+function useStageTrack(episode: Episode, projectId: string, source: string) {
   // 注意：selector 只取稳定数组引用（assets），过滤与派生全部放 useMemo，避免新引用触发无限重渲染
   const allAssets = useAssetStore((s) => s.assets);
+  const current=useStoryboardCurrency(episode,source);
   return useMemo(() => {
     const assets = allAssets.filter((a) => a.projectId === projectId);
+    const cards=episode.directing??[];
+    const approved=cards.filter(card=>workspaceReview(card,adjacentShot(cards,card),source,current).approved).length;
     const count = (kind: 'character' | 'prop' | 'scene') =>
       assets.filter((a) => a.episodeId === episode.id && a.kind === kind).length;
     const charCount = count('character');
     const propCount = count('prop');
     const sceneCount = count('scene');
-    return [
+    const track = [
       {
         key: 'analyze',
         label: '解读',
@@ -51,9 +57,9 @@ function useStageTrack(episode: Episode, projectId: string) {
       {
         key: 'directing',
         label: '分镜',
-        count: episode.directing && episode.directing.length > 0 ? `${episode.directing.length} 镜` : '',
+        count: cards.length ? `${approved}/${cards.length} 已审` : '',
         active: episode.stage === 'directing',
-        done: Boolean(episode.directing && episode.directing.length > 0),
+        done: cards.length>0&&approved===cards.length,
       },
       {
         // 角色/道具/场景已合并成一屏「资产准备」，进度条上不再拆成三格
@@ -61,18 +67,19 @@ function useStageTrack(episode: Episode, projectId: string) {
         label: '资产',
         count: charCount + propCount + sceneCount > 0 ? `${charCount + propCount + sceneCount} 项` : '',
         active: episode.stage === 'assets' || episode.stage === 'characters' || episode.stage === 'props' || episode.stage === 'scenes',
-        done: charCount > 0,
+        done: assets.some(a=>a.episodeId===episode.id)&&assets.filter(a=>a.episodeId===episode.id).every(a=>a.status==='USER_APPROVED'&&!a.stale&&a.versions.find(v=>v.version===a.currentVersion)?.imageUrl),
       },
       {
         // 单元规划已并入生产（提交视频时自动装箱），进度条不再单列
         key: 'production',
         label: '生产',
-        count: episode.production && episode.production.length > 0 ? `${episode.production.length} 镜` : '',
+        count: episode.production?.length ? `${episode.production.filter(s=>s.takeStatus==='accepted'&&s.takeVideoUrl).length}/${episode.production.length} 已采纳` : '',
         active: episode.stage === 'production' || episode.stage === 'units' || episode.stage === 'done',
-        done: Boolean(episode.production && episode.production.length > 0),
+        done: episode.status==='done',
       },
     ];
-  }, [allAssets, projectId, episode]);
+    return [track[0],track[2],track[1],track[3]];
+  }, [allAssets, projectId, episode, source, current]);
 }
 
 export default function EpisodeCard({ episode, projectId, locked = true }: { episode: Episode; projectId: string; locked?: boolean }) {
@@ -82,7 +89,7 @@ export default function EpisodeCard({ episode, projectId, locked = true }: { epi
   const sourceText = project?.sourceVersions[project.currentSourceVersion - 1]?.text ?? '';
   const deleteEpisode = useEpisodeStore((s) => s.deleteEpisode);
   const reviseEpisodeScript = useEpisodeStore((s) => s.reviseEpisodeScript);
-  const track = useStageTrack(episode, projectId);
+  const track = useStageTrack(episode, projectId, getEpisodeScriptText(episode,project?.sourceVersions??[],project?.currentSourceVersion??1));
   const activeKey = track.find((t) => t.active)?.label ?? '';
   const [scriptOpen, setScriptOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -184,10 +191,7 @@ export default function EpisodeCard({ episode, projectId, locked = true }: { epi
         sourceText={sourceText}
         open={scriptOpen}
         onOpenChange={setScriptOpen}
-        onSave={(newScript) => {
-          reviseEpisodeScript(episode.id, newScript);
-          setScriptOpen(false);
-        }}
+        onSave={(newScript) => reviseEpisodeScript(episode.id, newScript)}
       />
 
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>

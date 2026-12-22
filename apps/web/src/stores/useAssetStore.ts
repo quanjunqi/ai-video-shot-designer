@@ -6,6 +6,7 @@ import { INITIAL_ASSETS } from '@/mocks/assets';
 import { mockHash } from '@/lib/hash';
 import { api, type ServerAsset, type ServerEpisodeAsset } from '@/lib/api/client';
 
+const derivedRegistrations = new Map<string, Promise<void>>();
 let seq = 0;
 const nextAuditId = () => `audit-${Date.now().toString(36)}-${(seq += 1).toString(36)}`;
 
@@ -13,6 +14,7 @@ interface AssetState {
   assets: Asset[];
   auditLog: AuditEntry[];
   upsertAssets(list: Asset[]): void;
+  registerDerivedAssets(list: Asset[]): Promise<void>;
   syncServerAssets(list: ServerAsset[]): void;
   updateAsset(id: string, patch: Partial<Asset>): void;
   addAssetVersion(id: string, input: { prompt: string; negativePrompt: string; imageUrl?: string; userStatement?: string; profileSnapshot?: Record<string, string> }): void;
@@ -29,7 +31,7 @@ interface AssetState {
   removeByProject(projectId: string): void;
   removeByEpisode(episodeId: string): void;
   // 后端同步
-  loadAssetsFromServer(projectId: string, episodeId: string): Promise<void>;
+  loadAssetsFromServer(projectId: string, episodeId: string): Promise<boolean>;
   saveAssetToServer(id: string): Promise<void>;
   createAssetOnServer(projectId: string, episodeId: string, id: string): Promise<void>;
   deleteAssetFromServer(projectId: string, episodeId: string, id: string): Promise<void>;
@@ -139,6 +141,20 @@ export const useAssetStore = create<AssetState>()(
             get().createAssetOnServer(a.projectId, a.episodeId, a.id).catch(() => {});
           }
         });
+      },
+
+      async registerDerivedAssets(list) {
+        const key=list[0]?.episodeId;
+        if(!key)return;
+        const pending=(derivedRegistrations.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
+          for (const asset of list) {
+            if(get().assets.some(item=>item.episodeId===asset.episodeId&&item.kind===asset.kind&&item.name===asset.name))continue;
+            await api.createEpisodeAsset(asset.projectId,asset.episodeId,assetCreationInput(asset));
+            set(state=>({assets:[...state.assets,asset]}));
+          }
+        });
+        derivedRegistrations.set(key,pending);
+        try{await pending;}finally{if(derivedRegistrations.get(key)===pending)derivedRegistrations.delete(key);}
       },
 
       syncServerAssets(list) {
@@ -468,13 +484,17 @@ export const useAssetStore = create<AssetState>()(
               });
             }
           }
+          return true;
         } catch (err) {
           console.warn('[assetStore] loadAssetsFromServer failed, using local cache:', err);
+          return false;
         }
       },
 
       // 后端同步：保存资产到服务器
       async saveAssetToServer(id) {
+        const timer = assetSaveTimers.get(id);
+        if (timer) { clearTimeout(timer); assetSaveTimers.delete(id); }
         const a = get().assets.find((x) => x.id === id);
         if (!a) return;
         try {
@@ -482,6 +502,7 @@ export const useAssetStore = create<AssetState>()(
           await api.updateEpisodeAsset(a.projectId, a.episodeId, id, patch);
         } catch (err) {
           console.warn('[assetStore] saveAssetToServer failed:', err);
+          throw err;
         }
       },
 
@@ -490,31 +511,7 @@ export const useAssetStore = create<AssetState>()(
         const a = get().assets.find((x) => x.id === id);
         if (!a) return;
         try {
-          await api.createEpisodeAsset(projectId, episodeId, {
-            id: a.id,
-            kind: a.kind,
-            name: a.name,
-            description: a.description,
-            scope: a.scope,
-            source_scene: a.sourceScene,
-            holder: a.holder,
-            current_version: a.currentVersion,
-            versions: a.versions.map((v) => ({
-              version: v.version,
-              prompt: v.prompt,
-              negative_prompt: v.negativePrompt,
-              image_url: v.imageUrl,
-              sha256: v.sha256,
-              status: v.status,
-              created_at: v.createdAt,
-            })),
-            prompt: a.prompt,
-            negative_prompt: a.negativePrompt,
-            image_url: a.imageUrl,
-            status: a.status,
-            model: a.model,
-            stale: a.stale,
-          });
+          await api.createEpisodeAsset(projectId, episodeId, assetCreationInput(a));
         } catch (err) {
           console.warn('[assetStore] createAssetOnServer failed:', err);
         }
@@ -584,6 +581,8 @@ function debouncedSaveAsset(id: string) {
 
 function episodeAssetFromServer(server: ServerEpisodeAsset): Asset {
   const versions: AssetVersion[] = (server.versions ?? []).map((v) => ({
+    generation: v.generation,
+    profileSnapshot: v.profile_snapshot,
     version: v.version,
     prompt: v.prompt,
     negativePrompt: v.negative_prompt,
@@ -629,7 +628,9 @@ function episodeAssetToServerPatch(a: Asset): Partial<ServerEpisodeAsset> {
     holder: a.holder,
     current_version: a.currentVersion,
     versions: a.versions.map((v) => ({
-      version: v.version,
+      generation: v.generation,
+      profile_snapshot: v.profileSnapshot,
+    version: v.version,
       prompt: v.prompt,
       negative_prompt: v.negativePrompt,
       image_url: v.imageUrl,
@@ -652,4 +653,34 @@ function episodeAssetToServerPatch(a: Asset): Partial<ServerEpisodeAsset> {
     variant_image_status: a.variantImageStatus,
   };
   return patch;
+}
+
+function assetCreationInput(a: Asset) {
+  return {
+            id: a.id,
+            kind: a.kind,
+            name: a.name,
+            description: a.description,
+            scope: a.scope,
+            source_scene: a.sourceScene,
+            holder: a.holder,
+            current_version: a.currentVersion,
+            versions: a.versions.map((v) => ({
+              generation: v.generation,
+      profile_snapshot: v.profileSnapshot,
+    version: v.version,
+              prompt: v.prompt,
+              negative_prompt: v.negativePrompt,
+              image_url: v.imageUrl,
+              sha256: v.sha256,
+              status: v.status,
+              created_at: v.createdAt,
+            })),
+            prompt: a.prompt,
+            negative_prompt: a.negativePrompt,
+            image_url: a.imageUrl,
+            status: a.status,
+            model: a.model,
+            stale: a.stale,
+          };
 }

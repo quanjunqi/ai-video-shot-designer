@@ -153,6 +153,13 @@
 - 反例：给白名单外图片套 Image 期待优化（不生效）；不给 width 与 sizes 却依赖 srcSet（选错档位）（R2）
 - 相关：aspect-ratio、avatar、skeleton
 
+## image-lightbox
+- 分类：数据展示
+- 何时用：角色、场景及静帧缩略图需要打开原图评审、缩放和平移时使用 ZoomImage，应用根挂 ImageLightboxProvider
+- 别用：只需静态图片且不需原图评审时使用 image；视频预览使用 video
+- 反例：拿裁切后的缩略图代替原图验收；未挂 Provider 导致点击无法放大
+- 相关：image、dialog、button
+
 ## input
 - 分类：数据录入
 - 何时用：单行文本、数字或密码输入，配合 label 使用

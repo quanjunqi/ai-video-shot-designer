@@ -1,12 +1,17 @@
 // 剧集（剧集 ≠ 场次 ≠ Shot ≠ Unit；拆集候选可编辑，锁定后为正式）
+import { persistEpisodeScript, scriptDigest, type ScriptEditRequest } from '@/lib/script-persistence';
+import { shotReviewToken } from '@/lib/storyboard-review';
+import { persistStoryboard, StoryboardReadbackError } from '@/lib/storyboard-persistence';
+import type { StoryboardReview } from '@/types/storyboard-review';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Episode, Interpretation } from '@/types';
+import type { Episode, Interpretation, SceneLookBinding, ShotCard } from '@/types';
+import { persistSceneLook, sameJson, SceneLookReadbackError } from '@/lib/scene-look-persistence';
 import { INITIAL_EPISODES, buildSplitCandidates, buildEpisodesFromCandidates, type SplitCandidate } from '@/mocks/episodes';
 import { useProjectStore } from '@/stores/useProjectStore';
 import { useAssetStore } from '@/stores/useAssetStore';
 import { mockHash } from '@/lib/hash';
-import { api, type ServerEpisode } from '@/lib/api/client';
+import { api, ApiError, type ServerEpisode } from '@/lib/api/client';
 
 /**
  * 清洗持久化的剧集数据。
@@ -51,10 +56,15 @@ export function sanitizeEpisode(episode: Episode): Episode {
 
 
 interface EpisodeState {
+  saveDirectingShot(id: string, shot: ShotCard, expected: ShotCard[]): Promise<void>;
+  saveStoryboardReview(id: string, shotId: string, review: StoryboardReview): Promise<void>;
+  refreshStoryboard(id: string): Promise<void>;
+  saveSceneLook(id: string, sceneId: string, binding: SceneLookBinding): Promise<void>;
+  refreshSceneLookSettings(id: string): Promise<void>;
   episodes: Episode[];
   splitToCandidates(projectId: string, candidates: SplitCandidate[]): void;
   updateCandidate(id: string, patch: { title?: string; summary?: string; sourceSpan?: { start: number; end: number }; scriptDraft?: string }): void;
-  confirmSplit(projectId: string): string[]; // 锁定候选为正式剧集，返回 episodeIds
+  confirmSplit(projectId: string): Promise<string[]>; // 锁定候选为正式剧集，返回 episodeIds
   updateEpisode(id: string, patch: Partial<Episode>): void;
   /**
    * 插入剧集并并入源剧本（产生新版本留档）：
@@ -77,13 +87,16 @@ interface EpisodeState {
    * - 该集 span 更新为新长度，后续剧集 sourceSpan 自动偏移 delta
    * - 清空该集 scriptDraft（已合并入源版本）
    */
-  reviseEpisodeScript(episodeId: string, newScript: string): void;
+  reviseEpisodeScript(episodeId: string, newScript: string): Promise<void>;
+  saveScriptDraft(episodeId: string, newScript: string): Promise<void>;
+  clearScriptDraft(episodeId: string): Promise<void>;
+  editScript(episodeId: string, action: ScriptEditRequest['action'], content: string): Promise<void>;
   setInterpretation(id: string, interpretation: Interpretation): void;
   getEpisodesByProject(projectId: string): Episode[];
   getEpisode(id: string): Episode | undefined;
   removeEpisodesByProject(projectId: string): void;
   // 后端同步
-  loadFromServer(projectId: string): Promise<void>;
+  loadFromServer(projectId: string, strict?: boolean): Promise<void>;
   saveToServer(id: string): Promise<void>;
   createOnServer(projectId: string, episodeId: string): Promise<void>;
   deleteFromServer(projectId: string, episodeId: string): Promise<void>;
@@ -108,19 +121,44 @@ export const useEpisodeStore = create<EpisodeState>()(
         }));
       },
 
-      confirmSplit(projectId) {
+      async confirmSplit(projectId) {
         const eps = get().getEpisodesByProject(projectId);
+        const project = useProjectStore.getState().getProject(projectId);
+        const source = project?.sourceVersions.find(v => v.version === project.currentSourceVersion)?.text;
+        if (!source?.trim() || eps.length === 0) throw new Error('源剧本或分集候选缺失，请重新读取后核对');
+        let cursor = 0;
+        for (const ep of eps) {
+          const { start, end } = ep.sourceSpan;
+          // 手工插集的两字符空白分隔符不归任何集；只允许真实空白，不能吞正文。
+          const separator = start > cursor && cursor > 0 && start - cursor <= 2 && !source.slice(cursor, start).trim();
+          if (!Number.isInteger(start) || !Number.isInteger(end) || (start !== cursor && !separator) || end <= start || end > source.length) {
+            throw new Error('分集原文范围存在重叠、缺口或越界，请重新拆集并核对');
+          }
+          cursor = end;
+        }
+        if (cursor !== source.length) throw new Error('分集未覆盖完整原文，请重新拆集并核对');
         const ids = eps.map((e) => e.id);
+        const saved = await api.listEpisodes(projectId);
+        if (saved.items.some(ep => !ids.includes(ep.id))) {
+          throw new Error('服务端仍有旧分集，请先核对并移除旧剧集，或新建项目复验；本次未覆盖旧记录');
+        }
         // 锁定拆集时，将剧集创建到后端（如果还不存在）
-        eps.forEach((ep) => {
-          get().createOnServer(projectId, ep.id).catch(() => {});
-        });
+        await Promise.all(eps.map((ep) => get().createOnServer(projectId, ep.id)));
         return ids;
       },
 
       updateEpisode(id, patch) {
+        if (patch.directing && (storyboardWrites.has(id) || storyboardUnknown.has(id))) throw new Error('镜头画面正在保存或结果未知，请先重新读取镜头');
         set((s) => ({
-          episodes: s.episodes.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+          episodes: s.episodes.map((e) => {
+            if (e.id !== id) return e;
+            const directing = patch.directing?.map(card => {
+              const previous = e.directing?.find(item => item.id === card.id);
+              return previous?.status === 'USER_APPROVED' && 'camera' in previous && 'camera' in card && shotReviewToken(previous, '') !== shotReviewToken(card, '')
+                ? { ...card, status: 'AWAITING_USER' as const } : card;
+            });
+            return { ...e, ...patch, ...(directing ? { directing } : {}) };
+          }),
         }));
         // 自动同步到后端（防抖：避免频繁请求）
         const ep = get().getEpisode(id);
@@ -265,45 +303,51 @@ export const useEpisodeStore = create<EpisodeState>()(
       },
 
       // 修订单集剧本：替换源版本中该集 span 区间 → 新版本 + 后续剧集 span 重映射
-      reviseEpisodeScript(episodeId, newScript) {
-        const target = get().getEpisode(episodeId);
-        if (!target) return;
-        const projectId = target.projectId;
-        const p = useProjectStore.getState().getProject(projectId);
-        if (!p) return;
-        const sourceText = p.sourceVersions[p.currentSourceVersion - 1]?.text ?? '';
-        const { start, end } = target.sourceSpan;
-        if (start < 0 || end <= start || end > sourceText.length) return;
-
-        const content = newScript.trim();
-        if (!content) return;
-        const delta = content.length - (end - start);
-        const newText = sourceText.slice(0, start) + content + sourceText.slice(end);
-        const last = p.sourceVersions[p.sourceVersions.length - 1];
-        const nextVersion = (last?.version ?? p.currentSourceVersion) + 1;
-
-        // 并入源剧本：新版本留档
-        useProjectStore.getState().updateProject(projectId, {
-          sourceVersions: [
-            ...p.sourceVersions,
-            { version: nextVersion, text: newText, hash: mockHash(newText), uploadedAt: Date.now() },
-          ],
-          currentSourceVersion: nextVersion,
-        });
-
-        // 该集 span 更新为新长度；后续剧集 span 偏移 delta；清空 scriptDraft
-        const updated = get().getEpisodesByProject(projectId).map((e) => {
-          if (e.id === episodeId) {
-            return { ...e, sourceSpan: { start, end: start + content.length }, scriptDraft: undefined };
+      async reviseEpisodeScript(episodeId, newScript) { await get().editScript(episodeId, 'apply', newScript); },
+      async saveScriptDraft(episodeId, newScript) { await get().editScript(episodeId, 'draft', newScript); },
+      async clearScriptDraft(episodeId) { await get().editScript(episodeId, 'clear_draft', ''); },
+      async editScript(episodeId, action, content) {
+        const before = get().getEpisode(episodeId);
+        const project = before && useProjectStore.getState().getProject(before.projectId);
+        if (!before || !project) throw new Error('项目或剧集缺失，请重新读取');
+        if (scriptWrites.has(before.projectId)) throw new Error('正在保存项目剧本，请等待完成');
+        const pending = Promise.resolve().then(async () => {
+          const episodes = get().getEpisodesByProject(project.id);
+          if (episodes.some(ep => storyboardWrites.has(ep.id) || sceneLookWrites.has(ep.id))) throw new Error('其他编辑正在保存，请等待完成');
+          for (const ep of episodes) {
+            const key = `${project.id}:${ep.id}`, timer = saveTimers.get(key);
+            if (timer) { clearTimeout(timer); saveTimers.delete(key); }
+            await Promise.all(episodeSaves.get(ep.id) ?? []);
+            if (timer) await api.updateEpisode(project.id, ep.id, episodeToServerPatch(ep));
           }
-          if (e.sourceSpan.start >= end) {
-            return { ...e, sourceSpan: { start: e.sourceSpan.start + delta, end: e.sourceSpan.end + delta } };
-          }
-          return e;
+          // Candidate editing may precede split confirmation: create missing rows,
+          // but never remove/overwrite a different server split.
+          const server = await api.listEpisodes(project.id);
+          if (server.items.some(ep => !episodes.some(local => local.id === ep.id))) throw new Error('服务端分集已变化，请重新读取');
+          if (server.items.some(ep => {
+            const local = episodes.find(item => item.id === ep.id)!;
+            return ep.source_span_start !== local.sourceSpan.start || ep.source_span_end !== local.sourceSpan.end || (ep.source_version !== undefined && ep.source_version !== project.currentSourceVersion);
+          })) throw new Error('分集范围与服务端不一致，请先重新确认分集或重新读取，当前输入已保留');
+          for (const ep of episodes) if (!server.items.some(item => item.id === ep.id)) await api.createEpisode(project.id, { id: ep.id, index: ep.index, title: ep.title, summary: ep.summary, source_span_start: ep.sourceSpan.start, source_span_end: ep.sourceSpan.end });
+          const input: ScriptEditRequest = { action, content, expected_source_version: project.currentSourceVersion, expected_draft_hash: await scriptDigest(before.scriptDraft ?? '') };
+          const result = await persistEpisodeScript(project.id, episodeId, input);
+          const remote = await api.getProject(project.id);
+          const remoteEpisode = await api.getEpisode(project.id, episodeId);
+          if (remote.current_source_version !== result.source_version || remote.source_text !== result.source_text
+            || (remoteEpisode.script_draft ?? undefined) !== (result.script_draft ?? undefined)) throw new Error('保存已提交，但项目随后变化，请重新读取后核对；当前输入已保留');
+          useProjectStore.setState(state => ({ projects: state.projects.map(p => p.id !== project.id ? p : {
+            ...p, currentSourceVersion: result.source_version,
+            sourceVersions: [...p.sourceVersions.filter(v => v.version !== result.source_version), { version: result.source_version, text: result.source_text, hash: result.source_hash, uploadedAt: Date.now() }],
+          }) }));
+          set(state => ({ episodes: state.episodes.map(ep => {
+            if (ep.projectId !== project.id) return ep;
+            const span = result.spans.find(item => item.id === ep.id);
+            return { ...ep, ...(span ? { sourceSpan: { start: span.start, end: span.end }, sourceVersion: result.source_version } : {}),
+              ...(ep.id === episodeId ? { scriptDraft: result.script_draft ?? undefined, scriptChecked: false, interpretationConfirmed: false } : {}) };
+          }) }));
         });
-        set((s) => ({
-          episodes: [...s.episodes.filter((e) => e.projectId !== projectId), ...updated],
-        }));
+        scriptWrites.set(before.projectId, pending);
+        try { await pending; } finally { scriptWrites.delete(before.projectId); }
       },
 
       setInterpretation(id, interpretation) {
@@ -329,15 +373,19 @@ export const useEpisodeStore = create<EpisodeState>()(
       },
 
       // 后端同步：从服务器加载剧集
-      async loadFromServer(projectId) {
+      async loadFromServer(projectId, strict = false) {
         try {
           const { items } = await api.listEpisodes(projectId);
           if (items && items.length > 0) {
             const serverEpisodes = items.map(episodeFromServer);
+            serverEpisodes.forEach(ep => { sceneLookUnknown.delete(ep.id); storyboardUnknown.delete(ep.id); });
             set((s) => {
               const rest = s.episodes.filter((e) => e.projectId !== projectId);
               return { episodes: [...rest, ...serverEpisodes] };
             });
+          } else if (strict) {
+            // 深链严格回读不复活已经删除的服务端剧集。
+            set(state => ({ episodes: state.episodes.filter(ep => ep.projectId !== projectId) }));
           } else {
             // 后端为空但 localStorage 有数据：自动迁移到后端
             const localEps = get().getEpisodesByProject(projectId);
@@ -349,25 +397,145 @@ export const useEpisodeStore = create<EpisodeState>()(
           }
         } catch (err) {
           console.warn('[episodeStore] loadFromServer failed, using local cache:', err);
+          if (strict) throw err;
         }
+      },
+
+      async saveSceneLook(id, sceneId, binding) {
+        if (storyboardWrites.has(id)) throw new Error('正在保存镜头，请等待完成');
+        if (sceneLookUnknown.has(id)) throw new SceneLookReadbackError('上次场次质感保存结果尚未确认，请先重新读取');
+        if (sceneLookWrites.has(id)) throw new Error('正在保存场次质感，请等待完成');
+        const before = get().getEpisode(id);
+        if (!before) throw new Error('剧集不存在');
+        const pending = (async () => {
+          await Promise.all(episodeSaves.get(id) ?? []);
+          if (!sameJson(get().getEpisode(id)?.executionTarget, before.executionTarget)) throw new Error('执行设置已变化，请重新选择');
+          const target = await persistSceneLook(before, sceneId, binding);
+          if (!sameJson(get().getEpisode(id)?.executionTarget, before.executionTarget)) throw new SceneLookReadbackError('服务端已保存，但本地执行设置同时变化，请重新读取保存结果');
+          set(state => ({ episodes: state.episodes.map(ep => ep.id === id ? { ...ep, executionTarget: target } : ep) }));
+        })();
+        sceneLookWrites.set(id, pending);
+        try { await pending; } catch (cause) {
+          if (cause instanceof SceneLookReadbackError) sceneLookUnknown.add(id);
+          throw cause;
+        } finally { sceneLookWrites.delete(id); }
+      },
+
+      async refreshSceneLookSettings(id) {
+        if (sceneLookWrites.has(id)) throw new Error('正在保存，请稍后重新读取');
+        const episode = get().getEpisode(id);
+        if (!episode) throw new Error('剧集不存在');
+        const saved = await api.getEpisode(episode.projectId, id);
+        const target = saved.execution_target as unknown as Episode['executionTarget'];
+        sceneLookUnknown.delete(id);
+        set(state => ({ episodes: state.episodes.map(ep => ep.id === id ? { ...ep, executionTarget: target } : ep) }));
+      },
+
+      async saveStoryboardReview(id, shotId, review) {
+        const before = get().getEpisode(id);
+        const card = before?.directing?.find(item => item.id === shotId);
+        if (!card) throw new Error('镜头不存在');
+        await get().saveDirectingShot(id, { ...card, storyboardReview: review }, before!.directing!);
+      },
+
+      async saveDirectingShot(id, shot, expected) {
+        const shotId = shot.id;
+        if (sceneLookWrites.has(id)) throw new Error('正在保存场次质感，请等待完成');
+        if (storyboardWrites.has(id)) throw new Error('正在保存镜头，请等待完成');
+        if (storyboardUnknown.has(id)) throw new StoryboardReadbackError('上次保存结果未知，请先重新读取镜头');
+        const before = get().getEpisode(id);
+        if (!before?.directing?.some(card => card.id === shotId)) throw new Error('镜头不存在');
+        if (!sameJson(before.directing, expected)) throw new Error('镜头已变化，请重新核对');
+        const timerKey = `${before.projectId}:${id}`;
+        const timer = saveTimers.get(timerKey);
+        if (timer) { clearTimeout(timer); saveTimers.delete(timerKey); }
+        const pending = Promise.resolve().then(async () => {
+          await sceneLookWrites.get(id);
+          if (sceneLookUnknown.has(id)) throw new Error('场次质感保存结果未知，请先重新读取');
+          await Promise.all(episodeSaves.get(id) ?? []);
+          // 先落地已经排队的本地编辑，随后专用PATCH只写directing。
+          if (timer) {
+            try { await api.updateEpisode(before.projectId, id, episodeToServerPatch(get().getEpisode(id)!)); }
+            catch (cause) {
+              if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500) throw cause;
+              throw new StoryboardReadbackError('先前镜头编辑保存结果未知，请重新读取镜头');
+            }
+          }
+          const current = get().getEpisode(id)!;
+          if (!sameJson(current.directing, before.directing)) throw new Error('镜头已变化，请重新选择');
+          const next = current.directing!.map(card => card.id === shotId ? shot : card);
+          const saved = await persistStoryboard(current, next);
+          if (!sameJson(get().getEpisode(id)?.directing, current.directing)) throw new StoryboardReadbackError('本地镜头同时变化，请重新读取保存结果');
+          set(state => ({ episodes: state.episodes.map(ep => ep.id === id ? { ...ep, directing: saved } : ep) }));
+        });
+        storyboardWrites.set(id, pending);
+        try { await pending; } catch (cause) {
+          if (cause instanceof StoryboardReadbackError) storyboardUnknown.add(id);
+          throw cause;
+        } finally { storyboardWrites.delete(id); }
+      },
+
+      async refreshStoryboard(id) {
+        if (storyboardWrites.has(id)) throw new Error('正在保存，请等待完成');
+        const episode = get().getEpisode(id);
+        if (!episode) throw new Error('剧集不存在');
+        const saved = await api.getEpisode(episode.projectId, id);
+        if (!Array.isArray(saved.directing)) throw new Error('服务端镜头格式异常，保留当前内容');
+        storyboardUnknown.delete(id);
+        set(state => ({ episodes: state.episodes.map(ep => ep.id === id ? { ...ep, directing: saved.directing as unknown as Episode['directing'] } : ep) }));
       },
 
       // 后端同步：保存剧集到服务器
       async saveToServer(id) {
+        const initial = get().getEpisode(id);
+        const scriptWrite = initial && scriptWrites.get(initial.projectId);
+        if (scriptWrite) await scriptWrite;
+        // 无锁时同步登记HTTP请求；避免await undefined让专用保存插队后又写出旧副本。
+        while (storyboardWrites.has(id) || sceneLookWrites.has(id)) {
+          await Promise.all([storyboardWrites.get(id), sceneLookWrites.get(id)]);
+        }
+        if (storyboardUnknown.has(id)) throw new Error('镜头保存结果尚未确认，暂不覆盖服务端，请重新读取镜头');
+        if (sceneLookUnknown.has(id)) throw new Error('场次质感保存结果尚未确认，请先重新读取，暂不覆盖服务端设置');
         const ep = get().getEpisode(id);
         if (!ep) return;
+        let pending: Promise<unknown> | undefined;
         try {
           const patch = episodeToServerPatch(ep);
-          await api.updateEpisode(ep.projectId, id, patch);
+          pending = api.updateEpisode(ep.projectId, id, patch);
+          const writes = episodeSaves.get(id) ?? new Set<Promise<unknown>>();
+          writes.add(pending);
+          episodeSaves.set(id, writes);
+          await pending;
         } catch (err) {
           console.warn('[episodeStore] saveToServer failed:', err);
+          throw err;
+        } finally {
+          if (pending) episodeSaves.get(id)?.delete(pending);
         }
       },
 
       // 后端同步：在服务器创建剧集
       async createOnServer(projectId, episodeId) {
         const ep = get().getEpisode(episodeId);
-        if (!ep) return;
+        if (!ep) throw new Error('待保存的剧集不存在，请重新核对分集');
+        // 解锁后重新确认、以及部分保存后的重试，优先更新已存在的稳定ID。
+        // 仅明确404才创建，连接/权限/服务错误不能被当成“不存在”。
+        let exists = false;
+        try {
+          const server = await api.getEpisode(projectId, episodeId);
+          if (server.source_span_start !== undefined && (server.source_span_start !== ep.sourceSpan.start || server.source_span_end !== ep.sourceSpan.end)) {
+            const version = useProjectStore.getState().getProject(projectId)?.currentSourceVersion;
+            if (!version) throw new Error('源版本缺失，请重新读取项目');
+            await api.updateEpisode(projectId, episodeId, { source_span_start: ep.sourceSpan.start, source_span_end: ep.sourceSpan.end, expected_source_version: version });
+          }
+          exists = true;
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 404)) throw err;
+        }
+        if (exists) {
+          await get().saveToServer(episodeId);
+          return;
+        }
         try {
           await api.createEpisode(projectId, {
             id: ep.id,
@@ -377,11 +545,11 @@ export const useEpisodeStore = create<EpisodeState>()(
             source_span_start: ep.sourceSpan?.start,
             source_span_end: ep.sourceSpan?.end,
           });
-          // 创建后立即保存完整数据
-          await get().saveToServer(episodeId);
         } catch (err) {
-          console.warn('[episodeStore] createOnServer failed:', err);
+          // 同一稳定ID已建成（例如部分保存后重试）时继续保存完整字段，不新建重复剧集。
+          if (!(err instanceof ApiError && err.status === 409)) throw err;
         }
+        await get().saveToServer(episodeId);
       },
 
       // 后端同步：从服务器删除剧集
@@ -420,7 +588,13 @@ export const useEpisodeStore = create<EpisodeState>()(
 export { buildSplitCandidates };
 
 // ==================== 防抖保存（避免频繁请求后端）====================
+const scriptWrites = new Map<string, Promise<void>>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const storyboardWrites = new Map<string, Promise<void>>();
+const storyboardUnknown = new Set<string>();
+const sceneLookWrites = new Map<string, Promise<void>>();
+const episodeSaves = new Map<string, Set<Promise<unknown>>>();
+const sceneLookUnknown = new Set<string>();
 
 function debouncedSave(projectId: string, episodeId: string) {
   const key = `${projectId}:${episodeId}`;
@@ -470,14 +644,11 @@ function episodeToServerPatch(ep: Episode): Partial<ServerEpisode> {
     index: ep.index,
     title: ep.title,
     summary: ep.summary,
-    source_span_start: ep.sourceSpan?.start,
-    source_span_end: ep.sourceSpan?.end,
     stage: ep.stage,
     status: ep.status,
     counts: ep.counts as Record<string, unknown>,
     blocked_by: ep.blockedBy,
     script_checked: ep.scriptChecked,
-    script_draft: ep.scriptDraft,
     interpretation_confirmed: ep.interpretationConfirmed,
     directing_step: ep.directingStep,
   };

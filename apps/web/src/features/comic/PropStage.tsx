@@ -122,7 +122,7 @@ export default function PropStage({ episode }: { episode: Episode }) {
 
       {props.length === 0 && (
         <div className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
-          本集解读未提取到道具（可选资产）
+          暂无道具资产。分镜全部确认后自动登记镜头卡中的道具，也可从项目道具库引用。
         </div>
       )}
 

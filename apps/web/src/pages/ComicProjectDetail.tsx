@@ -16,6 +16,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import EmptyState from '@/components/common/EmptyState';
+import { ProjectScriptWorkspace } from '@/features/comic/ProjectScriptWorkspace';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import ProjectParams from '@/features/comic/ProjectParams';
 import ProjectProgress from '@/features/comic/ProjectProgress';
 import EpisodeCard from '@/features/comic/EpisodeCard';
@@ -28,6 +30,7 @@ import AddEpisodeDialog from '@/features/comic/AddEpisodeDialog';
 import { STATUS_META } from '@/lib/projectMeta';
 import { useSplitFlow } from '@/hooks/useSplitFlow';
 import { useProjectStore } from '@/stores/useProjectStore';
+import { useAssetStore } from '@/stores/useAssetStore';
 import { useEpisodeStore } from '@/stores/useEpisodeStore';
 import { useProjectCharacterStore } from '@/stores/useProjectCharacterStore';
 import { useProjectPropStore } from '@/stores/useProjectPropStore';
@@ -39,15 +42,17 @@ import { cn } from '@/lib/utils';
 
 export default function ComicProjectDetailPage() {
   const { projectId = '' } = useParams();
+  const [loaded,setLoaded]=useState(''),[loadError,setLoadError]=useState<string>(),[loadAttempt,setLoadAttempt]=useState(0);
+  const [settingsOpen,setSettingsOpen]=useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const tabFromUrl = searchParams.get('tab');
-  const [activeTab, setActiveTabState] = useState<'episodes' | 'characters' | 'props' | 'scenes'>(
-    tabFromUrl === 'characters' || tabFromUrl === 'props' || tabFromUrl === 'scenes' ? tabFromUrl : 'episodes'
+  const [activeTab, setActiveTabState] = useState<'episodes' | 'script' | 'characters' | 'props' | 'scenes'>(
+    tabFromUrl === 'script' || tabFromUrl === 'characters' || tabFromUrl === 'props' || tabFromUrl === 'scenes' ? tabFromUrl : 'episodes'
   );
-  const setActiveTab = (tab: 'episodes' | 'characters' | 'props' | 'scenes') => {
+  const setActiveTab = (tab: 'episodes' | 'script' | 'characters' | 'props' | 'scenes') => {
     setActiveTabState(tab);
     setSearchParams({ tab }, { replace: true });
   };
@@ -65,16 +70,20 @@ export default function ComicProjectDetailPage() {
   useEffect(() => {
     if (!projectId) return;
     let active = true;
-    // 总是与服务端元数据同步；生产状态（split/episodeIds/progress/规则覆盖）以本地为准，
-    // status 合并规则见 mergeServerProject（本地 split.locked ⇒ in_production，防刷新回退）
-    api.getProject(projectId)
-      .then((item) => { if (active) upsertServerProject(item, item.source_text ?? ''); })
-      .catch(() => { /* The existing Store state remains usable while the API is unavailable. */ });
-    // 从后端加载剧集数据（多浏览器同步）
-    useEpisodeStore.getState().loadFromServer(projectId).catch(() => {});
+    const load=async()=>{try{const item=await api.getProject(projectId);if(!active)return;upsertServerProject(item,item.source_text??'');await useEpisodeStore.getState().loadFromServer(projectId,true);if(!active)return;
+      const current=useProjectStore.getState().getProject(projectId),existing=useEpisodeStore.getState().episodes.filter(e=>e.projectId===projectId);
+      // 服务端已有已确认剧集，新浏览器不能因项目旧状态再次自动拆集覆盖它们。
+      if(current&&!current.split&&existing.some(e=>!['candidate','pending'].includes(e.status))){useProjectStore.getState().updateProject(projectId,{status:'in_production',split:{jobId:'restored-existing-episodes',step:4,totalSteps:4,locked:true},episodeIds:existing.map(e=>e.id)});}
+      const assetReads=await Promise.all(existing.map(e=>useAssetStore.getState().loadAssetsFromServer(projectId,e.id)));
+      if(!active)return;
+      if(assetReads.some(ok=>!ok))toast.error('部分资产清单未能读取，请进入资产页重新核对');
+      setLoaded(projectId);setLoadError(undefined);
+    }catch(cause){if(active)setLoadError(cause instanceof Error?cause.message:'读取项目失败');}};void load();
     return () => { active = false; };
-  }, [projectId, upsertServerProject]);
-  useSplitFlow(projectId);
+  }, [projectId, upsertServerProject, loadAttempt]);
+  useSplitFlow(projectId,loaded===projectId);
+  if(loadError)return <div className="space-y-4 p-6"><p role="alert">{loadError}</p><Button onClick={()=>{setLoadError(undefined);setLoadAttempt(v=>v+1)}}>重新读取项目</Button></div>;
+  if(loaded!==projectId)return <p role="status" className="p-6 text-sm">正在读取项目与分集…</p>;
 
   if (!project) {
     return (
@@ -89,11 +98,11 @@ export default function ComicProjectDetailPage() {
   const meta = STATUS_META[project.status];
 
   return (
-    <div className="mx-auto w-full max-w-[1280px] space-y-4 px-6 py-6">
+    <div className="creation-workspace min-h-full w-full space-y-6 p-4 md:p-8">
       {/* 项目头部 */}
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
         <ButtonLink to="/comic/projects" />
-        <h1 className="text-lg font-semibold">{project.title}</h1>
+        <h1 className="min-w-0 truncate text-2xl font-semibold">{project.title}</h1>
         <Badge variant={meta.tone}>{meta.label}</Badge>
         <span className="ml-auto font-mono text-2xs text-muted-foreground">
           源版本 v{project.currentSourceVersion} · 风格 {project.styleVersion}
@@ -112,8 +121,11 @@ export default function ComicProjectDetailPage() {
         </Button>
       </div>
 
+      {activeTab==='episodes'&&<section className="creation-panel flex flex-wrap items-center justify-between gap-6 bg-muted"><div className="space-y-3"><p className="creation-eyebrow">YOUR STUDIO / 创作空间</p><h2 className="text-2xl font-semibold">让每个镜头，都有可靠的视觉依据。</h2><p className="text-sm text-muted-foreground">从剧本规划到资产基准、分镜预演与视频评审，在同一条路径继续创作。</p><div className="flex flex-wrap gap-2"><Button onClick={()=>setActiveTab('script')}>剧本与分集</Button>{episodes[0]&&<Button asChild variant="outline"><Link to={`/comic/projects/${projectId}/episodes/${[...episodes].sort((a,b)=>a.index-b.index)[0].id}/assets`}>准备视觉基准</Link></Button>}</div></div><div className="flex gap-8"><div><b className="text-3xl font-semibold">{episodes.length}</b><p className="mt-2 text-xs text-muted-foreground">剧集工作区</p></div><div><b className="text-3xl font-semibold">v{project.currentSourceVersion}</b><p className="mt-2 text-xs text-muted-foreground">当前源文</p></div></div></section>}
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-muted-foreground">项目总览 / 创作资料</p><Button variant="ghost" onClick={()=>setSettingsOpen(true)}>项目风格与设置</Button></div>
       {/* Tab 导航 */}
-      <div className="flex items-center gap-1 border-b border-border">
+      <div className="flex max-w-full items-center gap-1 overflow-x-auto border-b border-border">
+        <Button variant={activeTab==='script'?'secondary':'ghost'} className="shrink-0" onClick={()=>setActiveTab('script')}>剧本与分集</Button>
         <button
           type="button"
           onClick={() => setActiveTab('episodes')}
@@ -173,9 +185,9 @@ export default function ComicProjectDetailPage() {
       </div>
 
       {/* 两栏：左=功能主体（剧集 / 角色库），右=项目设置 + 项目资产侧栏 */}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-6">
         <div className="min-w-0 space-y-4">
-          {activeTab === 'episodes' ? (
+          {activeTab === 'script' ? <><ProjectScriptWorkspace project={project} episodes={episodes} onRevise={()=>setReviseOpen(true)} onUnlock={()=>setUnlockOpen(true)}/>{splitting&&<EpisodeAnalysisRun projectId={projectId} onAddEpisode={()=>setAddOpen(true)}/>}</> : activeTab === 'episodes' ? (
             <>
               {locked && <ProjectProgress projectId={projectId} />}
 
@@ -204,7 +216,7 @@ export default function ComicProjectDetailPage() {
                   {episodes.length === 0 ? (
                     <EmptyState icon={Clapperboard} title="还没有剧集" description="完成拆集后这里会出现剧集卡" />
                   ) : (
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 2xl:grid-cols-3">
                       {episodes.map((e) => (
                         <EpisodeCard key={e.id} episode={e} projectId={projectId} />
                       ))}
@@ -222,9 +234,7 @@ export default function ComicProjectDetailPage() {
           )}
         </div>
 
-        <aside className="min-w-0 space-y-4 lg:sticky lg:top-4">
-          <ProjectParams projectId={projectId} />
-        </aside>
+        <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"><DialogHeader><DialogTitle>项目风格与设置</DialogTitle><DialogDescription>项目的视觉、模型和规则配置。调整后需重新核对受影响的镜头及素材。</DialogDescription></DialogHeader><ProjectParams projectId={projectId}/></DialogContent></Dialog>
       </div>
 
       <SourceVersionDialog key={String(reviseOpen)} projectId={projectId} open={reviseOpen} onOpenChange={setReviseOpen} />

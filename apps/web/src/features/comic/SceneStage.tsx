@@ -23,6 +23,7 @@ import { useStageModel } from '@/features/comic/useGatewayModels';
 import VersionCompareButton from '@/features/comic/asset/VersionCompareButton';
 import type { ConfirmedItem, Episode } from '@/types';
 import { cn } from '@/lib/utils';
+import { buildSceneMasterPrompt } from '@/lib/scene-master-prompt';
 
 const SCENE_STEPS = ['功能稿', '无人场景母版', '派生补充视图', '场次状态变体', '空间骨架 scene_map'];
 
@@ -138,7 +139,10 @@ export default function SceneStage({ episode }: { episode: Episode }) {
       name: s.name,
       description: `引用自项目场景库：${s.location || s.sceneType}，${s.atmosphere || ''}`,
       holder: undefined,
-      prompt: `${s.name}, ${s.sceneType || ''} ${s.location || ''}, ${s.layout || ''} ${s.structure || ''}, ${s.lighting || ''} ${s.weather || ''}, ${s.atmosphere || ''}`,
+      prompt: buildSceneMasterPrompt({ name: s.name, identity: [s.sceneType, s.location].filter(Boolean).join('；'),
+        time: s.timePeriod, weather: s.weather, layout: [s.layout, s.structure, s.size].filter(Boolean).join('；'),
+        anchors: [s.furniture, s.includedProps, s.specialMarks].filter(Boolean).join('；'),
+        lighting: s.lighting, mood: s.atmosphere }),
       negativePrompt: '',
       imageUrl: '',
       status: 'DRAFT' as const,
